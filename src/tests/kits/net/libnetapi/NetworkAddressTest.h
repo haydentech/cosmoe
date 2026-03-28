@@ -21,6 +21,7 @@ public:
 			void				TestNullAddr();
 			void				TestSetAddressFromFamilyPort();
 			void				TestIsLocal();
+			void				TestPrefixLength();
 			void				TestFlatten();
 			void				TestEquals();
 

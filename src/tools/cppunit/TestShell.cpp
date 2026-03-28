@@ -30,6 +30,7 @@
 using std::cout;
 using std::endl;
 using std::set;
+using std::string;
 
 
 using namespace std;
@@ -467,8 +468,13 @@ BTestShell::PrintResults() {
 				     iFailure != fResultsCollector.failures().end();
 				     ++iFailure)
 				{
-					if (!(*iFailure)->isError())
-						cout << "    " << (*iFailure)->toString() << endl;
+					if (!(*iFailure)->isError()) {
+						cout << "    " << (*iFailure)->failedTestName() << ": " << (*iFailure)->thrownException()->what() << endl;
+						if ((*iFailure)->sourceLine().isValid()) {
+							cout << "        in " << (*iFailure)->sourceLine().fileName()
+								<< ":" << (*iFailure)->sourceLine().lineNumber() << endl;
+						}
+					}
 				}
 			}
 			if (fResultsCollector.testErrors() > 0) {
@@ -477,8 +483,13 @@ BTestShell::PrintResults() {
 				     iFailure != fResultsCollector.failures().end();
 				     ++iFailure)
 				{
-					if ((*iFailure)->isError())
-						cout << "    " << (*iFailure)->toString() << endl;
+					if ((*iFailure)->isError()) {
+						cout << "    " << (*iFailure)->failedTestName() << ": " << (*iFailure)->thrownException()->what() << endl;
+						if ((*iFailure)->sourceLine().isValid()) {
+							cout << "        in " << (*iFailure)->sourceLine().fileName()
+								<< ":" << (*iFailure)->sourceLine().lineNumber() << endl;
+						}
+					}
 				}
 			}
 

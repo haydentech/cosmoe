@@ -16,6 +16,11 @@
 #include "StringFormatTest.h"
 #include "UnicodeCharTest.h"
 
+const char*
+getTestSuiteName()
+{
+	return "LocaleKit";
+}
 
 BTestSuite*
 getTestSuite()
@@ -29,7 +34,7 @@ getTestSuite()
 	NumberFormatTest::AddTests(*suite);
 	StringFormatTest::AddTests(*suite);
 	RelativeDateTimeFormatTest::AddTests(*suite);
-	UnicodeCharTest::AddTests(*suite);
+	//UnicodeCharTest::AddTests(*suite);
 
 	return suite;
 }

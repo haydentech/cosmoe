@@ -133,6 +133,19 @@ NetworkAddressTest::TestIsLocal()
 
 
 void
+NetworkAddressTest::TestPrefixLength()
+{
+	BNetworkAddress ipv4Mask;
+	CPPUNIT_ASSERT(ipv4Mask.SetToMask(AF_INET, 24) == B_OK);
+	CPPUNIT_ASSERT(ipv4Mask.PrefixLength() == 24);
+
+	BNetworkAddress ipv6Mask;
+	CPPUNIT_ASSERT(ipv6Mask.SetToMask(AF_INET6, 64) == B_OK);
+	CPPUNIT_ASSERT(ipv6Mask.PrefixLength() == 64);
+}
+
+
+void
 NetworkAddressTest::TestFlatten()
 {
 	// IPv4
@@ -197,6 +210,9 @@ NetworkAddressTest::AddTests(BTestSuite& parent)
 		&NetworkAddressTest::TestSetAddressFromFamilyPort));
 	suite.addTest(new CppUnit::TestCaller<NetworkAddressTest>(
 		"NetworkAddressTest::TestIsLocal", &NetworkAddressTest::TestIsLocal));
+	suite.addTest(new CppUnit::TestCaller<NetworkAddressTest>(
+		"NetworkAddressTest::TestPrefixLength",
+		&NetworkAddressTest::TestPrefixLength));
 	suite.addTest(new CppUnit::TestCaller<NetworkAddressTest>(
 		"NetworkAddressTest::TestFlatten", &NetworkAddressTest::TestFlatten));
 	suite.addTest(new CppUnit::TestCaller<NetworkAddressTest>(

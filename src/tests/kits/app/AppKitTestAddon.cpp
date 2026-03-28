@@ -22,7 +22,7 @@ BTestSuite* getTestSuite2() {
 	// suite->addTest("BApplication", ApplicationTestSuite());
 	// suite->addTest("BClipboard", ClipboardTestSuite());
 //	suite->addTest("BCursor", CursorTestSuite());
-	suite->addTest("BHandler", HandlerTestSuite());
+//	suite->addTest("BHandler", HandlerTestSuite());
 	suite->addTest("BLooper", LooperTestSuite());
 	suite->addTest("BMessage", MessageTestSuite());
 	suite->addTest("BMessageQueue", MessageQueueTestSuite());

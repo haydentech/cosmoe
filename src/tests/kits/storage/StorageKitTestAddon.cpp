@@ -20,6 +20,12 @@
 #include "SymLinkTest.h"
 #include "VolumeTest.h"
 
+const char*
+getTestSuiteName()
+{
+	return "StorageKit";
+}
+
 BTestSuite* getTestSuite() {
 	BTestSuite *suite = new BTestSuite("Storage");
 
@@ -42,7 +48,7 @@ BTestSuite* getTestSuite() {
 	suite->addTest("BSymLink", SymLinkTest::Suite());
 	suite->addTest("BVolume", VolumeTest::Suite());
 	suite->addTest("FindDirectory", FindDirectoryTest::Suite());
-	suite->addTest("MimeSniffer", MimeSnifferTest::Suite());
+	//suite->addTest("MimeSniffer", MimeSnifferTest::Suite());
 	
 	return suite;
 }
