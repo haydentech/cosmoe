@@ -28,13 +28,17 @@ meson.add_install_script(
 
 # Convert shipped .catkeys into runtime .catalog files at install time.
 # They are installed under <datadir>/cosmoe/locale/catalogs/<signature>/<lang>.catalog
-meson.add_install_script(
-	'sh',
-	meson.project_source_root() / 'data/install_catalogs.sh',
-	meson.project_source_root() / 'data/catalogs',
-	linkcatkeys_tool.full_path(),
-	dir_cosmoe_data / 'locale' / 'catalogs',
-)
+# Without the apps, only the catalogs of the libraries and add-ons.
+catalog_dirs = get_option('enable_apps') ? ['.'] : ['kits', 'add-ons']
+foreach d : catalog_dirs
+	meson.add_install_script(
+		'sh',
+		meson.project_source_root() / 'data/install_catalogs.sh',
+		meson.project_source_root() / 'data/catalogs' / d,
+		linkcatkeys_tool.full_path(),
+		dir_cosmoe_data / 'locale' / 'catalogs',
+	)
+endforeach
 
 # Required for our Wayland windowframe
 install_data('artwork/icon_window.png', install_dir : dir_cosmoe_data)
