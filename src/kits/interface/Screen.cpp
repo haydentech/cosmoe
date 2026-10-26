@@ -10,6 +10,8 @@
 
 #include <Screen.h>
 
+#include <new>
+
 #include <Application.h>
 #include <Bitmap.h>
 #include <Window.h>

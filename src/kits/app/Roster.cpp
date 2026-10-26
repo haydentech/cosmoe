@@ -10,13 +10,17 @@
 
 #include <Roster.h>
 
+#include <algorithm>
 #include <ctype.h>
+#include <fcntl.h>
 #include <mutex>
 #include <new>
 #include <vector>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string>
 #include <strings.h>
+#include <sys/file.h>
 #include <unistd.h>
 #ifdef __linux__
 #	include <sys/wait.h>
@@ -45,7 +49,6 @@
 #include <Query.h>
 #include <RegistrarDefs.h>
 #include <String.h>
-#include <StringList.h>
 #include <SymLink.h>
 #include <Volume.h>
 #include <VolumeRoster.h>
@@ -1094,7 +1097,7 @@ static const char kRosterLaunchEnvVar[] = "COSMOE_ROSTER_LAUNCH";
 
 
 #ifdef __linux__
-/*!\tWhat the desktop should open for a launch no Cosmoe app can handle: the
+/*!	What the desktop should open for a launch no Cosmoe app can handle: the
 	document, a URL given to a URL handler (Haiku's
 	"application/x-vnd.Be.URL.<scheme>" and "text/x-email" take the URL as
 	their first argument), or a "be:url"/"url" field or the first ref of a
@@ -1151,7 +1154,7 @@ points_into(const char* path, const char* directory)
 }
 
 
-/*!\tOpens \a target with xdg-open, detached, so the child never needs
+/*!	Opens \a target with xdg-open, detached, so the child never needs
 	reaping. Returns the xdg-open process, or -1.
 */
 static team_id
@@ -1761,42 +1764,20 @@ BRoster::GetAppList(BList* teamIDList) const
 
 	const int32 kMaxTeams = 1024;
 	team_id teams[kMaxTeams];
-
-	// Every app that registered its messenger, as Haiku's registrar knows
-	// every app: these have a real team and port, windows or not.
-	int32 remoteCount = BPrivate::GetRemoteAppTeams(teams, kMaxTeams);
-	BStringList remoteSignatures;
-	for (int32 i = 0; i < remoteCount; i++) {
-		teamIDList->AddItem((void*)(addr_t)teams[i]);
-		app_info info;
-		if (BPrivate::FindRemoteAppMessenger(NULL, teams[i], &info) == B_OK)
-			remoteSignatures.Add(info.signature);
-	}
-
-	// The display only knows apps with ordinary windows. Where it can't tell
-	// their process (Wayland), it gives them teams < 0, which no messenger can
-	// reach; skip those for an app already listed by its real team, whose
-	// windows get_token_list() finds by signature.
 	int32 count = cosmoe_display_get_app_list(display, teams, kMaxTeams);
 	if (count > kMaxTeams)
 		count = kMaxTeams;
 
-	for (int32 i = 0; i < count; i++) {
-		if (teamIDList->HasItem((void*)(addr_t)teams[i]))
-			continue;
-		app_info info;
-		if (teams[i] < 0 && find_backend_app_info(teams[i], &info) == B_OK
-			&& info.signature[0] != '\0') {
-			bool registered = false;
-			for (int32 j = 0; j < remoteSignatures.CountStrings()
-					&& !registered; j++) {
-				registered = remoteSignatures.StringAt(j).ICompare(
-					info.signature) == 0;
-			}
-			if (registered)
-				continue;
-		}
+	for (int32 i = 0; i < count; i++)
 		teamIDList->AddItem((void*)(addr_t)teams[i]);
+
+	// The display only knows apps with ordinary windows. Apps without them
+	// (servers, panels such as the Deskbar) are found by the messenger every
+	// BApplication registers, as Haiku's registrar knows every app.
+	count = BPrivate::GetRemoteAppTeams(teams, kMaxTeams);
+	for (int32 i = 0; i < count; i++) {
+		if (!teamIDList->HasItem((void*)(addr_t)teams[i]))
+			teamIDList->AddItem((void*)(addr_t)teams[i]);
 	}
 }
 
@@ -1828,11 +1809,25 @@ BRoster::GetAppInfo(const char* signature, app_info* info) const
 
 	BList teams;
 	GetAppList(signature, &teams);
-	if (teams.IsEmpty())
+	if (!teams.IsEmpty()) {
+		team_id team = (team_id)(addr_t)teams.ItemAt(0);
+		return GetRunningAppInfo(team, info);
+	}
+
+	// The display's app list only has apps with windows; a background app
+	// is found by the messenger every BApplication registers.
+	app_info remoteInfo;
+	status_t status = BPrivate::FindRemoteAppMessenger(signature, -1,
+		&remoteInfo);
+	if (status != B_OK)
 		return B_ENTRY_NOT_FOUND;
 
-	team_id team = (team_id)(addr_t)teams.ItemAt(0);
-	return GetRunningAppInfo(team, info);
+	status = GetRunningAppInfo(remoteInfo.team, info);
+	if (status != B_OK)
+		return status;
+	info->port = remoteInfo.port;
+	strlcpy(info->signature, remoteInfo.signature, B_MIME_TYPE_LENGTH);
+	return B_OK;
 }
 
 
@@ -1921,9 +1916,10 @@ BRoster::GetRunningAppInfo(team_id team, app_info* info) const
 		&& be_app->Signature() != NULL && be_app->Signature()[0] != '\0') {
 		strlcpy(info->signature, be_app->Signature(), B_MIME_TYPE_LENGTH);
 	} else {
-		// Another app: the signature and port its BApplication registered.
+		// Another app: the signature and port its BApplication registered
 		app_info remoteInfo;
-		if (BPrivate::FindRemoteAppMessenger(NULL, team, &remoteInfo) == B_OK) {
+		if (BPrivate::FindRemoteAppMessenger(NULL, team, &remoteInfo)
+				== B_OK) {
 			strlcpy(info->signature, remoteInfo.signature, B_MIME_TYPE_LENGTH);
 			info->port = remoteInfo.port;
 		}
@@ -2182,39 +2178,8 @@ void
 BRoster::GetRecentDocuments(BMessage* refList, int32 maxCount,
 	const char* fileType, const char* signature) const
 {
-	if (refList == NULL)
-		return;
-
-	if (maxCount <= 0)
-		return;
-
-	refList->MakeEmpty();
-
-	std::lock_guard<std::mutex> lock(sRecentListsMutex);
-
-	int32 added = 0;
-	for (int32 i = 0; i < sRecentDocuments.CountItems() && added < maxCount; i++) {
-		entry_ref* ref = (entry_ref*)sRecentDocuments.ItemAt(i);
-		if (ref == NULL)
-			continue;
-
-		// Filter by file type if specified
-		if (fileType != NULL) {
-			BNode node(ref);
-			BNodeInfo nodeInfo(&node);
-			char type[B_MIME_TYPE_LENGTH];
-			if (nodeInfo.GetType(type) != B_OK
-				|| strcasecmp(type, fileType) != 0) {
-				continue;
-			}
-		}
-
-		// Filter by signature if specified (not implemented - would need metadata)
-		// For now we ignore the signature parameter
-
-		if (refList->AddRef("refs", ref) == B_OK)
-			added++;
-	}
+	GetRecentDocuments(refList, maxCount, &fileType, fileType != NULL ? 1 : 0,
+		signature);
 }
 
 
@@ -2231,18 +2196,15 @@ BRoster::GetRecentDocuments(BMessage* refList, int32 maxCount,
 
 	refList->MakeEmpty();
 
-	std::lock_guard<std::mutex> lock(sRecentListsMutex);
+	std::vector<entry_ref> refs;
+	get_recent_refs(kRecentDocumentsList, signature, refs);
 
 	int32 added = 0;
-	for (int32 i = 0; i < sRecentDocuments.CountItems() && added < maxCount; i++) {
-		entry_ref* ref = (entry_ref*)sRecentDocuments.ItemAt(i);
-		if (ref == NULL)
-			continue;
-
+	for (size_t i = 0; i < refs.size() && added < maxCount; i++) {
 		// Filter by file types if specified
 		bool matchesType = (fileTypes == NULL || fileTypesCount == 0);
-		if (!matchesType && fileTypes != NULL) {
-			BNode node(ref);
+		if (!matchesType) {
+			BNode node(&refs[i]);
 			BNodeInfo nodeInfo(&node);
 			char type[B_MIME_TYPE_LENGTH];
 			if (nodeInfo.GetType(type) == B_OK) {
@@ -2255,12 +2217,7 @@ BRoster::GetRecentDocuments(BMessage* refList, int32 maxCount,
 			}
 		}
 
-		if (!matchesType)
-			continue;
-
-		// Filter by signature if specified (not implemented - would need metadata)
-
-		if (refList->AddRef("refs", ref) == B_OK)
+		if (matchesType && refList->AddRef("refs", &refs[i]) == B_OK)
 			added++;
 	}
 }
@@ -2278,18 +2235,12 @@ BRoster::GetRecentFolders(BMessage* refList, int32 maxCount,
 
 	refList->MakeEmpty();
 
-	std::lock_guard<std::mutex> lock(sRecentListsMutex);
+	std::vector<entry_ref> refs;
+	get_recent_refs(kRecentFoldersList, signature, refs);
 
 	int32 added = 0;
-	for (int32 i = 0; i < sRecentFolders.CountItems() && added < maxCount; i++) {
-		entry_ref* ref = (entry_ref*)sRecentFolders.ItemAt(i);
-		if (ref == NULL)
-			continue;
-
-		// Filter by signature if specified (not implemented - would need metadata)
-		// For now we ignore the signature parameter
-
-		if (refList->AddRef("refs", ref) == B_OK)
+	for (size_t i = 0; i < refs.size() && added < maxCount; i++) {
+		if (refList->AddRef("refs", &refs[i]) == B_OK)
 			added++;
 	}
 }
@@ -2324,32 +2275,7 @@ BRoster::AddToRecentDocuments(const entry_ref* document,
 	if (document == NULL)
 		return;
 
-	std::lock_guard<std::mutex> lock(sRecentListsMutex);
-
-	// Check if this document is already in the list
-	for (int32 i = 0; i < sRecentDocuments.CountItems(); i++) {
-		entry_ref* ref = (entry_ref*)sRecentDocuments.ItemAt(i);
-		if (ref != NULL && *ref == *document) {
-			// Already in list, move to front
-			sRecentDocuments.RemoveItem(i);
-			sRecentDocuments.AddItem(ref, 0);
-			return;
-		}
-	}
-
-	// Create a new entry_ref and add to front of list
-	entry_ref* newRef = new (std::nothrow) entry_ref(*document);
-	if (newRef == NULL)
-		return;
-
-	sRecentDocuments.AddItem(newRef, 0);
-
-	// Trim list if too large
-	while (sRecentDocuments.CountItems() > kMaxRecentItems) {
-		entry_ref* oldRef = (entry_ref*)sRecentDocuments.RemoveItem(
-			sRecentDocuments.CountItems() - 1);
-		delete oldRef;
-	}
+	add_recent_entry(kRecentDocumentsList, document, signature);
 }
 
 
@@ -2360,32 +2286,7 @@ BRoster::AddToRecentFolders(const entry_ref* folder,
 	if (folder == NULL)
 		return;
 
-	std::lock_guard<std::mutex> lock(sRecentListsMutex);
-
-	// Check if this folder is already in the list
-	for (int32 i = 0; i < sRecentFolders.CountItems(); i++) {
-		entry_ref* ref = (entry_ref*)sRecentFolders.ItemAt(i);
-		if (ref != NULL && *ref == *folder) {
-			// Already in list, move to front
-			sRecentFolders.RemoveItem(i);
-			sRecentFolders.AddItem(ref, 0);
-			return;
-		}
-	}
-
-	// Create a new entry_ref and add to front of list
-	entry_ref* newRef = new (std::nothrow) entry_ref(*folder);
-	if (newRef == NULL)
-		return;
-
-	sRecentFolders.AddItem(newRef, 0);
-
-	// Trim list if too large
-	while (sRecentFolders.CountItems() > kMaxRecentItems) {
-		entry_ref* oldRef = (entry_ref*)sRecentFolders.RemoveItem(
-			sRecentFolders.CountItems() - 1);
-		delete oldRef;
-	}
+	add_recent_entry(kRecentFoldersList, folder, signature);
 }
 
 //	#pragma mark - Private or reserved
@@ -3298,14 +3199,7 @@ BRoster::_InitMessenger()
 void
 BRoster::_ClearRecentDocuments() const
 {
-	std::lock_guard<std::mutex> lock(sRecentListsMutex);
-
-	// Delete all entry_refs
-	for (int32 i = 0; i < sRecentDocuments.CountItems(); i++) {
-		entry_ref* ref = (entry_ref*)sRecentDocuments.ItemAt(i);
-		delete ref;
-	}
-	sRecentDocuments.MakeEmpty();
+	clear_recent_list(kRecentDocumentsList);
 }
 
 
@@ -3313,14 +3207,7 @@ BRoster::_ClearRecentDocuments() const
 void
 BRoster::_ClearRecentFolders() const
 {
-	std::lock_guard<std::mutex> lock(sRecentListsMutex);
-
-	// Delete all entry_refs
-	for (int32 i = 0; i < sRecentFolders.CountItems(); i++) {
-		entry_ref* ref = (entry_ref*)sRecentFolders.ItemAt(i);
-		delete ref;
-	}
-	sRecentFolders.MakeEmpty();
+	clear_recent_list(kRecentFoldersList);
 }
 
 
