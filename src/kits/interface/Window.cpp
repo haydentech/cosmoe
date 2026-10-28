@@ -5755,6 +5755,11 @@ BWindow::_SanitizeMessage(BMessage* message, BHandler* target, bool usePreferred
 			if (message->FindPoint("window_where", &where) != B_OK)
 				break;
 
+			// GetMouse() falls back on the last position seen, so a press
+			// or release must count too, not only motion: the first click
+			// after the pointer enters a window may come with none.
+			BView::sLastMousePosition = where + Frame().LeftTop();
+
 			BView* view = dynamic_cast<BView*>(target);
 
 			if (view == NULL || message->what == B_MOUSE_MOVED) {
