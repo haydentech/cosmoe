@@ -107,6 +107,8 @@ static uint32_t window_panel_placement_from_flags(uint32_t flags);
 static void window_apply_panel_state(struct window *window);
 static void window_apply_desktop_state(struct window *window);
 static void window_destroy_layer_surface(struct window *window);
+void window_show(struct window *window);
+void window_hide(struct window *window);
 static void window_apply_decoration_mode(struct window *window);
 static void window_sync_parent(struct window *window);
 static void display_notify_screen_change(struct display *display,
@@ -158,6 +160,8 @@ struct display {
 	struct wl_list window_list;
 	struct wl_list input_list;
 	struct wl_list output_list;
+	/* the screen while there is no output (see display_get_screen_dimensions) */
+	struct rectangle last_screen;
 	struct wl_list popup_callback_data_list;
 	struct wl_list deferred_widget_deletion_list;
 	struct wl_list deferred_window_deletion_list;
@@ -745,6 +749,10 @@ struct window {
 
 	struct surface *main_surface;
 	struct zwlr_layer_surface_v1 *layer_surface;
+	/* configured: it has been configured, so it was shown; lost: the
+	 * compositor dropped it with its output, to make again on another */
+	int layer_surface_configured;
+	int layer_surface_lost;
 	struct xdg_surface *xdg_surface;
 	struct xdg_toplevel *xdg_toplevel;
 	struct zxdg_toplevel_decoration_v1 *xdg_toplevel_decoration;
@@ -6795,6 +6803,26 @@ window_destroy_layer_surface(struct window *window)
 
 	zwlr_layer_surface_v1_destroy(window->layer_surface);
 	window->layer_surface = NULL;
+	window->layer_surface_configured = 0;
+}
+
+/* A layer surface lives on one output and goes with it: labwc removes
+ * every output while the session is switched to a text console, and adds
+ * new ones on the way back. The desktop and the Deskbar make theirs again,
+ * as a window that is hidden and shown. */
+static void
+window_restore_layer_surface(struct window *window)
+{
+	if (!window->layer_surface_lost)
+		return;
+
+	window->layer_surface_lost = 0;
+	if (window->hidden)
+		return;
+
+	window_hide(window);
+	window_show(window);
+	window->redraw_needed = 1;
 }
 
 static void
@@ -6833,6 +6861,7 @@ layer_surface_handle_configure(void *data,
 		return;
 
 	zwlr_layer_surface_v1_ack_configure(layer_surface, serial);
+	window->layer_surface_configured = 1;
 
 	if (width > 0 && height > 0)
 		window_configure_resize(window, (int)width, (int)height);
@@ -6852,7 +6881,15 @@ layer_surface_handle_closed(void *data,
 	if (window == NULL || window->layer_surface != layer_surface)
 		return;
 
-	window_close(window);
+	/* Closed before it was ever shown: the compositor won't have it */
+	if (!window->layer_surface_configured) {
+		window_close(window);
+		return;
+	}
+
+	window->layer_surface_lost = 1;
+	if (!wl_list_empty(&window->display->output_list))
+		window_restore_layer_surface(window);
 }
 
 static const struct zwlr_layer_surface_v1_listener layer_surface_listener = {
@@ -9044,6 +9081,13 @@ display_handle_done(void *data,
 	display_notify_screen_change(display, output);
 	if (display->output_configure_handler)
 		(*display->output_configure_handler)(output, display->user_data);
+
+	{
+		struct window *window, *tmp;
+
+		wl_list_for_each_safe(window, tmp, &display->window_list, link)
+			window_restore_layer_surface(window);
+	}
 }
 
 static void
@@ -9150,8 +9194,31 @@ display_destroy_output(struct display *d, uint32_t id)
 			 * the list, so we can call it for all windows to remove
 			 * this output.
 			 */
+			if (output == display_get_output(d)) {
+				struct rectangle screen;
+
+				output_get_allocation(output, &screen);
+				if (screen.width > 0 && screen.height > 0)
+					d->last_screen = screen;
+			}
+
 			wl_list_for_each(window, &d->window_list, link) {
+				bool wasOnOutput = false;
+				struct window_output *windowOutput;
+
+				wl_list_for_each(windowOutput,
+					&window->window_output_list, link) {
+					if (windowOutput->output == output)
+						wasOnOutput = true;
+				}
+
 				surface_leave(window, NULL, output->output);
+
+				/* No closed event comes for a layer surface
+				 * whose output is gone */
+				if (wasOnOutput && window->layer_surface != NULL
+				    && wl_list_empty(&window->window_output_list))
+					window->layer_surface_lost = 1;
 			}
 
 			output_destroy(output);
@@ -9243,9 +9310,23 @@ display_get_screen_dimensions(struct display *display, struct rectangle *allocat
 	if (!display)
 		return;
 	struct output *output = display_get_output(display);
-	if (!output)
+	if (output)
+		output_get_allocation(output, allocation);
+	if (allocation->width > 0 && allocation->height > 0)
 		return;
-	output_get_allocation(output, allocation);
+
+	/* No output: labwc removes them all while a text console has the
+	 * screen. What is laid out against the screen then (Tracker's desktop
+	 * icons) would pile up at 0,0 on an empty one, so give the last
+	 * screen, or Haiku's default size if there was none. */
+	if (display->last_screen.width > 0 && display->last_screen.height > 0) {
+		*allocation = display->last_screen;
+	} else {
+		allocation->x = 0;
+		allocation->y = 0;
+		allocation->width = 1024;
+		allocation->height = 768;
+	}
 }
 
 void
