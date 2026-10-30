@@ -420,12 +420,259 @@ resolve_xdg_desktop_app(const char* signature, entry_ref* appRef,
 
 const BRoster* be_roster;
 
-// In-process storage for recent documents and folders
-static std::mutex sRecentListsMutex;
-static BList sRecentDocuments;
-static BList sRecentFolders;
-static BList sRecentApps;
-static const int32 kMaxRecentItems = 10;
+// Recent documents, folders and apps are kept in files every app shares
+// (Haiku's registrar keeps them for all apps).
+static const char* const kRecentDocumentsList = "recent_documents";
+static const char* const kRecentFoldersList = "recent_folders";
+static const char* const kRecentAppsList = "recent_apps";
+static const int32 kMaxRecentEntries = 100;
+	// per list; callers ask for fewer, and an entry is kept per app using it
+
+
+namespace {
+
+struct RecentEntry {
+	std::string signature;
+	std::string path;
+};
+
+
+/*!	Opens the recent list \a name in the user's settings, locked: shared
+	for reading, exclusively for writing. Returns its fd, or -1.
+	Each line is "signature<TAB>path", the most recent first.
+*/
+int
+open_recent_list(const char* name, bool forWriting)
+{
+	BPath path;
+	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path, forWriting) != B_OK
+		|| path.Append("roster") != B_OK)
+		return -1;
+	if (forWriting)
+		create_directory(path.Path(), 0755);
+	if (path.Append(name) != B_OK)
+		return -1;
+
+	int fd = forWriting
+		? open(path.Path(), O_RDWR | O_CREAT | O_CLOEXEC, 0644)
+		: open(path.Path(), O_RDONLY | O_CLOEXEC);
+	if (fd < 0)
+		return -1;
+	if (flock(fd, forWriting ? LOCK_EX : LOCK_SH) != 0) {
+		close(fd);
+		return -1;
+	}
+	return fd;
+}
+
+
+void
+read_recent_list(int fd, std::vector<RecentEntry>& entries)
+{
+	std::string data;
+	char buffer[4096];
+	ssize_t bytes;
+	while ((bytes = read(fd, buffer, sizeof(buffer))) > 0)
+		data.append(buffer, bytes);
+
+	size_t start = 0;
+	while (start < data.size()) {
+		size_t end = data.find('\n', start);
+		if (end == std::string::npos)
+			end = data.size();
+		size_t tab = data.find('\t', start);
+		if (tab != std::string::npos && tab + 1 < end) {
+			entries.push_back({data.substr(start, tab - start),
+				data.substr(tab + 1, end - tab - 1)});
+		}
+		start = end + 1;
+	}
+}
+
+
+void
+write_recent_list(int fd, const std::vector<RecentEntry>& entries)
+{
+	std::string data;
+	for (const RecentEntry& entry : entries)
+		data += entry.signature + '\t' + entry.path + '\n';
+
+	if (lseek(fd, 0, SEEK_SET) != 0 || ftruncate(fd, 0) != 0)
+		return;
+	size_t written = 0;
+	while (written < data.size()) {
+		ssize_t bytes = write(fd, data.data() + written,
+			data.size() - written);
+		if (bytes <= 0)
+			return;
+		written += bytes;
+	}
+}
+
+
+//!	Puts \a ref first in the list, for the app with \a signature.
+void
+add_recent_entry(const char* name, const entry_ref* ref,
+	const char* signature)
+{
+	BPath path(ref);
+	if (path.InitCheck() != B_OK || strchr(path.Path(), '\n') != NULL)
+		return;
+
+	// As on Haiku, no signature means the calling app's
+	if (signature == NULL && be_app != NULL)
+		signature = be_app->Signature();
+	RecentEntry added = {signature != NULL ? signature : "", path.Path()};
+	if (added.signature.find_first_of("\t\n") != std::string::npos)
+		added.signature.clear();
+
+	int fd = open_recent_list(name, true);
+	if (fd < 0)
+		return;
+
+	std::vector<RecentEntry> entries;
+	read_recent_list(fd, entries);
+	for (size_t i = 0; i < entries.size(); i++) {
+		if (entries[i].path == added.path
+			&& strcasecmp(entries[i].signature.c_str(),
+				added.signature.c_str()) == 0) {
+			entries.erase(entries.begin() + i);
+			break;
+		}
+	}
+	entries.insert(entries.begin(), added);
+	if (entries.size() > (size_t)kMaxRecentEntries)
+		entries.resize(kMaxRecentEntries);
+
+	write_recent_list(fd, entries);
+	close(fd);
+}
+
+
+/*!	The entries of the list that still exist, the most recent first, each
+	once; only those the app with \a signature used, if it isn't \c NULL.
+*/
+void
+get_recent_refs(const char* name, const char* signature,
+	std::vector<entry_ref>& refs)
+{
+	int fd = open_recent_list(name, false);
+	if (fd < 0)
+		return;
+	std::vector<RecentEntry> entries;
+	read_recent_list(fd, entries);
+	close(fd);
+
+	std::vector<std::string> seen;
+	for (const RecentEntry& entry : entries) {
+		if (signature != NULL
+			&& strcasecmp(entry.signature.c_str(), signature) != 0)
+			continue;
+		if (std::find(seen.begin(), seen.end(), entry.path) != seen.end())
+			continue;
+		seen.push_back(entry.path);
+
+		entry_ref ref;
+		if (get_ref_for_path(entry.path.c_str(), &ref) != B_OK
+			|| !BEntry(&ref).Exists())
+			continue;
+		refs.push_back(ref);
+	}
+}
+
+
+//!	Replaces the list with the refs in \a archive's field \a field.
+void
+load_recent_list(const char* name, const BMessage& archive,
+	const char* field)
+{
+	int fd = open_recent_list(name, true);
+	if (fd < 0)
+		return;
+
+	std::vector<RecentEntry> entries;
+	entry_ref ref;
+	for (int32 i = 0; archive.FindRef(field, i, &ref) == B_OK
+			&& entries.size() < (size_t)kMaxRecentEntries; i++) {
+		BPath path(&ref);
+		if (path.InitCheck() == B_OK && strchr(path.Path(), '\n') == NULL)
+			entries.push_back({"", path.Path()});
+	}
+	write_recent_list(fd, entries);
+	close(fd);
+}
+
+
+void
+clear_recent_list(const char* name)
+{
+	int fd = open_recent_list(name, true);
+	if (fd < 0)
+		return;
+	ftruncate(fd, 0);
+	close(fd);
+}
+
+
+/*!	Whether the app with \a signature at \a ref may run, given its launch
+	\a flags and the instances already running: \c B_ALREADY_RUNNING if
+	it's single or exclusive launch and one is.
+*/
+status_t
+check_launch_conflict(const char* signature, const entry_ref* ref,
+	uint32 flags, team_id* otherTeam)
+{
+	app_info conflictingApp = app_info();
+
+	uint32 launchFlags = flags & B_LAUNCH_MASK;
+	if (launchFlags != B_SINGLE_LAUNCH && launchFlags != B_EXCLUSIVE_LAUNCH)
+		return B_OK;
+
+	if (signature == NULL || signature[0] == '\0')
+		return B_OK;
+
+	status_t status = BPrivate::FindRemoteAppMessenger(signature, -1, &conflictingApp);
+	if (status != B_OK)
+		return B_OK;
+
+	if (otherTeam != NULL)
+		*otherTeam = conflictingApp.team;
+
+	if (launchFlags == B_EXCLUSIVE_LAUNCH)
+		return B_ALREADY_RUNNING;
+
+	app_info runningInfo;
+	status = BRoster().GetRunningAppInfo(conflictingApp.team, &runningInfo);
+	if (status != B_OK)
+		return B_ALREADY_RUNNING;
+
+	return runningInfo.ref == *ref ? B_ALREADY_RUNNING : B_OK;
+}
+
+
+/*!	Puts the app with \a signature at \a ref first in the recent apps,
+	unless it's a background app, Tracker or Deskbar (as on Haiku), or an
+	executable without a signature of its own (a command line tool).
+*/
+void
+add_recent_app(const char* signature, const entry_ref* ref, uint32 flags)
+{
+	if (signature == NULL || ref == NULL || (flags & B_BACKGROUND_APP) != 0
+		|| strcasecmp(signature, "application/x-vnd.Be-TRAK") == 0
+		|| strcasecmp(signature, "application/x-vnd.Be-TSKB") == 0)
+		return;
+
+	BFile file(ref, B_READ_ONLY);
+	BAppFileInfo info(&file);
+	char fileSignature[B_MIME_TYPE_LENGTH];
+	if (info.GetSignature(fileSignature) != B_OK
+		|| strcasecmp(fileSignature, signature) != 0)
+		return;
+
+	add_recent_entry(kRecentAppsList, ref, signature);
+}
+
+}	// namespace
 
 struct app_watcher_entry {
 	BMessenger target;
@@ -2059,7 +2306,14 @@ BRoster::GetRecentApps(BMessage* refList, int32 maxCount) const
 
 	refList->MakeEmpty();
 
-	// TODO
+	std::vector<entry_ref> refs;
+	get_recent_refs(kRecentAppsList, NULL, refs);
+
+	int32 added = 0;
+	for (size_t i = 0; i < refs.size() && added < maxCount; i++) {
+		if (refList->AddRef("refs", &refs[i]) == B_OK)
+			added++;
+	}
 }
 
 
@@ -2235,6 +2489,9 @@ BRoster::_Suspend(bool confirm) const
 void
 BRoster::_AddToRecentApps(const char* signature) const
 {
+	entry_ref ref;
+	if (signature != NULL && FindApp(signature, &ref) == B_OK)
+		add_recent_app(signature, &ref, B_REG_DEFAULT_APP_FLAGS);
 }
 
 
@@ -2288,31 +2545,10 @@ BRoster::_AddApplication(const char* signature, const entry_ref* ref,
 	uint32 flags, team_id team, thread_id thread, port_id port,
 	bool fullRegistration, uint32* pToken, team_id* otherTeam) const
 {
-	app_info conflictingApp = app_info();
-
-	uint32 launchFlags = flags & B_LAUNCH_MASK;
-	if (launchFlags != B_SINGLE_LAUNCH && launchFlags != B_EXCLUSIVE_LAUNCH)
-		return B_OK;
-
-	if (signature == NULL || signature[0] == '\0')
-		return B_OK;
-
-	status_t status = BPrivate::FindRemoteAppMessenger(signature, -1, &conflictingApp);
-	if (status != B_OK)
-		return B_OK;
-
-	if (otherTeam != NULL)
-		*otherTeam = conflictingApp.team;
-
-	if (launchFlags == B_EXCLUSIVE_LAUNCH)
-		return B_ALREADY_RUNNING;
-
-	app_info runningInfo;
-	status = BRoster().GetRunningAppInfo(conflictingApp.team, &runningInfo);
-	if (status != B_OK)
-		return B_ALREADY_RUNNING;
-
-	return runningInfo.ref == *ref ? B_ALREADY_RUNNING : B_OK;
+	status_t status = check_launch_conflict(signature, ref, flags, otherTeam);
+	if (status == B_OK && fullRegistration)
+		add_recent_app(signature, ref, flags);
+	return status;
 }
 
 
@@ -3092,14 +3328,7 @@ BRoster::_ClearRecentFolders() const
 void
 BRoster::_ClearRecentApps() const
 {
-	std::lock_guard<std::mutex> lock(sRecentListsMutex);
-
-	// Delete all entry_refs
-	for (int32 i = 0; i < sRecentApps.CountItems(); i++) {
-		entry_ref* ref = (entry_ref*)sRecentApps.ItemAt(i);
-		delete ref;
-	}
-	sRecentApps.MakeEmpty();
+	clear_recent_list(kRecentAppsList);
 }
 
 
@@ -3124,42 +3353,10 @@ BRoster::_LoadRecentLists(const char* filename) const
 	if (archive.Unflatten(&file) != B_OK)
 		return;
 
-	std::lock_guard<std::mutex> lock(sRecentListsMutex);
-
 	// Clear existing lists
-	for (int32 i = 0; i < sRecentDocuments.CountItems(); i++)
-		delete (entry_ref*)sRecentDocuments.ItemAt(i);
-	sRecentDocuments.MakeEmpty();
-
-	for (int32 i = 0; i < sRecentFolders.CountItems(); i++)
-		delete (entry_ref*)sRecentFolders.ItemAt(i);
-	sRecentFolders.MakeEmpty();
-
-	for (int32 i = 0; i < sRecentApps.CountItems(); i++)
-		delete (entry_ref*)sRecentApps.ItemAt(i);
-	sRecentApps.MakeEmpty();
-
-	// Load documents
-	entry_ref ref;
-	for (int32 i = 0; archive.FindRef("documents", i, &ref) == B_OK; i++) {
-		entry_ref* newRef = new (std::nothrow) entry_ref(ref);
-		if (newRef != NULL)
-			sRecentDocuments.AddItem(newRef);
-	}
-
-	// Load folders
-	for (int32 i = 0; archive.FindRef("folders", i, &ref) == B_OK; i++) {
-		entry_ref* newRef = new (std::nothrow) entry_ref(ref);
-		if (newRef != NULL)
-			sRecentFolders.AddItem(newRef);
-	}
-
-	// Load apps
-	for (int32 i = 0; archive.FindRef("apps", i, &ref) == B_OK; i++) {
-		entry_ref* newRef = new (std::nothrow) entry_ref(ref);
-		if (newRef != NULL)
-			sRecentApps.AddItem(newRef);
-	}
+	load_recent_list(kRecentDocumentsList, archive, "documents");
+	load_recent_list(kRecentFoldersList, archive, "folders");
+	load_recent_list(kRecentAppsList, archive, "apps");
 }
 
 
@@ -3176,30 +3373,18 @@ BRoster::_SaveRecentLists(const char* filename) const
 
 	BMessage archive;
 
-	{
-		std::lock_guard<std::mutex> lock(sRecentListsMutex);
-
-		// Save documents
-		for (int32 i = 0; i < sRecentDocuments.CountItems(); i++) {
-			entry_ref* ref = (entry_ref*)sRecentDocuments.ItemAt(i);
-			if (ref != NULL)
-				archive.AddRef("documents", ref);
-		}
-
-		// Save folders
-		for (int32 i = 0; i < sRecentFolders.CountItems(); i++) {
-			entry_ref* ref = (entry_ref*)sRecentFolders.ItemAt(i);
-			if (ref != NULL)
-				archive.AddRef("folders", ref);
-		}
-
-		// Save apps
-		for (int32 i = 0; i < sRecentApps.CountItems(); i++) {
-			entry_ref* ref = (entry_ref*)sRecentApps.ItemAt(i);
-			if (ref != NULL)
-				archive.AddRef("apps", ref);
-		}
-	}
+	std::vector<entry_ref> refs;
+	get_recent_refs(kRecentDocumentsList, NULL, refs);
+	for (size_t i = 0; i < refs.size(); i++)
+		archive.AddRef("documents", &refs[i]);
+	refs.clear();
+	get_recent_refs(kRecentFoldersList, NULL, refs);
+	for (size_t i = 0; i < refs.size(); i++)
+		archive.AddRef("folders", &refs[i]);
+	refs.clear();
+	get_recent_refs(kRecentAppsList, NULL, refs);
+	for (size_t i = 0; i < refs.size(); i++)
+		archive.AddRef("apps", &refs[i]);
 
 	BFile file(filename, B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
 	if (file.InitCheck() == B_OK)
