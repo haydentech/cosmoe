@@ -308,16 +308,21 @@ public:
 		return display_close_window((struct display*)display, windowID);
 	}
 
-	virtual bool DisplayShowTrackingOutline(backend_display_t display,
+	// (on the screen: the content's position plus the window's coordinates)
+	virtual bool WindowShowTrackingOutline(backend_window_t window,
 		int32_t x, int32_t y, int32_t width, int32_t height)
 	{
-		display_show_tracking_outline((struct display*)display, x, y, width, height);
+		struct window* w = (struct window*)window;
+		int wx = 0, wy = 0;
+		window_get_position(w, &wx, &wy);
+		display_show_tracking_outline(window_get_display(w), wx + x, wy + y,
+			width, height);
 		return true;
 	}
 
-	virtual void DisplayHideTrackingOutline(backend_display_t display)
+	virtual void WindowHideTrackingOutline(backend_window_t window)
 	{
-		display_hide_tracking_outline((struct display*)display);
+		display_hide_tracking_outline(window_get_display((struct window*)window));
 	}
 
 	virtual status_t DisplayReadScreen(backend_display_t display, int32_t x,
