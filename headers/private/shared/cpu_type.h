@@ -1,12 +1,11 @@
 /*
  * Copyright 2004-2013, Axel Dörfler, axeld@pinc-software.de.
  * Copyright 2013, Paweł Dziepak, pdziepak@quarnos.org.
+ * Copyright 2026, Haiku, Inc.
  * Distributed under the terms of the MIT License.
  */
-
-/* Taken from the Pulse application, and extended.
- * It's used by Pulse, AboutHaiku, and sysinfo.
- */
+#ifndef CPU_TYPE_H
+#define CPU_TYPE_H
 
 #include <stdlib.h>
 #include <stdio.h>
@@ -183,10 +182,10 @@ static const char*
 get_cpu_vendor_string(enum cpu_vendor cpuVendor)
 {
 	// Should match vendors in OS.h
-	static const char* vendorStrings[] = {
-		NULL, "AMD", "Cyrix", "IDT", "Intel", "National Semiconductor", "Rise",
-		"Transmeta", "VIA", "IBM", "Motorola", "NEC", "Hygon", "Sun", "Fujitsu", "ARM"
-	};
+	static const char* vendorStrings[] = {NULL, "AMD", "Cyrix", "IDT", "Intel",
+		"National Semiconductor", "Rise", "Transmeta", "VIA", "IBM", "Motorola", "NEC", "Hygon",
+		"Sun", "Fujitsu", "ARM", "Broadcom", "Cavium", "DEC", "HiSilicon", "Infineon", "Freescale",
+		"NVIDIA", "Applied Micro", "Qualcomm", "Marvell", "Apple", "Ampere", "Microsoft"};
 
 	if ((size_t)cpuVendor >= sizeof(vendorStrings) / sizeof(const char*))
 		return NULL;
@@ -493,8 +492,10 @@ get_cpu_type(char *vendorBuffer, size_t vendorSize, char *modelBuffer,
 	uint32 topologyNodeCount = 0;
 	cpu_topology_node_info* topology = NULL;
 	get_cpu_topology_info(NULL, &topologyNodeCount);
-	if (topologyNodeCount != 0)
-		topology = (cpu_topology_node_info*)calloc(topologyNodeCount, sizeof(cpu_topology_node_info));
+	if (topologyNodeCount != 0) {
+		topology
+			= (cpu_topology_node_info*)calloc(topologyNodeCount, sizeof(cpu_topology_node_info));
+	}
 	get_cpu_topology_info(topology, &topologyNodeCount);
 
 	enum cpu_platform platform = B_CPU_UNKNOWN;
@@ -566,15 +567,17 @@ get_rounded_cpu_speed(void)
 	uint32 topologyNodeCount = 0;
 	cpu_topology_node_info* topology = NULL;
 	get_cpu_topology_info(NULL, &topologyNodeCount);
-	if (topologyNodeCount != 0)
-		topology = (cpu_topology_node_info*)calloc(topologyNodeCount, sizeof(cpu_topology_node_info));
+	if (topologyNodeCount != 0) {
+		topology
+			= (cpu_topology_node_info*)calloc(topologyNodeCount, sizeof(cpu_topology_node_info));
+	}
 	get_cpu_topology_info(topology, &topologyNodeCount);
 
 	uint64 cpuFrequency = 0;
 	for (uint32 i = 0; i < topologyNodeCount; i++) {
 		if (topology[i].type == B_TOPOLOGY_CORE) {
-				cpuFrequency = topology[i].data.core.default_frequency;
-				break;
+			cpuFrequency = topology[i].data.core.default_frequency;
+			break;
 		}
 	}
 	free(topology);
@@ -595,3 +598,4 @@ get_rounded_cpu_speed(void)
 	return target + delta;
 }
 
+#endif // CPU_TYPE_H

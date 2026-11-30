@@ -24,11 +24,16 @@ srcs_shared = [
     'RWLocker.cpp',
     'SettingsHandler.cpp',
 	'SettingsMessage.cpp',
+	'StringForRate.cpp',
+	'StripeView.cpp',
     'PromptWindow.cpp',
     'StatusView.cpp',
     'StringForSize.cpp',
+	'TextTable.cpp',
     'Thread.cpp',
     'ToolBar.cpp',
+	'Variant.cpp',
+    'WeakReferenceable.cpp',
 ]
 
 srcs_shared = files(srcs_shared)

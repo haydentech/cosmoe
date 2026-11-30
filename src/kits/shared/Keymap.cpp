@@ -601,6 +601,7 @@ BKeymap::Offset(uint32 keyCode, uint32 modifiers, uint32* _table) const
 			offset = fKeys.caps_shift_map[keyCode];
 			table = B_CAPS_SHIFT_TABLE;
 			break;
+		case B_CONTROL_KEY | B_CAPS_LOCK:
 		case B_CONTROL_KEY:
 			offset = fKeys.control_map[keyCode];
 			table = B_CONTROL_TABLE;
