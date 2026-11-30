@@ -102,6 +102,8 @@ const uint32 kLatchChanged = 'ltch';
 
 static const float kPopUpIndicatorWidth = 13.0f;
 
+static const int32 kMaxMostUsedItems = 5;
+
 const char* kDragNDropTypes[] = {
 	B_QUERY_MIMETYPE,
 	B_QUERY_TEMPLATE_MIMETYPE
@@ -140,7 +142,7 @@ namespace BPrivate {
 class MostUsedNames {
 public:
 								MostUsedNames(const char* fileName, const char* directory,
-									int32 maxCount = 5);
+									int32 maxCount = kMaxMostUsedItems);
 								~MostUsedNames();
 
 			bool				ObtainList(BStringList* list);
@@ -152,6 +154,7 @@ protected:
 			struct list_entry {
 				BString name;
 				int32 count;
+				int32 index;
 			};
 
 		static int CompareNames(const list_entry* a, const list_entry* b);
@@ -293,12 +296,39 @@ FindWindow::BuildMenuBar()
 
 	fHistoryMenu = new BMenu(B_TRANSLATE("Recent queries"));
 	BMessenger messenger(fBackground);
+	FindPanel::AddRecentQueries(fHistoryMenu, false, &messenger, kSwitchToQueryTemplate, false);
+
+	IconMenuItem* historyMenuItem = new IconMenuItem(fHistoryMenu,
+		new BMessage(kOpenDir), B_DIR_MIMETYPE);
+
+	BMenuItem* saveAsQueryItem = new BMenuItem(B_TRANSLATE("Save as query" B_UTF8_ELLIPSIS), NULL);
+	BMessage* saveAsQueryMessage = new BMessage(kOpenSaveAsPanel);
+	saveAsQueryMessage->AddBool("saveastemplate", false);
+	saveAsQueryItem->SetMessage(saveAsQueryMessage);
+	BMenuItem* saveAsQueryTemplateItem = new BMenuItem(B_TRANSLATE("Save as template"
+			B_UTF8_ELLIPSIS),
+		NULL);
+	BMessage* saveAsQueryTemplateMessage = new BMessage(kOpenSaveAsPanel);
+	saveAsQueryTemplateMessage->AddBool("saveastemplate", true);
+	saveAsQueryTemplateItem->SetMessage(saveAsQueryTemplateMessage);
+
+	fQueryMenu->AddItem(
+		new BMenuItem(B_TRANSLATE("Open" B_UTF8_ELLIPSIS), new BMessage(kOpenLoadQueryPanel), 'O'));
+	fQueryMenu->AddItem(fSaveQueryOrTemplateItem);
+	fQueryMenu->AddItem(saveAsQueryItem);
+	fQueryMenu->AddItem(saveAsQueryTemplateItem);
+	fQueryMenu->AddSeparatorItem();
+	fQueryMenu->AddItem(historyMenuItem);
 
 	fSearchInTrash = new BMenuItem(
 		B_TRANSLATE("Include Trash"), new BMessage(kSearchInTrashOptionClicked));
 	fOptionsMenu->AddItem(fSearchInTrash);
 
+	PopulateTemplatesMenu();
+
+	fMenuBar->AddItem(fQueryMenu);
 	fMenuBar->AddItem(fOptionsMenu);
+	fMenuBar->AddItem(fTemplatesMenu);
 }
 
 
@@ -345,6 +375,63 @@ FindWindow::DeleteQueryOrTemplate(BEntry* entry)
 		return B_OK;
 	} else {
 		return B_ENTRY_NOT_FOUND;
+	}
+}
+
+
+static bool
+CheckForDuplicates(BObjectList<entry_ref, true>* list, entry_ref* ref)
+{
+	// Simple Helper Function To Check For Duplicates Within an Entry List of Templates
+	int32 count = list->CountItems();
+	BPath comparison(ref);
+	for (int32 i = 0; i < count; i++) {
+		if (BPath(list->ItemAt(i)) == comparison)
+			return true;
+	}
+	return false;
+}
+
+
+void
+FindWindow::PopulateTemplatesMenu()
+{
+	fTemplatesMenu->RemoveItems(0, fTemplatesMenu->CountItems(), true);
+
+	BObjectList<entry_ref, true> templates(10);
+	BVolumeRoster roster;
+	BVolume volume;
+	while (roster.GetNextVolume(&volume) == B_OK) {
+		if (volume.IsPersistent() && volume.KnowsQuery() && volume.KnowsAttr()) {
+			BQuery query;
+			query.SetVolume(&volume);
+			query.SetPredicate("_trk/recentQuery == 1");
+
+			if (query.Fetch() != B_OK)
+				continue;
+
+			entry_ref ref;
+			while (query.GetNextRef(&ref) == B_OK) {
+				if (FSInTrashDir(&ref))
+					continue;
+
+				char type[B_MIME_TYPE_LENGTH];
+				BNode node(&ref);
+				BNodeInfo(&node).GetType(type);
+				if (strcmp(type, B_QUERY_TEMPLATE_MIMETYPE) == 0 && BEntry(&ref).Exists()
+					&& CheckForDuplicates(&templates, &ref) == false) {
+					// Checking for duplicates as BQuery returns multiple instances
+					// of the same file if they are deleted at times.
+
+					BMessage* message = new BMessage(kSwitchToQueryTemplate);
+					message->AddRef("refs", &ref);
+					BMenuItem* item = new IconMenuItem(ref.name, message, type);
+					item->SetTarget(BMessenger(fBackground));
+					fTemplatesMenu->AddItem(item);
+					templates.AddItem(new entry_ref(ref));
+				}
+			}
+		}
 	}
 }
 
@@ -862,6 +949,8 @@ FindWindow::MessageReceived(BMessage* message)
 				}
 			}
 
+			PopulateTemplatesMenu();
+			fSaveQueryOrTemplateItem->SetEnabled(true);
 			break;
 		}
 
@@ -873,6 +962,7 @@ FindWindow::MessageReceived(BMessage* message)
 
 			UpdateFileReferences(&ref);
 			fBackground->LoadDirectoryFiltersFromFile(fFile);
+			fSaveQueryOrTemplateItem->SetEnabled(true);
 			break;
 		}
 
@@ -1678,9 +1768,10 @@ FindPanel::MessageReceived(BMessage* message)
 		{
 			BMenuItem* item;
 			if (message->FindPointer("source", (void**)&item) == B_OK) {
-				// don't add the "All files and folders" to the list
-				if (fMimeTypeMenu->IndexOf(item) != 0)
+				if (item->Menu() != fMimeTypeMenu) {
+					// submenu, add mime type
 					gMostUsedMimeTypes.AddName(item->Label());
+				}
 
 				SetCurrentMimeType(item);
 			}
@@ -2319,44 +2410,8 @@ FindPanel::AddOneMimeTypeToMenu(const ShortMimeInfo* info, void* castToMenu)
 void
 FindPanel::AddMimeTypesToMenu()
 {
-	BMessage* itemMessage = new BMessage(kMIMETypeItem);
-	itemMessage->AddString("mimetype", kAllMimeTypes);
-
-	IconMenuItem* firstItem = new IconMenuItem(
-		B_TRANSLATE("All files and folders"), itemMessage,
-		static_cast<BBitmap*>(NULL));
-	MimeTypeMenu()->AddItem(firstItem);
-	MimeTypeMenu()->AddSeparatorItem();
-
-	// add recent MIME types
-
 	TTracker* tracker = dynamic_cast<TTracker*>(be_app);
 	ASSERT(tracker != NULL);
-
-	BStringList list;
-	if (tracker != NULL && gMostUsedMimeTypes.ObtainList(&list)) {
-		int32 count = 0;
-		for (int32 index = 0; index < list.CountStrings(); index++) {
-			BString name = list.StringAt(index);
-
-			MimeTypeList* mimeTypes = tracker->MimeTypes();
-			if (mimeTypes != NULL) {
-				const ShortMimeInfo* info = mimeTypes->FindMimeType(name);
-				if (info == NULL)
-					continue;
-
-				BMessage* message = new BMessage(kMIMETypeItem);
-				message->AddString("mimetype", info->InternalName());
-
-				MimeTypeMenu()->AddItem(new BMenuItem(name, message));
-				count++;
-			}
-		}
-		if (count != 0)
-			MimeTypeMenu()->AddSeparatorItem();
-
-		gMostUsedMimeTypes.ReleaseList();
-	}
 
 	// add MIME type tree list
 
@@ -2371,33 +2426,76 @@ FindPanel::AddMimeTypesToMenu()
 			BMessage* message = new BMessage(kMIMETypeItem);
 			message->AddString("mimetype", superType);
 
-			MimeTypeMenu()->AddItem(new IconMenuItem(superMenu, message,
-				superType));
+			fMimeTypeMenu->AddItem(new IconMenuItem(superMenu, message, superType));
 
 			// the MimeTypeMenu's font is not correct at this time
 			superMenu->SetFont(be_plain_font);
 		}
 	}
 
-	if (tracker != NULL) {
-		tracker->MimeTypes()->EachCommonType(
-			&FindPanel::AddOneMimeTypeToMenu, MimeTypeMenu());
-	}
+	tracker->MimeTypes()->EachCommonType(&FindPanel::AddOneMimeTypeToMenu, fMimeTypeMenu);
 
 	// remove empty super type menus (and set target)
+	{
+		BMenuItem* item;
+		int32 index = fMimeTypeMenu->CountItems();
+		while (index-- > 0 && (item = fMimeTypeMenu->ItemAt(index)) != NULL) {
+			BMenu* submenu = item->Submenu();
+			if (submenu == NULL)
+				continue;
 
-	for (int32 index = MimeTypeMenu()->CountItems(); index-- > 2;) {
-		BMenuItem* item = MimeTypeMenu()->ItemAt(index);
-		BMenu* submenu = item->Submenu();
-		if (submenu == NULL)
-			continue;
-
-		if (submenu->CountItems() == 0) {
-			MimeTypeMenu()->RemoveItem(item);
-			delete item;
-		} else
-			submenu->SetTargetForItems(this);
+			if (submenu->CountItems() == 0) {
+				fMimeTypeMenu->RemoveItem(item);
+				delete item;
+			} else
+				submenu->SetTargetForItems(this);
+		}
 	}
+
+	// sort super types
+	fMimeTypeMenu->SortItems(CompareLabels);
+
+	// add most used MIME types
+
+	BStringList list;
+	if (tracker != NULL && gMostUsedMimeTypes.ObtainList(&list)) {
+		int32 count = 0;
+		for (int32 index = 0; index < list.CountStrings(); index++) {
+			BString name = list.StringAt(index);
+
+			MimeTypeList* mimeTypes = tracker->MimeTypes();
+			if (mimeTypes == NULL)
+				break;
+
+			const ShortMimeInfo* info = mimeTypes->FindMimeType(name);
+			if (info == NULL)
+				continue;
+
+			BMessage* message = new BMessage(kMIMETypeItem);
+			const char* type = info->InternalName();
+			message->AddString("mimetype", type);
+			fMimeTypeMenu->AddItem(new IconMenuItem(name, message, type), 0);
+
+			count++;
+		}
+
+		if (count > 0) {
+			BSeparatorItem* separator = new BSeparatorItem();
+			fMimeTypeMenu->AddItem(separator, count);
+		}
+
+		gMostUsedMimeTypes.ReleaseList();
+	}
+
+	// add "All files and folders"
+
+	BMessage* allMessage = new BMessage(kMIMETypeItem);
+	allMessage->AddString("mimetype", kAllMimeTypes);
+	IconMenuItem* allItem = new IconMenuItem(B_TRANSLATE("All files and folders"),
+		allMessage, static_cast<BBitmap*>(NULL));
+	fMimeTypeMenu->AddItem(allItem, 0);
+	BSeparatorItem* separator = new BSeparatorItem();
+	fMimeTypeMenu->AddItem(separator, 1);
 }
 
 
@@ -2459,11 +2557,145 @@ FindPanel::VolMenu(int32* firstVolumeItem, int32* volumeItemsCount) const
 	return fVolMenu;
 }
 
+
+typedef std::pair<entry_ref, uint32> EntryWithDate;
+
+static int
+SortByDatePredicate(const EntryWithDate* entry1, const EntryWithDate* entry2)
+{
+	return entry1->second > entry2->second ?
+		-1 : (entry1->second == entry2->second ? 0 : 1);
+}
+
+
 struct AddOneRecentParams {
 	BMenu* menu;
 	const BMessenger* target;
 	uint32 what;
 };
+
+
+static const entry_ref*
+AddOneRecentItem(const entry_ref* ref, void* castToParams)
+{
+	AddOneRecentParams* params = (AddOneRecentParams*)castToParams;
+
+	BMessage* message = new BMessage(params->what);
+	message->AddRef("refs", ref);
+
+	char type[B_MIME_TYPE_LENGTH];
+	BNode node(ref);
+	BNodeInfo(&node).GetType(type);
+	BMenuItem* item = new IconMenuItem(ref->name, message, type);
+	item->SetTarget(*params->target);
+	params->menu->AddItem(item);
+
+	return NULL;
+}
+
+
+static bool
+CheckForDuplicates(BObjectList<EntryWithDate, true>* list, EntryWithDate* entry)
+{
+	// params checking
+	if (list == NULL || entry == NULL)
+		return false;
+
+	int32 count = list->CountItems();
+	for (int32 i = 0; i < count; i++) {
+		EntryWithDate* item = list->ItemAt(i);
+		if (entry != NULL && item != NULL && item->first == entry->first
+			&& entry->second == item->second) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+
+void
+FindPanel::AddRecentQueries(BMenu* menu, bool addSaveAsItem, const BMessenger* target,
+	uint32 what, bool includeTemplates)
+{
+	BObjectList<entry_ref, true> templates(10);
+	BObjectList<EntryWithDate, true> recentQueries(10);
+
+	// find all the queries on all volumes
+	BVolumeRoster roster;
+	BVolume volume;
+	roster.Rewind();
+	while (roster.GetNextVolume(&volume) == B_OK) {
+		if (volume.IsPersistent() && volume.KnowsQuery() && volume.KnowsAttr()) {
+			BQuery query;
+			query.SetVolume(&volume);
+			query.SetPredicate("_trk/recentQuery == 1");
+			if (query.Fetch() != B_OK)
+				continue;
+
+			entry_ref ref;
+			while (query.GetNextRef(&ref) == B_OK) {
+				// ignore queries in the Trash
+				BEntry entry(&ref);
+				if (FSInTrashDir(&ref) || !entry.Exists())
+					continue;
+
+				char type[B_MIME_TYPE_LENGTH];
+				BNode node(&ref);
+				BNodeInfo(&node).GetType(type);
+
+				if (strcasecmp(type, B_QUERY_TEMPLATE_MIMETYPE) == 0 && includeTemplates) {
+					templates.AddItem(new entry_ref(ref));
+				} else if (strcasecmp(type, B_QUERY_MIMETYPE) == 0) {
+					int32 changeTime;
+					if (node.ReadAttr(kAttrQueryLastChange, B_INT32_TYPE, 0, &changeTime,
+							sizeof(int32)) == sizeof(int32)) {
+						EntryWithDate* item = new EntryWithDate(ref, changeTime);
+						if (!CheckForDuplicates(&recentQueries, item)) {
+							recentQueries.AddItem(item);
+						} else {
+							delete item;
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// we are only adding last ten queries
+	recentQueries.SortItems(SortByDatePredicate);
+
+	// but all templates
+	AddOneRecentParams params;
+	params.menu = menu;
+	params.target = target;
+	params.what = what;
+	templates.EachElement(AddOneRecentItem, &params);
+
+	int32 count = recentQueries.CountItems();
+	if (count > 10) {
+		// show only up to 10 recent queries
+		count = 10;
+	} else if (count < 0)
+		count = 0;
+
+	if (templates.CountItems() > 0 && count > 0)
+		menu->AddSeparatorItem();
+
+	for (int32 index = 0; index < count; index++)
+		AddOneRecentItem(&recentQueries.ItemAt(index)->first, &params);
+
+	if (addSaveAsItem) {
+		// add a Save as template item
+		if (count > 0 || templates.CountItems() > 0)
+			menu->AddSeparatorItem();
+
+		BMessage* message = new BMessage(kRunSaveAsTemplatePanel);
+		BMenuItem* item = new BMenuItem(
+			B_TRANSLATE("Save query as template" B_UTF8_ELLIPSIS), message);
+		menu->AddItem(item);
+	}
+}
 
 
 void
@@ -3574,6 +3806,7 @@ RecentFindItemsMenu::AttachedToWindow()
 	for (int32 index = CountItems() - 1; index >= 0; index--)
 		delete RemoveItem(index);
 
+	FindPanel::AddRecentQueries(this, false, &fTarget, fWhat);
 	BMenu::AttachedToWindow();
 }
 
@@ -3622,8 +3855,7 @@ DraggableQueryIcon::DragStarted(BMessage* dragMessage)
 //	#pragma mark -
 
 
-MostUsedNames::MostUsedNames(const char* fileName, const char* directory,
-	int32 maxCount)
+MostUsedNames::MostUsedNames(const char* fileName, const char* directory, int32 maxCount)
 	:
 	fFileName(fileName),
 	fDirectory(directory),
@@ -3649,8 +3881,9 @@ MostUsedNames::~MostUsedNames()
 
 	BFile file(path.Path(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
 	if (file.InitCheck() == B_OK) {
-		for (int32 i = 0; i < fList.CountItems(); i++) {
-			list_entry* entry = fList.ItemAt(i);
+		int32 count = fList.CountItems();
+		for (int32 index = 0; index < count; index++) {
+			list_entry* entry = fList.ItemAt(index);
 
 			// limit upper bound to react more dynamically to changes
 			if (--entry->count > 20)
@@ -3658,7 +3891,7 @@ MostUsedNames::~MostUsedNames()
 
 			// if the item hasn't been chosen in a while, remove it
 			// (but leave at least one item in the list)
-			if (entry->count < -10 && i > 0)
+			if (entry->count < -10 && index > 0)
 				continue;
 
 			BString line;
@@ -3671,8 +3904,8 @@ MostUsedNames::~MostUsedNames()
 
 	// free data
 
-	for (int32 i = fList.CountItems(); i-- > 0;) {
-		list_entry* entry = fList.ItemAt(i);
+	for (int32 index = fList.CountItems(); index-- > 0;) {
+		list_entry* entry = fList.ItemAt(index);
 		delete entry;
 	}
 }
@@ -3690,13 +3923,14 @@ MostUsedNames::ObtainList(BStringList* list)
 	fLock.Lock();
 
 	list->MakeEmpty();
-	for (int32 i = 0; i < fCount; i++) {
-		list_entry* entry = fList.ItemAt(i);
+	for (int32 index = 0; index < fCount; index++) {
+		list_entry* entry = fList.ItemAt(index);
 		if (entry == NULL)
 			return true;
 
 		list->Add(entry->name);
 	}
+
 	return true;
 }
 
@@ -3759,7 +3993,7 @@ int
 MostUsedNames::CompareNames(const list_entry* entryA, const list_entry* entryB)
 {
 	if (entryA->count == entryB->count)
-		return entryA->name.ICompare(entryB->name);
+		return entryB->index < entryA->index;
 
 	return entryB->count - entryA->count;
 }
@@ -3770,6 +4004,7 @@ MostUsedNames::LoadList()
 {
 	if (fLoaded)
 		return;
+
 	fLoaded = true;
 
 	// load the most used names list
@@ -3784,6 +4019,7 @@ MostUsedNames::LoadList()
 	if (file == NULL)
 		return;
 
+	int32 index = 0;
 	char line[B_FILE_NAME_LENGTH + 5];
 	while (fgets(line, sizeof(line), file) != NULL) {
 		int32 length = (int32)strlen(line) - 1;
@@ -3799,8 +4035,10 @@ MostUsedNames::LoadList()
 		list_entry* entry = new list_entry;
 		entry->name = name;
 		entry->count = count;
+		entry->index = index;
 
 		fList.AddItem(entry);
+		index++;
 	}
 	fclose(file);
 }
@@ -3817,6 +4055,11 @@ MostUsedNames::UpdateList()
 	// sort list items
 
 	fList.SortItems(MostUsedNames::CompareNames);
+
+	// reindex list
+	int32 itemCount = fList.CountItems();
+	for (int32 index = 0; index < itemCount; index++)
+		fList.ItemAt(index)->index = index;
 }
 
 }	// namespace BPrivate
