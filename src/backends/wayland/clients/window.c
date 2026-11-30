@@ -189,6 +189,12 @@ struct display {
 	int data_device_manager_version;
 	struct wp_viewporter *viewporter;
 	struct wp_fractional_scale_manager_v1 *fractional_scale_manager;
+
+	/* Clipboard change notification */
+	display_clipboard_change_handler_t clipboard_change_handler;
+	void *clipboard_change_user_data;
+	bool clipboard_owned;
+	bool clipboard_lost;
 };
 
 struct foreign_app {
@@ -5518,6 +5524,7 @@ data_device_selection(void *data,
 		      struct wl_data_offer *offer)
 {
 	struct input *input = data;
+	struct display *display = input->display;
 	char **p;
 
 	if (input->selection_offer)
@@ -5530,6 +5537,21 @@ data_device_selection(void *data,
 	} else {
 		input->selection_offer = NULL;
 	}
+
+	if (display == NULL || display->clipboard_change_handler == NULL)
+		return;
+
+	/* Setting the selection ourselves makes the compositor send us the new
+	 * offer, and the source's cancelled event tells us when another client
+	 * took it over.  Commit() already reports our own copies, so only the
+	 * latter is worth forwarding. */
+	if (display->clipboard_owned && !display->clipboard_lost)
+		return;
+
+	display->clipboard_owned = false;
+	display->clipboard_lost = false;
+	display->clipboard_change_handler(display,
+		display->clipboard_change_user_data);
 }
 
 static const struct wl_data_device_listener data_device_listener = {
@@ -10369,6 +10391,7 @@ struct clipboard_data {
 
 static struct clipboard_data clipboard_storage = {NULL, 0};
 static struct wl_data_source *clipboard_source = NULL;
+static struct display *clipboard_display = NULL;
 
 static void
 clipboard_data_source_target(void *data, struct wl_data_source *source, const char *mime_type)
@@ -10399,6 +10422,11 @@ clipboard_data_source_cancelled(void *data, struct wl_data_source *source)
 {
 	(void)data;
 	
+	/* The compositor cancelled our source: another client took the selection,
+	 * so the next selection event is not just the echo of our own copy. */
+	if (clipboard_display != NULL)
+		clipboard_display->clipboard_lost = true;
+
 	if (source == clipboard_source) {
 		wl_data_source_destroy(source);
 		clipboard_source = NULL;
@@ -10458,6 +10486,7 @@ display_set_clipboard_text(struct display *display, const char *text, size_t len
 	wl_data_source_offer(clipboard_source, "UTF8_STRING");
 	
 	/* Set the selection - need to get input device from first window */
+	bool tookSelection = false;
 	if (display->input_list.next != &display->input_list) {
 		struct input *input = container_of(display->input_list.next,
 						   struct input, link);
@@ -10465,10 +10494,44 @@ display_set_clipboard_text(struct display *display, const char *text, size_t len
 			wl_data_device_set_selection(input->data_device,
 						      clipboard_source,
 						      display->serial);
+			tookSelection = true;
 		}
 	}
-	
+
+	/* Commit() reports this change itself; remembering that we own the
+	 * selection lets us ignore the compositor's echo of it. */
+	clipboard_display = display;
+	display->clipboard_owned = tookSelection;
+	display->clipboard_lost = false;
+
 	return 0;
+}
+
+
+status_t
+display_set_clipboard_listener(struct display *display,
+	display_clipboard_change_handler_t handler, void *user_data)
+{
+	if (display == NULL)
+		return B_BAD_VALUE;
+
+	display->clipboard_change_handler = handler;
+	display->clipboard_change_user_data = user_data;
+
+	return B_OK;
+}
+
+
+status_t
+display_clear_clipboard_listener(struct display *display)
+{
+	if (display == NULL)
+		return B_BAD_VALUE;
+
+	display->clipboard_change_handler = NULL;
+	display->clipboard_change_user_data = NULL;
+
+	return B_OK;
 }
 
 struct clipboard_read_data {

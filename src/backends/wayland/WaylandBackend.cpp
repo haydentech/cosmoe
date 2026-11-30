@@ -401,6 +401,18 @@ public:
 		return display_get_clipboard_text((struct display*)display, out_length);
 	}
 
+	virtual status_t DisplaySetClipboardListener(backend_display_t display,
+		clipboard_change_handler_t handler, void* userData)
+	{
+		return display_set_clipboard_listener((struct display*)display,
+			(display_clipboard_change_handler_t)handler, userData);
+	}
+
+	virtual status_t DisplayClearClipboardListener(backend_display_t display)
+	{
+		return display_clear_clipboard_listener((struct display*)display);
+	}
+
 	virtual int32_t DisplayGetAppList(backend_display_t display, int32_t* teamIDs,
 		int32_t maxCount)
 	{

@@ -286,6 +286,17 @@ display_set_clipboard_text(struct display *display, const char *text, size_t len
 char *
 display_get_clipboard_text(struct display *display, size_t *length);
 
+/* Called from the display thread when the clipboard content changes */
+typedef void (*display_clipboard_change_handler_t)(struct display *display,
+	void *data);
+
+status_t
+display_set_clipboard_listener(struct display *display,
+	display_clipboard_change_handler_t handler, void *user_data);
+
+status_t
+display_clear_clipboard_listener(struct display *display);
+
 /* Fill up to max_count team IDs suitable for app roster listing. */
 int32_t
 display_get_app_list(struct display *display, int32_t *team_ids, int32_t max_count);

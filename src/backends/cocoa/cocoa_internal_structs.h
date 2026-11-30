@@ -54,6 +54,9 @@ struct display {
     int screen_height;
     int32_t backend_port;
     int32_t app_port;
+    void (*clipboard_change_handler)(struct display* display, void* data);
+    void* clipboard_change_user_data;
+    int clipboard_last_change_count;
 };
 
 struct window {

@@ -37,6 +37,7 @@
 #include <X11/Xlib-xcb.h>
 #include <X11/cursorfont.h>
 #include <X11/Xcursor/Xcursor.h>
+#include <X11/extensions/Xfixes.h>
 
 #include <cairo.h>
 #include <cairo-xlib.h>
@@ -310,6 +311,12 @@ struct display {
 	Window clipboard_requestor;
 	Atom clipboard_request_selection;
 	Atom clipboard_request_property;
+	Window clipboard_self_owner;
+
+	/* Clipboard change notification (XFixes selection owner events) */
+	display_clipboard_change_handler_t clipboard_change_handler;
+	void *clipboard_change_user_data;
+	int clipboard_xfixes_event_base;
 
 	display_app_watcher_t app_watcher;
 	void *app_watcher_user_data;
@@ -2102,6 +2109,10 @@ display_check_idle(struct display *display)
 	}
 }
 
+static void
+display_dispatch_clipboard_change(struct display *display, Window owner);
+
+
 void
 display_run(struct display *display)
 {
@@ -2134,6 +2145,16 @@ display_run(struct display *display)
 		/* Wait for and process events */
 		if (XPending(display->xdisplay) > 0) {
 			XNextEvent(display->xdisplay, &event);
+
+			/* XFixes selection events carry the root window, so handle them
+			 * before the window lookup below drops unknown windows. */
+			if (display->clipboard_xfixes_event_base != 0
+				&& event.type == display->clipboard_xfixes_event_base
+					+ XFixesSelectionNotify) {
+				display_dispatch_clipboard_change(display,
+					((XFixesSelectionNotifyEvent*)&event)->owner);
+				continue;
+			}
 
 			if (event.type == PropertyNotify
 				&& event.xproperty.window
@@ -2239,6 +2260,8 @@ display_exit(struct display *display)
 		free(window);
 	}
 	
+	display_clear_clipboard_listener(display);
+
 	/* Clean up XKB */
 	free(display->watched_app_teams);
 	display->watched_app_teams = NULL;
@@ -3493,6 +3516,76 @@ window_get_decorator_size(struct window *window, int *borderWidth, int *tabHeigh
 }
 
 
+static void
+display_dispatch_clipboard_change(struct display *display, Window owner)
+{
+	display_clipboard_change_handler_t handler = display->clipboard_change_handler;
+
+	if (handler == NULL)
+		return;
+
+	/* Taking the selection is what makes XFixes report a change, so our own
+	 * copies show up here too.  Commit() already reported those. */
+	if (owner != None && owner == display->clipboard_self_owner)
+		return;
+
+	handler(display, display->clipboard_change_user_data);
+}
+
+
+status_t
+display_set_clipboard_listener(struct display *display,
+	display_clipboard_change_handler_t handler, void *user_data)
+{
+	int error_base = 0;
+	int event_base = 0;
+	unsigned long mask = 0;
+
+	if (display == NULL)
+		return B_BAD_VALUE;
+
+	if (!XFixesQueryExtension(display->xdisplay, &event_base, &error_base))
+		return B_UNSUPPORTED;
+
+	Atom clipboard = XInternAtom(display->xdisplay, "CLIPBOARD", False);
+
+	display->clipboard_change_handler = handler;
+	display->clipboard_change_user_data = user_data;
+	display->clipboard_xfixes_event_base = event_base;
+
+	/* XFixes reports ownership changes of the selections we select here, so
+	 * the display thread can forward them instead of polling the clipboard. */
+	if (handler != NULL)
+		mask = XFixesSetSelectionOwnerNotifyMask;
+	XFixesSelectSelectionInput(display->xdisplay,
+		RootWindow(display->xdisplay, display->screen), clipboard, mask);
+	XFlush(display->xdisplay);
+
+	return B_OK;
+}
+
+
+status_t
+display_clear_clipboard_listener(struct display *display)
+{
+	if (display == NULL)
+		return B_BAD_VALUE;
+
+	display->clipboard_change_handler = NULL;
+	display->clipboard_change_user_data = NULL;
+
+	if (display->clipboard_xfixes_event_base == 0)
+		return B_OK;
+
+	Atom clipboard = XInternAtom(display->xdisplay, "CLIPBOARD", False);
+	XFixesSelectSelectionInput(display->xdisplay,
+		RootWindow(display->xdisplay, display->screen), clipboard, 0);
+	XFlush(display->xdisplay);
+
+	return B_OK;
+}
+
+
 /* Clipboard implementation */
 
 int
@@ -3529,6 +3622,10 @@ display_set_clipboard_text(struct display *display, const char *text, size_t len
 	if (XGetSelectionOwner(display->xdisplay, clipboard) != owner_window) {
 		return -1;
 	}
+
+	/* XFixes reports the ownership change this causes; remember the owner so
+	 * that event is not mistaken for a change made by another application. */
+	display->clipboard_self_owner = owner_window;
 	
 	/* Store the text in a window property for later retrieval
 	 * Note: This is a simplified approach. A proper implementation would

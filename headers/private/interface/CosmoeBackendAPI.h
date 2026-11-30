@@ -183,6 +183,13 @@ status_t cosmoe_window_clear_native_menubar(cosmoe_display_t display,
 int cosmoe_display_set_clipboard_text(cosmoe_display_t display, const char* text, size_t length);
 char* cosmoe_display_get_clipboard_text(cosmoe_display_t display, size_t* out_length);
 
+// Called (on the backend's display thread) whenever the clipboard content
+// changes. Not every backend can observe changes made by other applications.
+typedef void (*cosmoe_clipboard_change_func_t)(void* user_data);
+status_t cosmoe_display_set_clipboard_listener(cosmoe_display_t display,
+	cosmoe_clipboard_change_func_t func, void* user_data);
+status_t cosmoe_display_clear_clipboard_listener(cosmoe_display_t display);
+
 // Running application list support
 int32_t cosmoe_display_get_app_list(cosmoe_display_t display, int32_t* team_ids,
 	int32_t max_count);

@@ -30,7 +30,7 @@ jobs:
             libwebp-devel zlib-devel \
             libicu-devel pango-devel \
             pixman-devel fontconfig-devel glib2-devel \
-            libX11-devel libX11-xcb libXcursor-devel \
+            libX11-devel libX11-xcb libXcursor-devel libXfixes-devel \
             libxkbcommon-devel libxkbcommon-x11-devel \
             wayland-devel
 
@@ -91,7 +91,7 @@ jobs:
             zlib1g-dev \
             libicu-dev libpango1.0-dev libicns-dev libraw-dev \
             libpixman-1-dev libfontconfig1-dev libglib2.0-dev \
-            libx11-dev libx11-xcb-dev libxcursor-dev libxrandr-dev \
+            libx11-dev libx11-xcb-dev libxcursor-dev libxfixes-dev libxrandr-dev \
             libxkbcommon-dev libxkbcommon-x11-dev \
             libwayland-dev libfuse3-dev \
             debhelper dpkg-dev fakeroot
@@ -143,7 +143,7 @@ jobs:
             libicns-devel libicu-devel libjpeg-turbo-devel \
             pango-devel pixman-devel libpng-devel LibRaw-devel libtiff-devel \
             wayland-devel libwebp-devel \
-            libX11-devel libXcursor-devel libXrandr-devel \
+            libX11-devel libXcursor-devel libXfixes-devel libXrandr-devel \
             libxkbcommon-devel libxkbcommon-x11-devel \
             fuse3-devel zlib-ng-compat-devel
 

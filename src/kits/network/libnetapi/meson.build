@@ -1,12 +1,14 @@
 # libnetapi - Network API shared library
 
 libnetapi_sources = files(
-    'DynamicBuffer.cpp',
+    'AbstractSocket.cpp',
+    'Certificate.cpp',
+    'DatagramSocket.cpp',
+	'DynamicBuffer.cpp',
     'NetEndpoint.cpp',
     'NetAddress.cpp',
     'NetBuffer.cpp',
     'NetDebug.cpp',
-    'Certificate.cpp',
     'NetworkAddress.cpp',
     'NetworkAddressResolver.cpp',
     #'NetworkDevice.cpp',
@@ -14,8 +16,6 @@ libnetapi_sources = files(
     #'NetworkRoster.cpp',
     #'NetworkRoute.cpp',
     #'NetworkSettings.cpp',
-    'AbstractSocket.cpp',
-    'DatagramSocket.cpp',
     'ProxySecureSocket.cpp',
     'SecureSocket.cpp',
     'Socket.cpp',

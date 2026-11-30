@@ -23,6 +23,7 @@ shared_module(
         dependency('x11'),
         dependency('xcursor'),
         dependency('x11-xcb'),
+        dependency('xfixes'),
         dependency('xkbcommon'),
         dependency('xkbcommon-x11'),
         dependency('cairo'),

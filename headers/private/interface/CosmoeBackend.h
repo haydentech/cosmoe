@@ -96,6 +96,9 @@ enum backend_app_watch_event {
 typedef void (*app_watcher_t)(backend_display_t display, int32_t event,
 	int32_t team_id, void* user_data);
 
+// Clipboard notification: called when the clipboard content changed
+typedef void (*clipboard_change_handler_t)(void* user_data);
+
 // Menu callback typed in terms of user_data and input pointer; index is selected
 typedef void (*window_menu_func_t)(void* user_data, void* input, int index);
 
@@ -153,6 +156,24 @@ public:
 	// Clipboard management
 	virtual int DisplaySetClipboardText(backend_display_t display, const char* text, size_t length) = 0;
 	virtual char* DisplayGetClipboardText(backend_display_t display, size_t* out_length) = 0;
+
+	// Clipboard change notification. Backends that can observe changes made by
+	// other applications call handler for each one; backends that cannot return
+	// B_UNSUPPORTED.
+	virtual status_t DisplaySetClipboardListener(backend_display_t display,
+		clipboard_change_handler_t handler, void* userData)
+	{
+		(void)display;
+		(void)handler;
+		(void)userData;
+		return B_UNSUPPORTED;
+	}
+
+	virtual status_t DisplayClearClipboardListener(backend_display_t display)
+	{
+		(void)display;
+		return B_UNSUPPORTED;
+	}
 	virtual int32_t DisplayGetAppList(backend_display_t display, int32_t* teamIDs,
 		int32_t maxCount) = 0;
 	virtual status_t DisplaySetAppWatcher(backend_display_t display,

@@ -2,14 +2,14 @@
 
 libnetservices_sources = files(
     'DataRequest.cpp',
+    'FileRequest.cpp',
+    'Geolocation.cpp',
+	'GopherRequest.cpp',
     'HttpAuthentication.cpp',
     'HttpHeaders.cpp',
     'HttpForm.cpp',
     'HttpRequest.cpp',
     'HttpResult.cpp',
-    'FileRequest.cpp',
-    'GopherRequest.cpp',
-    'Geolocation.cpp',
     'HttpTime.cpp',
     'NetworkCookie.cpp',
     'NetworkCookieJar.cpp',

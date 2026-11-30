@@ -28,6 +28,7 @@ BuildRequires:  wayland-devel
 BuildRequires:  libwebp-devel
 BuildRequires:  libX11-devel
 BuildRequires:  libXcursor-devel
+BuildRequires:  libXfixes-devel
 BuildRequires:  libXrandr-devel
 BuildRequires:  libxkbcommon-devel
 BuildRequires:  fuse3-devel

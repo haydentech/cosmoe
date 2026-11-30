@@ -13,6 +13,7 @@
 
 #include <Application.h>
 #include <CosmoeBackendAPI.h>
+#include <Message.h>
 #include <OS.h>
 
 #include <stdio.h>
@@ -25,6 +26,32 @@ BClipboard *be_clipboard = &sClipboard;
 using namespace BPrivate;
 
 static const bigtime_t kClipboardRefreshInterval = 2000000; // 2 seconds
+
+
+// Watchers registered through StartWatching(). The backends only implement the
+// system clipboard (they ignore BClipboard's name), so this state is process
+// wide instead of per clipboard object.
+struct ClipboardWatchEntry {
+	ClipboardWatchEntry(BMessenger messenger)
+		:
+		target(messenger),
+		next(NULL)
+	{
+	}
+
+	BMessenger			target;
+	ClipboardWatchEntry*	next;
+};
+
+static BLocker sWatchLock("clipboard watchers");
+static ClipboardWatchEntry* sWatchList = NULL;
+static int32 sChangeCounter = 0;
+static bool sListenerInstalled = false;
+
+static void _NotifyClipboardWatchers();
+static void _ClipboardChangedCallback(void* userData);
+static void _InstallClipboardListener();
+static void _RemoveClipboardListener();
 
 
 BClipboard::BClipboard(const char *name, bool transient)
@@ -42,6 +69,7 @@ BClipboard::BClipboard(const char *name, bool transient)
 	fHaveCachedData = false;
 	fLastUploadedText = NULL;
 	fLastUploadedLength = 0;
+	fLastChangeCount = sChangeCounter;
 }
 
 
@@ -97,20 +125,66 @@ BClipboard::SystemCount() const
 status_t
 BClipboard::StartWatching(BMessenger target)
 {
-	// Clipboard watching is not yet supported in the backend
-	// implementation as we don't have a clipboard server to send notifications
-	(void)target;
-	return B_NOT_SUPPORTED;
+	if (!target.IsValid())
+		return B_BAD_VALUE;
+
+	if (!sWatchLock.Lock())
+		return B_ERROR;
+
+	bool found = false;
+	for (ClipboardWatchEntry* entry = sWatchList; entry != NULL;
+			entry = entry->next) {
+		if (entry->target == target) {
+			found = true;
+			break;
+		}
+	}
+
+	if (!found) {
+		ClipboardWatchEntry* entry = new ClipboardWatchEntry(target);
+		entry->next = sWatchList;
+		sWatchList = entry;
+	}
+
+	sWatchLock.Unlock();
+
+	// Without a backend that can observe other applications, watchers are
+	// still notified about commits made by this application.
+	_InstallClipboardListener();
+
+	return B_OK;
 }
 
 
 status_t
 BClipboard::StopWatching(BMessenger target)
 {
-	// Clipboard watching is not yet supported in the backend
-	// implementation as we don't have a clipboard server to send notifications
-	(void)target;
-	return B_NOT_SUPPORTED;
+	if (!target.IsValid())
+		return B_BAD_VALUE;
+
+	if (!sWatchLock.Lock())
+		return B_ERROR;
+
+	ClipboardWatchEntry** link = &sWatchList;
+	while (*link != NULL && !((*link)->target == target))
+		link = &(*link)->next;
+
+	ClipboardWatchEntry* entry = *link;
+	if (entry == NULL) {
+		sWatchLock.Unlock();
+		return B_BAD_VALUE;
+	}
+
+	*link = entry->next;
+	bool lastOne = sWatchList == NULL;
+	sWatchLock.Unlock();
+
+	delete entry;
+
+	if (lastOne)
+		_RemoveClipboardListener();
+
+	return B_OK;
 }
 
 
@@ -121,8 +195,21 @@ BClipboard::Lock()
 	// fLock.Lock() ?
 	bool locked = fLock.Lock();
 
-	if (locked)
+	if (locked) {
+		// A noticed change means the system clipboard may no longer hold what
+		// we last saw, so bypass the refresh interval and look again. The
+		// download itself keeps our local data when the system text is still
+		// the text we uploaded (Tracker's file references, for example).
+		if (sWatchLock.Lock()) {
+			if (sChangeCounter != fLastChangeCount) {
+				fLastChangeCount = sChangeCounter;
+				fLastDownloadTime = 0;
+			}
+			sWatchLock.Unlock();
+		}
+
 		(void)_DownloadFromSystem(false);
+	}
 
 	return locked;
 }
@@ -355,6 +442,10 @@ BClipboard::_UploadToSystem()
 	fLastDownloadTime = system_time();
 	fHaveCachedData = true;
 
+	// Commit() is a clipboard change even when the backend will not report one
+	// (a second copy by the same X11 selection owner, for example).
+	_NotifyClipboardWatchers();
+
 	return B_OK;
 }
 
@@ -389,4 +480,107 @@ BClipboard::_SetLastUploadedText(const char* text, size_t length)
 
 	memcpy(fLastUploadedText, text, length);
 	fLastUploadedLength = length;
+}
+
+
+/*!	Sends B_CLIPBOARD_CHANGED to every watcher registered with
+	StartWatching().
+
+	This runs on the backend's display thread as well as from Commit(), so it
+	must not hold the clipboard lock. The targets are copied out under
+	sWatchLock and the messages are sent after it is released.
+*/
+static void
+_NotifyClipboardWatchers()
+{
+	if (!sWatchLock.Lock())
+		return;
+
+	sChangeCounter++;
+
+	int32 count = 0;
+	for (ClipboardWatchEntry* entry = sWatchList; entry != NULL;
+			entry = entry->next)
+		count++;
+
+	BMessenger* targets = NULL;
+	if (count > 0)
+		targets = new BMessenger[count];
+
+	int32 copied = 0;
+	if (targets != NULL) {
+		for (ClipboardWatchEntry* entry = sWatchList; entry != NULL
+				&& copied < count; entry = entry->next)
+			targets[copied++] = entry->target;
+	}
+
+	sWatchLock.Unlock();
+
+	if (targets == NULL)
+		return;
+
+	BMessage message(B_CLIPBOARD_CHANGED);
+	for (int32 index = 0; index < copied; index++)
+		targets[index].SendMessage(&message);
+
+	delete[] targets;
+}
+
+
+static void
+_ClipboardChangedCallback(void* userData)
+{
+	(void)userData;
+
+	_NotifyClipboardWatchers();
+}
+
+
+static void
+_InstallClipboardListener()
+{
+	if (sWatchLock.Lock()) {
+		if (sListenerInstalled) {
+			sWatchLock.Unlock();
+			return;
+		}
+		sListenerInstalled = true;
+		sWatchLock.Unlock();
+	}
+
+	status_t status = B_NO_INIT;
+	if (be_app != NULL) {
+		cosmoe_display_t display = be_app->Display();
+		if (display != NULL)
+			status = cosmoe_display_set_clipboard_listener(display,
+				_ClipboardChangedCallback, NULL);
+	}
+
+	// A backend that cannot observe other applications is simply tried again
+	// by the next StartWatching().
+	if (status != B_OK && sWatchLock.Lock()) {
+		sListenerInstalled = false;
+		sWatchLock.Unlock();
+	}
+}
+
+
+static void
+_RemoveClipboardListener()
+{
+	if (sWatchLock.Lock()) {
+		if (!sListenerInstalled) {
+			sWatchLock.Unlock();
+			return;
+		}
+		sListenerInstalled = false;
+		sWatchLock.Unlock();
+	}
+
+	if (be_app == NULL)
+		return;
+
+	cosmoe_display_t display = be_app->Display();
+	if (display != NULL)
+		cosmoe_display_clear_clipboard_listener(display);
 }

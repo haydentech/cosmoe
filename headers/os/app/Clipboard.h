@@ -73,6 +73,7 @@ private:
 			bool				fHaveCachedData;
 			char*				fLastUploadedText;
 			size_t				fLastUploadedLength;
+			int32				fLastChangeCount;
 			uint32				_reserved[4];
 };
 

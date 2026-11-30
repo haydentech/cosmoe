@@ -319,6 +319,19 @@ display_close_window(struct display *display, int32_t window_id);
 char *
 display_get_clipboard_text(struct display *display, size_t *length);
 
+/* Called from the display thread when the CLIPBOARD selection owner changes */
+typedef void (*display_clipboard_change_handler_t)(struct display *display,
+	void *data);
+
+/* Watch the CLIPBOARD selection for owner changes. The handler runs on the
+ * display thread. Returns B_UNSUPPORTED if the X server has no XFixes. */
+status_t
+display_set_clipboard_listener(struct display *display,
+	display_clipboard_change_handler_t handler, void *user_data);
+
+status_t
+display_clear_clipboard_listener(struct display *display);
+
 /* Fill up to max_count team IDs for app windows suitable for taskbar listing.
  * Returns the number of items written. */
 int32_t

@@ -24,6 +24,11 @@
 #define _POSIX_C_SOURCE 200809L
 #define _DEFAULT_SOURCE
 
+/* AddClipboardFormatListener() and WM_CLIPBOARDUPDATE need Vista or newer */
+#ifndef _WIN32_WINNT
+#define _WIN32_WINNT 0x0600
+#endif
+
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -178,6 +183,12 @@ struct display {
 	int32_t *watched_app_teams;
 	int32_t watched_app_team_count;
 	DWORD last_app_watch_poll_time;
+
+	/* Clipboard change notification (WM_CLIPBOARDUPDATE) */
+	display_clipboard_change_handler_t clipboard_change_handler;
+	void *clipboard_change_user_data;
+	HWND clipboard_hwnd;
+	DWORD clipboard_last_sequence;
 };
 
 struct windows_pid_list_context {
@@ -1835,6 +1846,72 @@ display_create(int *argc, char **argv)
 	return display;
 }
 
+#define COSMOE_CLIPBOARD_WINDOW_CLASS L"CosmoeClipboardListener"
+
+static LRESULT CALLBACK
+clipboard_listener_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam)
+{
+	struct display *display = (struct display*)GetWindowLongPtrW(hwnd,
+		GWLP_USERDATA);
+
+	if (message == WM_CLIPBOARDUPDATE && display != NULL) {
+		DWORD sequence = GetClipboardSequenceNumber();
+
+		/* Setting the clipboard ourselves bumps the sequence number too;
+		 * Commit() already reported that change. */
+		if (sequence != display->clipboard_last_sequence) {
+			display->clipboard_last_sequence = sequence;
+			if (display->clipboard_change_handler != NULL) {
+				display->clipboard_change_handler(display,
+					display->clipboard_change_user_data);
+			}
+		}
+		return 0;
+	}
+
+	return DefWindowProcW(hwnd, message, wparam, lparam);
+}
+
+
+/* Message-only window owned by the display thread that receives
+ * WM_CLIPBOARDUPDATE for this application. */
+static void
+clipboard_listener_create(struct display *display)
+{
+	WNDCLASSEXW wc = {0};
+
+	wc.cbSize = sizeof(WNDCLASSEXW);
+	wc.lpfnWndProc = clipboard_listener_proc;
+	wc.hInstance = display->hinstance;
+	wc.lpszClassName = COSMOE_CLIPBOARD_WINDOW_CLASS;
+	RegisterClassExW(&wc);
+
+	display->clipboard_hwnd = CreateWindowExW(0,
+		COSMOE_CLIPBOARD_WINDOW_CLASS, L"", 0, 0, 0, 0, 0,
+		HWND_MESSAGE, NULL, display->hinstance, NULL);
+	if (display->clipboard_hwnd == NULL) {
+		debug_log_error("clipboard_listener_create: CreateWindowExW FAILED");
+		return;
+	}
+
+	SetWindowLongPtrW(display->clipboard_hwnd, GWLP_USERDATA,
+		(LONG_PTR)display);
+	AddClipboardFormatListener(display->clipboard_hwnd);
+}
+
+
+static void
+clipboard_listener_destroy(struct display *display)
+{
+	if (display->clipboard_hwnd == NULL)
+		return;
+
+	RemoveClipboardFormatListener(display->clipboard_hwnd);
+	DestroyWindow(display->clipboard_hwnd);
+	display->clipboard_hwnd = NULL;
+}
+
+
 void
 display_run(struct display *display)
 {
@@ -1842,6 +1919,8 @@ display_run(struct display *display)
 	
 	// Store the display thread ID so window_create can detect it
 	display->thread_id = GetCurrentThreadId();
+
+	clipboard_listener_create(display);
 	debug_log("display_run: Starting on thread %lu", display->thread_id);
 	
 	display->running = true;
@@ -1992,6 +2071,9 @@ display_run(struct display *display)
 	}
 	
 	debug_log("display_run: Exited main loop");
+
+	clipboard_listener_destroy(display);
+
 	debug_log("display_run: COMPLETE");
 }
 
@@ -3040,7 +3122,12 @@ display_set_clipboard_text(struct display *display, const char *text, size_t len
 	
 	SetClipboardData(CF_UNICODETEXT, hglob);
 	CloseClipboard();
-	
+
+	/* Commit() reports our own change; remember the sequence number so the
+	 * WM_CLIPBOARDUPDATE this caused is not reported a second time. */
+	if (display != NULL)
+		display->clipboard_last_sequence = GetClipboardSequenceNumber();
+
 	return 0;
 }
 
@@ -3085,6 +3172,35 @@ display_get_clipboard_text(struct display *display, size_t *length)
 	CloseClipboard();
 	
 	return text;
+}
+
+
+status_t
+display_set_clipboard_listener(struct display *display,
+	display_clipboard_change_handler_t handler, void *user_data)
+{
+	if (display == NULL)
+		return B_BAD_VALUE;
+
+	display->clipboard_change_handler = handler;
+	display->clipboard_change_user_data = user_data;
+	/* Changes that already happened are not news to the new watcher. */
+	display->clipboard_last_sequence = GetClipboardSequenceNumber();
+
+	return B_OK;
+}
+
+
+status_t
+display_clear_clipboard_listener(struct display *display)
+{
+	if (display == NULL)
+		return B_BAD_VALUE;
+
+	display->clipboard_change_handler = NULL;
+	display->clipboard_change_user_data = NULL;
+
+	return B_OK;
 }
 
 int32_t

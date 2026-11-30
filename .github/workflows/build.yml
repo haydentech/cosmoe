@@ -32,7 +32,7 @@ jobs:
             openssl-devel \
             libicu-devel freetype-devel pango-devel \
             pixman-devel fontconfig-devel glib2-devel \
-            libX11-devel libX11-xcb libXcursor-devel libXrandr-devel \
+            libX11-devel libX11-xcb libXcursor-devel libXfixes-devel libXrandr-devel \
             libxkbcommon-devel libxkbcommon-x11-devel \
             wayland-devel
 
@@ -73,7 +73,7 @@ jobs:
             openssl-devel \
             libicu-devel freetype-devel pango-devel \
             pixman-devel fontconfig-devel glib2-devel \
-            libX11-devel libX11-xcb libXcursor-devel libXrandr-devel \
+            libX11-devel libX11-xcb libXcursor-devel libXfixes-devel libXrandr-devel \
             libxkbcommon-devel libxkbcommon-x11-devel \
             wayland-devel
 
@@ -110,7 +110,7 @@ jobs:
             openssl-devel \
             libicu-devel freetype-devel pango-devel \
             pixman-devel fontconfig-devel glib2-devel \
-            libX11-devel libX11-xcb libXcursor-devel libXrandr-devel \
+            libX11-devel libX11-xcb libXcursor-devel libXfixes-devel libXrandr-devel \
             libxkbcommon-devel libxkbcommon-x11-devel \
             wayland-devel
 

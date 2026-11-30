@@ -1127,10 +1127,26 @@ void display_run(struct display* display)
 	// Cosmoe runs on a background thread
 	// NSApp event loop runs on main thread (via NSApplicationMain in macmain.mm)
 	// This function just keeps the Cosmoe thread alive while windows exist
+	int clipboardPollTick = 0;
 	while (display->running) {
 		@autoreleasepool {
 			if (display->backend_port >= 0)
 				cocoa_process_backend_messages(display->backend_port, display->app_port);
+
+			// AppKit has no pasteboard change notification. changeCount is an
+			// in-process counter, so check it on the loop that is already
+			// running (every 25 ticks, about 250ms) instead of adding a thread.
+			if (display->clipboard_change_handler != NULL
+				&& ++clipboardPollTick >= 25) {
+				clipboardPollTick = 0;
+				int count = (int)[[NSPasteboard generalPasteboard] changeCount];
+				if (count != display->clipboard_last_change_count) {
+					display->clipboard_last_change_count = count;
+					display->clipboard_change_handler(display,
+						display->clipboard_change_user_data);
+				}
+			}
+
 			// Sleep between polls - main thread handles NSApp events
 			// UI operations are marshaled to main thread via dispatch_async
 			usleep(10000); // 10ms
@@ -1370,6 +1386,12 @@ int display_set_clipboard_text(struct display* display, const char* text, size_t
 							   encoding:NSUTF8StringEncoding];
 		[pasteboard setString:string forType:NSPasteboardTypeString];
 		[string release];
+
+		// Commit() reports our own change; remember the count so the polling
+		// above does not report it a second time.
+		if (display != NULL)
+			display->clipboard_last_change_count = (int)[pasteboard changeCount];
+
 		return 0;
 	}
 }
@@ -1395,6 +1417,37 @@ char* display_get_clipboard_text(struct display* display, size_t* out_length)
 		}
 		return result;
 	}
+}
+
+
+status_t display_set_clipboard_listener(struct display* display,
+	display_clipboard_change_handler_t handler, void* user_data)
+{
+	if (display == NULL)
+		return B_BAD_VALUE;
+
+	display->clipboard_change_handler = handler;
+	display->clipboard_change_user_data = user_data;
+
+	@autoreleasepool {
+		/* Changes that already happened are not news to a new watcher. */
+		display->clipboard_last_change_count =
+			(int)[[NSPasteboard generalPasteboard] changeCount];
+	}
+
+	return B_OK;
+}
+
+
+status_t display_clear_clipboard_listener(struct display* display)
+{
+	if (display == NULL)
+		return B_BAD_VALUE;
+
+	display->clipboard_change_handler = NULL;
+	display->clipboard_change_user_data = NULL;
+
+	return B_OK;
 }
 
 int32_t display_get_app_list(struct display* display, int32_t* team_ids, int32_t max_count)

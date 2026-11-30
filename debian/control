@@ -28,6 +28,7 @@ Build-Depends:
  libxkbcommon-dev,
  libxkbcommon-x11-dev,
  libxcursor-dev,
+ libxfixes-dev,
  libxrandr-dev,
  libfuse3-dev,
  zlib1g-dev

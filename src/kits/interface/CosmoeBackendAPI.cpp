@@ -148,6 +148,28 @@ cosmoe_display_get_clipboard_text(cosmoe_display_t display, size_t* out_length)
 }
 
 
+status_t
+cosmoe_display_set_clipboard_listener(cosmoe_display_t display,
+	cosmoe_clipboard_change_func_t func, void* user_data)
+{
+	CosmoeBackend* backend = GetBackend();
+	if (backend == NULL)
+		return B_NO_INIT;
+	return backend->DisplaySetClipboardListener((backend_display_t)display,
+		(clipboard_change_handler_t)func, user_data);
+}
+
+
+status_t
+cosmoe_display_clear_clipboard_listener(cosmoe_display_t display)
+{
+	CosmoeBackend* backend = GetBackend();
+	if (backend == NULL)
+		return B_NO_INIT;
+	return backend->DisplayClearClipboardListener((backend_display_t)display);
+}
+
+
 int32_t
 cosmoe_display_get_app_list(cosmoe_display_t display, int32_t* team_ids,
 	int32_t max_count)
