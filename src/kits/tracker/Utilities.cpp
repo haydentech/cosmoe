@@ -1296,7 +1296,6 @@ StringToScalar(const char* text)
 		val *= kGBSize;
 	} else if (strstr(buffer, "byte") || strstr(buffer, "BYTE")) {
 		val = strtoll(buffer, &end, 10);
-		val *= kGBSize;
 	} else {
 		// no suffix, try plain byte conversion
 		val = strtoll(buffer, &end, 10);
