@@ -24,7 +24,7 @@ debugger(const char *message)
 {
 	debug_printf("%" B_PRId32 ": DEBUGGER: %s\n", find_thread(NULL), message);
 
-#ifdef __GLIBC__
+#if 0
 	// Haiku stops the team in the debugger here; the closest Linux has
 	// without stopping the app is where it was called from.
 	{

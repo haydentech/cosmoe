@@ -27,6 +27,7 @@ app_srcs = files(
     'Switcher.cpp',
     'CalendarMenuWindow.cpp',
 	'ScreenCornerSelector.cpp',
+    'BitmapMenuItem.cpp',
 )
 
 app_resource_defs = files(
@@ -43,3 +44,16 @@ app_cpp_args = [
     '-D_SUPPORTS_FEATURE_SCRIPTING=1',
     '-D_SHOW_CALENDAR_MENU_WINDOW=1',
 ]
+
+if is_linux
+    # The Linux applications menu reads .desktop files with GIO and loads
+    # their icons with TrayBridge's icon loader.
+    deskbar_rsvg = dependency('librsvg-2.0', required: false)
+    app_srcs += files('LinuxAppsMenu.cpp', '../traybridge/IconLoader.cpp')
+    app_include_directories += include_directories('../traybridge')
+    app_dependencies += [dependency('gio-2.0', version: '>= 2.44'),
+        dependency('gio-unix-2.0'), dependency('cairo'), deskbar_rsvg]
+    if deskbar_rsvg.found()
+        app_cpp_args += ['-DHAVE_LIBRSVG']
+    endif
+endif
