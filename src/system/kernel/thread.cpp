@@ -894,6 +894,27 @@ wait_for_thread(thread_id id, status_t *_returnCode)
 	// a program load_image started that doesn't use the kits: its process
 	// id stands for its main thread; waiting for it waits for the process,
 	// its exit status the return code
+#ifdef _WIN32
+	HANDLE process = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
+		FALSE, (DWORD)id);
+	if (process == NULL) {
+		process = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_INFORMATION,
+			FALSE, (DWORD)id);
+	}
+	if (process == NULL)
+		return B_BAD_THREAD_ID;
+
+	DWORD waitResult = WaitForSingleObject(process, INFINITE);
+	DWORD exitCode;
+	BOOL gotExitCode = waitResult == WAIT_OBJECT_0
+		&& GetExitCodeProcess(process, &exitCode);
+	CloseHandle(process);
+	if (gotExitCode) {
+		if (_returnCode)
+			*_returnCode = static_cast<status_t>(exitCode);
+		return B_OK;
+	}
+#else
 	int status;
 	pid_t waited;
 	while ((waited = waitpid((pid_t)id, &status, 0)) < 0 && errno == EINTR)
@@ -903,6 +924,7 @@ wait_for_thread(thread_id id, status_t *_returnCode)
 			*_returnCode = WIFEXITED(status) ? WEXITSTATUS(status) : B_INTERRUPTED;
 		return B_OK;
 	}
+#endif
 
 	return B_BAD_THREAD_ID;
 }
