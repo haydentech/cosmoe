@@ -47,9 +47,7 @@ BUrl::BUrl(const char* url, bool encode)
 	fHost(),
 	fPort(0),
 	fPath(),
-	fRequest(),
-	fHasHost(false),
-	fHasFragment(false)
+	fRequest()
 {
 	SetUrlString(url, encode);
 }
@@ -89,9 +87,6 @@ BUrl::BUrl(const BUrl& other)
 	fPath(other.fPath),
 	fRequest(other.fRequest),
 	fFragment(other.fFragment),
-	fUrlStringValid(other.fUrlStringValid),
-	fAuthorityValid(other.fAuthorityValid),
-	fUserInfoValid(other.fUserInfoValid),
 	fHasProtocol(other.fHasProtocol),
 	fHasUserName(other.fHasUserName),
 	fHasPassword(other.fHasPassword),
@@ -101,15 +96,9 @@ BUrl::BUrl(const BUrl& other)
 	fHasRequest(other.fHasRequest),
 	fHasFragment(other.fHasFragment)
 {
-	if (fUrlStringValid)
-		fUrlString = other.fUrlString;
-
-	if (fAuthorityValid)
-		fAuthority = other.fAuthority;
-
-	if (fUserInfoValid)
-		fUserInfo = other.fUserInfo;
-
+	fUrlString = other.fUrlString;
+	fAuthority = other.fAuthority;
+	fUserInfo = other.fUserInfo;
 }
 
 
@@ -123,12 +112,14 @@ BUrl::BUrl(const BUrl& base, const BString& location)
 	fPort(0),
 	fPath(),
 	fRequest(),
-	fAuthorityValid(false),
-	fUserInfoValid(false),
+	fFragment(),
+	fHasProtocol(false),
 	fHasUserName(false),
 	fHasPassword(false),
 	fHasHost(false),
 	fHasPort(false),
+	fHasPath(false),
+	fHasRequest(false),
 	fHasFragment(false)
 {
 	// This implements the algorithm in RFC3986, Section 5.2.
@@ -237,7 +228,7 @@ BUrl::SetProtocol(const BString& protocol)
 {
 	fProtocol = protocol;
 	fHasProtocol = !fProtocol.IsEmpty();
-	fUrlStringValid = false;
+	_RegenerateCachedStrings();
 	return *this;
 }
 
@@ -247,9 +238,7 @@ BUrl::SetUserName(const BString& user)
 {
 	fUser = user;
 	fHasUserName = !fUser.IsEmpty();
-	fUrlStringValid = false;
-	fAuthorityValid = false;
-	fUserInfoValid = false;
+	_RegenerateCachedStrings();
 	return *this;
 }
 
@@ -259,9 +248,7 @@ BUrl::SetPassword(const BString& password)
 {
 	fPassword = password;
 	fHasPassword = !fPassword.IsEmpty();
-	fUrlStringValid = false;
-	fAuthorityValid = false;
-	fUserInfoValid = false;
+	_RegenerateCachedStrings();
 	return *this;
 }
 
@@ -269,10 +256,9 @@ BUrl::SetPassword(const BString& password)
 BUrl&
 BUrl::SetHost(const BString& host)
 {
-	fHost = host;
+	fHost = BString(host);
 	fHasHost = !fHost.IsEmpty();
-	fUrlStringValid = false;
-	fAuthorityValid = false;
+	_RegenerateCachedStrings();
 	return *this;
 }
 
@@ -282,8 +268,7 @@ BUrl::SetPort(int port)
 {
 	fPort = port;
 	fHasPort = (port != 0);
-	fUrlStringValid = false;
-	fAuthorityValid = false;
+	_RegenerateCachedStrings();
 	return *this;
 }
 
@@ -377,7 +362,7 @@ BUrl::SetRequest(const BString& request)
 {
 	fRequest = request;
 	fHasRequest = !fRequest.IsEmpty();
-	fUrlStringValid = false;
+	_RegenerateCachedStrings();
 	return *this;
 }
 
@@ -387,7 +372,7 @@ BUrl::SetFragment(const BString& fragment)
 {
 	fFragment = fragment;
 	fHasFragment = true;
-	fUrlStringValid = false;
+	_RegenerateCachedStrings();
 	return *this;
 }
 
@@ -398,28 +383,6 @@ BUrl::SetFragment(const BString& fragment)
 const BString&
 BUrl::UrlString() const
 {
-	if (!fUrlStringValid) {
-		fUrlString.Truncate(0);
-
-		if (HasProtocol()) {
-			fUrlString << fProtocol << ':';
-		}
-
-		if (HasAuthority()) {
-			fUrlString << "//";
-			fUrlString << Authority();
-		}
-		fUrlString << Path();
-
-		if (HasRequest())
-			fUrlString << '?' << fRequest;
-
-		if (HasFragment())
-			fUrlString << '#' << fFragment;
-
-		fUrlStringValid = true;
-	}
-
 	return fUrlString;
 }
 
@@ -448,15 +411,6 @@ BUrl::Password() const
 const BString&
 BUrl::UserInfo() const
 {
-	if (!fUserInfoValid) {
-		fUserInfo = fUser;
-
-		if (HasPassword())
-			fUserInfo << ':' << fPassword;
-
-		fUserInfoValid = true;
-	}
-
 	return fUserInfo;
 }
 
@@ -478,18 +432,6 @@ BUrl::Port() const
 const BString&
 BUrl::Authority() const
 {
-	if (!fAuthorityValid) {
-		fAuthority.Truncate(0);
-
-		if (HasUserInfo())
-			fAuthority << UserInfo() << '@';
-		fAuthority << Host();
-
-		if (HasPort())
-			fAuthority << ':' << fPort;
-
-		fAuthorityValid = true;
-	}
 	return fAuthority;
 }
 
@@ -635,6 +577,7 @@ BUrl::IDNAToAscii()
 		return B_ERROR;
 
 	fHost = result;
+	_RegenerateCachedStrings();
 	return B_OK;
 }
 #endif
@@ -659,6 +602,7 @@ BUrl::IDNAToUnicode()
 		return B_ERROR;
 
 	fHost = result;
+	_RegenerateCachedStrings();
 	return B_OK;
 }
 #endif
@@ -807,17 +751,9 @@ BUrl::operator!=(BUrl& other) const
 const BUrl&
 BUrl::operator=(const BUrl& other)
 {
-	fUrlStringValid = other.fUrlStringValid;
-	if (fUrlStringValid)
-		fUrlString = other.fUrlString;
-
-	fAuthorityValid = other.fAuthorityValid;
-	if (fAuthorityValid)
-		fAuthority = other.fAuthority;
-
-	fUserInfoValid = other.fUserInfoValid;
-	if (fUserInfoValid)
-		fUserInfo = other.fUserInfo;
+	fUrlString = other.fUrlString;
+	fAuthority = other.fAuthority;
+	fUserInfo = other.fUserInfo;
 
 	fProtocol = other.fProtocol;
 	fUser = other.fUser;
@@ -837,6 +773,7 @@ BUrl::operator=(const BUrl& other)
 	fHasRequest = other.fHasRequest;
 	fHasFragment = other.fHasFragment;
 
+	_RegenerateCachedStrings();
 	return *this;
 }
 
@@ -887,10 +824,7 @@ BUrl::_ResetFields()
 	fRequest.Truncate(0);
 	fFragment.Truncate(0);
 
-	// Force re-generation of these fields
-	fUrlStringValid = false;
-	fUserInfoValid = false;
-	fAuthorityValid = false;
+	_RegenerateCachedStrings();
 }
 
 
@@ -973,8 +907,10 @@ char_offset_until_fn_false(const char* url, int32 len, int32 offset,
  * This function takes a URL in string-form and parses the components of the URL out.
  */
 status_t
-BUrl::_ExplodeUrlString(const BString& url, uint32 flags)
+BUrl::_ExplodeUrlString(const BString& _url, uint32 flags)
 {
+	BString url(_url);
+
 	_ResetFields();
 
 	// RFC3986, Appendix C; the URL should not contain whitespace or delimiters
@@ -1108,6 +1044,7 @@ BUrl::_ExplodeUrlString(const BString& url, uint32 flags)
 
 	if (forceHasHost)
 		fHasHost = true;
+	_RegenerateCachedStrings();
 
 	return B_OK;
 }
@@ -1136,6 +1073,43 @@ BUrl::_MergePath(const BString& relative) const
 }
 
 
+void
+BUrl::_RegenerateCachedStrings()
+{
+	fUserInfo = fUser;
+
+	if (HasPassword())
+		fUserInfo << ':' << fPassword;
+
+	fAuthority.Truncate(0);
+
+	if (HasUserInfo())
+		fAuthority << UserInfo() << '@';
+	fAuthority << Host();
+
+	if (HasPort())
+		fAuthority << ':' << fPort;
+
+	fUrlString.Truncate(0);
+
+	if (HasProtocol()) {
+		fUrlString << fProtocol << ':';
+	}
+
+	if (HasAuthority()) {
+		fUrlString << "//";
+		fUrlString << Authority();
+	}
+	fUrlString << Path();
+
+	if (HasRequest())
+		fUrlString << '?' << fRequest;
+
+	if (HasFragment())
+		fUrlString << '#' << fFragment;
+}
+
+
 // This sets the path without normalizing it. If fed with a path that has . or
 // .. segments, this would make the URL invalid.
 void
@@ -1143,7 +1117,7 @@ BUrl::_SetPathUnsafe(const BString& path)
 {
 	fPath = path;
 	fHasPath = true; // RFC says an empty path is still a path
-	fUrlStringValid = false;
+	_RegenerateCachedStrings();
 }
 
 
@@ -1156,9 +1130,9 @@ enum authority_parse_state {
 };
 
 void
-BUrl::SetAuthority(const BString& authority)
+BUrl::SetAuthority(const BString& _authority)
 {
-	fAuthority = authority;
+	BString authority(_authority);
 
 	fUser.Truncate(0);
 	fPassword.Truncate(0);
@@ -1168,7 +1142,7 @@ BUrl::SetAuthority(const BString& authority)
 	fHasUserName = false;
 	fHasPassword = false;
 
-	bool hasUsernamePassword = B_ERROR != fAuthority.FindFirst('@');
+	bool hasUsernamePassword = B_ERROR != authority.FindFirst('@');
 	authority_parse_state state = AUTHORITY_USERNAME;
 	int32 offset = 0;
 	int32 length = authority.Length();
@@ -1277,6 +1251,7 @@ BUrl::SetAuthority(const BString& authority)
 	// TODO however, there is no way to unset the authority once it is set...
 	// We may want to take a const char* parameter and allow NULL.
 	fHasHost = true;
+	_RegenerateCachedStrings();
 }
 
 
@@ -1496,9 +1471,7 @@ BUrl::UrlEncode(bool strict)
 	fFragment = _DoUrlEncodeChunk(fFragment, strict, false);
 	fPath = _DoUrlEncodeChunk(fPath, strict, true);
 
-	fUrlStringValid = false;
-	fAuthorityValid = false;
-	fUserInfoValid = false;
+	_RegenerateCachedStrings();
 }
 
 
@@ -1511,7 +1484,5 @@ BUrl::UrlDecode(bool strict)
 	fFragment = _DoUrlDecodeChunk(fFragment, strict);
 	fPath = _DoUrlDecodeChunk(fPath, strict);
 
-	fUrlStringValid = false;
-	fAuthorityValid = false;
-	fUserInfoValid = false;
+	_RegenerateCachedStrings();
 }
