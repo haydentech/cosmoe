@@ -609,6 +609,21 @@ _get_next_thread_info(team_id teamID, int32 *_cookie, thread_info *info,
 }
 
 
+/*! A thread not started by spawn_thread() has no slot in the thread table,
+	but it still needs an ID of its own for lock ownership checks.
+*/
+static thread_id
+anonymous_thread_id()
+{
+	static int32 sNextAnonymousID = MAX_THREADS;
+	static thread_local thread_id sAnonymousID = -1;
+
+	if (sAnonymousID < 0)
+		sAnonymousID = atomic_add(&sNextAnonymousID, 1);
+	return sAnonymousID;
+}
+
+
 thread_id
 find_thread(const char* name)
 {
@@ -656,6 +671,9 @@ _find_thread(const char* name, team_id team)
 		}
 	}
 	pthread_mutex_unlock(&thread_sync->mutex);
+
+	if (name == NULL)
+		return anonymous_thread_id();
 
 	return B_NAME_NOT_FOUND;
 }
