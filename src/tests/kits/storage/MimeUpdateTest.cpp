@@ -17,6 +17,7 @@
 #include <Mime.h>
 #include <MimeType.h>
 #include <Node.h>
+#include <OS.h>
 #include <Path.h>
 #include <Resources.h>
 #include <String.h>
@@ -157,6 +158,8 @@ MimeUpdateTest::Suite()
 
 	suite->addTest(new TC("update_mime_info() Test",
 		&MimeUpdateTest::UpdateMimeInfoTest));
+	suite->addTest(new TC("async update_mime_info() Test",
+		&MimeUpdateTest::AsyncUpdateMimeInfoTest));
 	suite->addTest(new TC("create_app_meta_mime() Test",
 		&MimeUpdateTest::CreateAppMetaMimeTest));
 	return suite;
@@ -250,6 +253,34 @@ MimeUpdateTest::UpdateMimeInfoTest()
 	NextSubTest();
 	CHK(update_mime_info(string(TestDir() + string("/does-not-exist")).c_str(),
 		false, true, false) == B_OK);
+}
+
+
+void
+MimeUpdateTest::AsyncUpdateMimeInfoTest()
+{
+	MimeInfoTestFile file(string(TestDir()) + "/async.gif",
+		"image/gif", "GIF89a", 6);
+	CHK(file.Create() == B_OK);
+
+	string path = file.name;
+	CHK(update_mime_info(path.c_str(), false, false, false) == B_OK);
+	path.assign(path.length(), 'x');
+
+	BNode node(file.name.c_str());
+	CHK(node.InitCheck() == B_OK);
+	BString type;
+	status_t status = B_ENTRY_NOT_FOUND;
+	bigtime_t deadline = system_time() + 5000000;
+	while (system_time() < deadline) {
+		status = node.ReadAttrString("BEOS:TYPE", &type);
+		if (status == B_OK)
+			break;
+		snooze(10000);
+	}
+	CHK(status == B_OK);
+	CHK(type.Length() > 0);
+	CHK(file.Delete() == B_OK);
 }
 
 

@@ -14,7 +14,7 @@
 #include "NodeInfoTest.h"  // TODO: BNodeInfo::GetPreferredApp/SetPreferredApp not implemented
 #include "NodeTest.h"
 #include "PathTest.h"
-// #include "QueryTest.h"
+#include "QueryTest.h"
 #include "ResourcesTest.h"
 #include "ResourceStringsTest.h"
 #include "SymLinkTest.h"
@@ -36,8 +36,7 @@ BTestSuite* getTestSuite() {
 	suite->addTest("BNode", NodeTest::Suite());
 	suite->addTest("BNodeInfo", NodeInfoTest::Suite());
 	suite->addTest("BPath", PathTest::Suite());
-	// TODO: calls Lock on destruction hangs
-	// suite->addTest("BQuery", QueryTest::Suite());
+	suite->addTest("BQuery", QueryTest::Suite());
 	suite->addTest("BResources", ResourcesTest::Suite());
 	suite->addTest("BResourceStrings", ResourceStringsTest::Suite());
 	suite->addTest("BSymLink", SymLinkTest::Suite());

@@ -5,6 +5,9 @@
 #include <stdio.h>
 #include <string>
 #include <unistd.h>
+#ifdef _WIN32
+#include <process.h>
+#endif
 
 #include "QueryTest.h"
 
@@ -17,6 +20,7 @@
 #include <OS.h>
 #include <Path.h>
 #include <Query.h>
+#include <SupportDefs.h>
 #include <String.h>
 #include <Volume.h>
 #include <TestApp.h>
@@ -101,7 +105,9 @@ BString
 ValueNode<float>::toString() const
 {
 	char buffer[32];
-	sprintf(buffer, "0x%08lx", *(int32*)&value);
+	uint32 bits;
+	memcpy(&bits, &value, sizeof(bits));
+	sprintf(buffer, "0x%08" B_PRIx32, bits);
 	return BString() << buffer;
 }
 
@@ -111,7 +117,9 @@ BString
 ValueNode<double>::toString() const
 {
 	char buffer[32];
-	sprintf(buffer, "0x%016Lx", *(int64*)&value);
+	uint64 bits;
+	memcpy(&bits, &value, sizeof(bits));
+	sprintf(buffer, "0x%016" B_PRIx64, bits);
 	return BString() << buffer;
 }
 
@@ -146,11 +154,15 @@ public:
 						escaped << c;
 					else
 						escaped << "[" << (char)lower << (char)upper << "]";
-				} else
+				} else if (c == ' ')
+					escaped << '*';
+				else
 					escaped << c;
 			}
-		} else
+		} else {
 			escaped = value;
+			escaped.ReplaceAll(' ', '*');
+		}
 		escaped.CharacterEscape("\"\\'", '\\');
 		return BString("\"") << escaped << "\"";
 	}
@@ -404,8 +416,22 @@ public:
 	string		name;
 };
 
-static const char *testVolumeImage	= "/tmp/query-test-image";
-static const char *testMountPoint	= "/tmp/cosmoe-query-test-mount";
+static long
+query_test_process_id()
+{
+#ifdef _WIN32
+	return _getpid();
+#else
+	return getpid();
+#endif
+}
+
+static const string testPrefix = [] {
+	char buffer[64];
+	snprintf(buffer, sizeof(buffer), "cosmoe-query-%ld-", query_test_process_id());
+	return string(buffer);
+}();
+static const string testMountPoint = string("/tmp/") + testPrefix + "mount";
 
 // the test entry hierarchy:
 // mountPoint
@@ -435,31 +461,31 @@ static const char *testMountPoint	= "/tmp/cosmoe-query-test-mount";
 // + link2
 // + link3
 static QueryTestEntry mountPoint(testMountPoint, B_DIRECTORY_NODE);
-static QueryTestEntry dir1(mountPoint + "dir1", B_DIRECTORY_NODE);
-static QueryTestEntry subdir11(dir1 + "subdir11", B_DIRECTORY_NODE);
-static QueryTestEntry subdir12(dir1 + "subdir12", B_DIRECTORY_NODE);
-static QueryTestEntry file11(dir1 + "file11", B_FILE_NODE);
-static QueryTestEntry file12(dir1 + "file12", B_FILE_NODE);
-static QueryTestEntry link11(dir1 + "link11", B_SYMLINK_NODE, &file11);
-static QueryTestEntry dir2(mountPoint + "dir2", B_DIRECTORY_NODE);
-static QueryTestEntry subdir21(dir2 + "subdir21", B_DIRECTORY_NODE);
-static QueryTestEntry subdir22(dir2 + "subdir22", B_DIRECTORY_NODE);
-static QueryTestEntry subdir23(dir2 + "subdir23", B_DIRECTORY_NODE);
-static QueryTestEntry file21(dir2 + "file21", B_FILE_NODE);
-static QueryTestEntry file22(dir2 + "file22", B_FILE_NODE);
-static QueryTestEntry link21(dir2 + "link21", B_SYMLINK_NODE, &file12);
-static QueryTestEntry dir3(mountPoint + "dir3", B_DIRECTORY_NODE);
-static QueryTestEntry subdir31(dir3 + "subdir31", B_DIRECTORY_NODE);
-static QueryTestEntry subdir32(dir3 + "subdir32", B_DIRECTORY_NODE);
-static QueryTestEntry file31(dir3 + "file31", B_FILE_NODE);
-static QueryTestEntry file32(dir3 + "file32", B_FILE_NODE);
-static QueryTestEntry link31(dir3 + "link31", B_SYMLINK_NODE, &file22);
-static QueryTestEntry file1(mountPoint + "file1", B_FILE_NODE);
-static QueryTestEntry file2(mountPoint + "file2", B_FILE_NODE);
-static QueryTestEntry file3(mountPoint + "file3", B_FILE_NODE);
-static QueryTestEntry link1(mountPoint + "link1", B_SYMLINK_NODE, &file1);
-static QueryTestEntry link2(mountPoint + "link2", B_SYMLINK_NODE, &file2);
-static QueryTestEntry link3(mountPoint + "link3", B_SYMLINK_NODE, &file3);
+static QueryTestEntry dir1(mountPoint + testPrefix + "dir1", B_DIRECTORY_NODE);
+static QueryTestEntry subdir11(dir1 + testPrefix + "subdir11", B_DIRECTORY_NODE);
+static QueryTestEntry subdir12(dir1 + testPrefix + "subdir12", B_DIRECTORY_NODE);
+static QueryTestEntry file11(dir1 + testPrefix + "file11", B_FILE_NODE);
+static QueryTestEntry file12(dir1 + testPrefix + "file12", B_FILE_NODE);
+static QueryTestEntry link11(dir1 + testPrefix + "link11", B_SYMLINK_NODE, &file11);
+static QueryTestEntry dir2(mountPoint + testPrefix + "dir2", B_DIRECTORY_NODE);
+static QueryTestEntry subdir21(dir2 + testPrefix + "subdir21", B_DIRECTORY_NODE);
+static QueryTestEntry subdir22(dir2 + testPrefix + "subdir22", B_DIRECTORY_NODE);
+static QueryTestEntry subdir23(dir2 + testPrefix + "subdir23", B_DIRECTORY_NODE);
+static QueryTestEntry file21(dir2 + testPrefix + "file21", B_FILE_NODE);
+static QueryTestEntry file22(dir2 + testPrefix + "file22", B_FILE_NODE);
+static QueryTestEntry link21(dir2 + testPrefix + "link21", B_SYMLINK_NODE, &file12);
+static QueryTestEntry dir3(mountPoint + testPrefix + "dir3", B_DIRECTORY_NODE);
+static QueryTestEntry subdir31(dir3 + testPrefix + "subdir31", B_DIRECTORY_NODE);
+static QueryTestEntry subdir32(dir3 + testPrefix + "subdir32", B_DIRECTORY_NODE);
+static QueryTestEntry file31(dir3 + testPrefix + "file31", B_FILE_NODE);
+static QueryTestEntry file32(dir3 + testPrefix + "file32", B_FILE_NODE);
+static QueryTestEntry link31(dir3 + testPrefix + "link31", B_SYMLINK_NODE, &file22);
+static QueryTestEntry file1(mountPoint + testPrefix + "file1", B_FILE_NODE);
+static QueryTestEntry file2(mountPoint + testPrefix + "file2", B_FILE_NODE);
+static QueryTestEntry file3(mountPoint + testPrefix + "file3", B_FILE_NODE);
+static QueryTestEntry link1(mountPoint + testPrefix + "link1", B_SYMLINK_NODE, &file1);
+static QueryTestEntry link2(mountPoint + testPrefix + "link2", B_SYMLINK_NODE, &file2);
+static QueryTestEntry link3(mountPoint + testPrefix + "link3", B_SYMLINK_NODE, &file3);
 
 static QueryTestEntry *allTestEntries[] = {
 	&dir1, &subdir11, &subdir12, &file11, &file12, &link11,
@@ -469,6 +495,12 @@ static QueryTestEntry *allTestEntries[] = {
 };
 static const int32 allTestEntryCount
 	= sizeof(allTestEntries) / sizeof(QueryTestEntry*);
+
+static string
+test_name_predicate(const char* pattern)
+{
+	return string("name=\"") + testPrefix + pattern + "\"";
+}
 
 // create_test_entries
 void
@@ -521,6 +553,14 @@ delete_test_entries(QueryTestEntry **testEntries, int32 count)
 }
 
 
+static void
+prepare_test_directory()
+{
+	BasicTest::execCommand("rm -rf " + testMountPoint + " && mkdir -p "
+		+ testMountPoint);
+}
+
+
 
 
 // QueryTest
@@ -552,7 +592,7 @@ QueryTest::setUp()
 		delete fApplication;
 		fApplication = NULL;
 	}
-	fVolumeCreated = false;
+	fTestDirectoryCreated = false;
 }
 	
 // tearDown
@@ -567,9 +607,9 @@ QueryTest::tearDown()
 		// so the object is left alive; the test process is short-lived.
 		fApplication = NULL;
 	}
-	if (fVolumeCreated) {
-		deleteVolume(testVolumeImage, testMountPoint);
-		fVolumeCreated = false;
+	if (fTestDirectoryCreated) {
+		BasicTest::execCommand("rm -rf " + testMountPoint);
+		fTestDirectoryCreated = false;
 	}
 }
 
@@ -588,7 +628,8 @@ TestPredicate(const PredicateNode &predicateNode, status_t pushResult = B_OK,
 status_t error = predicateNode.push(query);
 if (error != pushResult) {
 printf("predicate: `%s'\n", predicateString.String());
-printf("error: %lx vs %lx\n", error, pushResult);
+printf("error: 0x%08" B_PRIx32 " vs 0x%08" B_PRIx32 "\n",
+	(uint32)error, (uint32)pushResult);
 }
 CPPUNIT_ASSERT( error == pushResult );
 		if (pushResult == B_OK) {
@@ -597,7 +638,8 @@ CPPUNIT_ASSERT( error == pushResult );
 error = query.GetPredicate(&predicate);
 if (error != getResult) {
 printf("predicate: `%s'\n", predicateString.String());
-printf("error: %lx vs %lx\n", error, getResult);
+printf("error: 0x%08" B_PRIx32 " vs 0x%08" B_PRIx32 "\n",
+	(uint32)error, (uint32)getResult);
 }
 CPPUNIT_ASSERT( error == getResult );
 			if (getResult == B_OK) {
@@ -895,7 +937,7 @@ QueryTest::ParameterTest()
 	NextSubTest();
 	{
 		BQuery query;
-		CPPUNIT_ASSERT( query.TargetDevice() == B_ERROR );
+		CPPUNIT_ASSERT( query.TargetDevice() == (dev_t)B_ERROR );
 	}
 	// NULL volume
 // R5: crashs when passing a NULL BVolume
@@ -904,7 +946,7 @@ QueryTest::ParameterTest()
 	{
 		BQuery query;
 		CPPUNIT_ASSERT( query.SetVolume(NULL) == B_BAD_VALUE );
-		CPPUNIT_ASSERT( query.TargetDevice() == B_ERROR );
+		CPPUNIT_ASSERT( query.TargetDevice() == (dev_t)B_ERROR );
 	}
 #endif
 	// invalid volume
@@ -914,7 +956,7 @@ QueryTest::ParameterTest()
 		BVolume volume(-2);
 		CPPUNIT_ASSERT( volume.InitCheck() == B_BAD_VALUE );
 		CPPUNIT_ASSERT( query.SetVolume(&volume) == B_OK );
-		CPPUNIT_ASSERT( query.TargetDevice() == B_ERROR );
+		CPPUNIT_ASSERT( query.TargetDevice() == (dev_t)B_ERROR );
 	}
 	// valid volume
 	NextSubTest();
@@ -1166,8 +1208,8 @@ QueryTest::FetchTest()
 		CPPUNIT_ASSERT( query.Fetch() == B_NOT_ALLOWED );
 	}
 	// initialized BQuery, successful Fetch(), different predicates
-	createVolume(testVolumeImage, testMountPoint, 2);
-	fVolumeCreated = true;
+	prepare_test_directory();
+	fTestDirectoryCreated = true;
 	create_test_entries(allTestEntries, allTestEntryCount);
 	// ... all files
 	NextSubTest();
@@ -1177,7 +1219,8 @@ QueryTest::FetchTest()
 			&file2, &file3
 		};
 		const int32 entryCount = sizeof(entries) / sizeof(QueryTestEntry*);
-		TestFetchPredicate(testMountPoint, "name=\"file*\"", entries,
+		string predicate = test_name_predicate("file*");
+		TestFetchPredicate(testMountPoint.c_str(), predicate.c_str(), entries,
 						   entryCount);
 	}
 	// ... all entries containing a "l"
@@ -1188,7 +1231,8 @@ QueryTest::FetchTest()
 			&file32, &link31, &file1, &file2, &file3, &link1, &link2, &link3
 		};
 		const int32 entryCount = sizeof(entries) / sizeof(QueryTestEntry*);
-		TestFetchPredicate(testMountPoint, "name=\"*l*\"", entries,
+		string predicate = test_name_predicate("*l*");
+		TestFetchPredicate(testMountPoint.c_str(), predicate.c_str(), entries,
 						   entryCount);
 	}
 	// ... all entries ending on "2"
@@ -1199,7 +1243,8 @@ QueryTest::FetchTest()
 			&file2, &link2
 		};
 		const int32 entryCount = sizeof(entries) / sizeof(QueryTestEntry*);
-		TestFetchPredicate(testMountPoint, "name=\"*2\"", entries,
+		string predicate = test_name_predicate("*2");
+		TestFetchPredicate(testMountPoint.c_str(), predicate.c_str(), entries,
 						   entryCount);
 	}
 
@@ -1359,7 +1404,7 @@ QueryTest::CheckUpdateMessages(uint32 opcode, QueryTestEntry **entries,
 				dev_t device;
 				CPPUNIT_ASSERT( message.FindDevice("device", &device)
 								== B_OK );
-				CPPUNIT_ASSERT( device == dev_for_path(testMountPoint) );
+				CPPUNIT_ASSERT( device == dev_for_path(testMountPoint.c_str()) );
 				ino_t directory;
 				CPPUNIT_ASSERT( message.FindInode("directory", &directory)
 								== B_OK );
@@ -1377,9 +1422,9 @@ QueryTest::CheckUpdateMessages(uint32 opcode, QueryTestEntry **entries,
 				entryNum++;
 			}
 			CPPUNIT_ASSERT( entryNum == entryCount );
-		} catch (CppUnit::Exception exception) {
+		} catch (const CppUnit::Exception&) {
 			queue.Unlock();
-			throw exception;
+			throw;
 		}
 		queue.Unlock();
 	}
@@ -1392,8 +1437,8 @@ QueryTest::LiveTest()
 	// tests:
 	// * live queries
 	CPPUNIT_ASSERT( fApplication != NULL );
-	createVolume(testVolumeImage, testMountPoint, 2);
-	fVolumeCreated = true;
+	prepare_test_directory();
+	fTestDirectoryCreated = true;
 	create_test_entries(allTestEntries, allTestEntryCount);
 	BMessenger target(&fApplication->Handler());
 
@@ -1401,9 +1446,9 @@ QueryTest::LiveTest()
 	NextSubTest();
 	{
 		Query query;
-		CPPUNIT_ASSERT( query.SetPredicate("name=\"*Argh\"")
-						== B_OK );
-		BVolume volume(dev_for_path(testMountPoint));
+		string predicate = test_name_predicate("*Argh");
+		CPPUNIT_ASSERT( query.SetPredicate(predicate.c_str()) == B_OK );
+		BVolume volume(dev_for_path(testMountPoint.c_str()));
 		CPPUNIT_ASSERT( volume.InitCheck() == B_OK );
 		CPPUNIT_ASSERT( query.SetVolume(&volume) == B_OK );
 		CPPUNIT_ASSERT( query.SetTarget(target) == B_OK );
@@ -1411,13 +1456,13 @@ QueryTest::LiveTest()
 		BEntry entry;
 		CPPUNIT_ASSERT( query.GetNextEntry(&entry) == B_ENTRY_NOT_FOUND );
 		// the test entries
-		QueryTestEntry testDir1(dir1 + "testDirArgh", B_DIRECTORY_NODE);
-		QueryTestEntry testDir2(dir1 + "testDir2", B_DIRECTORY_NODE);
-		QueryTestEntry testFile1(subdir21 + "testFileArgh", B_FILE_NODE);
-		QueryTestEntry testFile2(subdir21 + "testFile2", B_FILE_NODE);
-		QueryTestEntry testLink1(subdir32 + "testLinkArgh", B_SYMLINK_NODE,
+		QueryTestEntry testDir1(dir1 + testPrefix + "testDirArgh", B_DIRECTORY_NODE);
+		QueryTestEntry testDir2(dir1 + testPrefix + "testDir2", B_DIRECTORY_NODE);
+		QueryTestEntry testFile1(subdir21 + testPrefix + "testFileArgh", B_FILE_NODE);
+		QueryTestEntry testFile2(subdir21 + testPrefix + "testFile2", B_FILE_NODE);
+		QueryTestEntry testLink1(subdir32 + testPrefix + "testLinkArgh", B_SYMLINK_NODE,
 								 &file11);
-		QueryTestEntry testLink2(subdir32 + "testLink2", B_SYMLINK_NODE,
+		QueryTestEntry testLink2(subdir32 + testPrefix + "testLink2", B_SYMLINK_NODE,
 								 &file11);
 		QueryTestEntry *entries[] = {
 			&testDir1, &testDir2, &testFile1, &testFile2,
@@ -1443,8 +1488,9 @@ QueryTest::LiveTest()
 		};
 		int32 initialEntryCount
 			= sizeof(initialEntries) / sizeof(QueryTestEntry*);
-		TestFetchPredicateInit(query, testSet, testMountPoint,
-							   "name=\"*ile*\"", initialEntries,
+		string predicate = test_name_predicate("*ile*");
+		TestFetchPredicateInit(query, testSet, testMountPoint.c_str(),
+							   predicate.c_str(), initialEntries,
 							   initialEntryCount);
 		BEntry entry;
 		while (query.GetNextEntry(&entry) == B_OK) {
@@ -1456,15 +1502,15 @@ QueryTest::LiveTest()
 		CPPUNIT_ASSERT( testSet.testDone() == true );
 		CPPUNIT_ASSERT( query.GetNextEntry(&entry) == B_ENTRY_NOT_FOUND );
 		// the test entries
-		QueryTestEntry testDir1(dir1 + "testDir1", B_DIRECTORY_NODE);
-		QueryTestEntry testDir2(dir1 + "testDir2", B_DIRECTORY_NODE);
-		QueryTestEntry testFile1(subdir21 + "testFile1", B_FILE_NODE);
-		QueryTestEntry testFile2(subdir21 + "testFile2", B_FILE_NODE);
-		QueryTestEntry testLink1(subdir32 + "testLink1", B_SYMLINK_NODE,
+		QueryTestEntry testDir1(dir1 + testPrefix + "testDir1", B_DIRECTORY_NODE);
+		QueryTestEntry testDir2(dir1 + testPrefix + "testDir2", B_DIRECTORY_NODE);
+		QueryTestEntry testFile1(subdir21 + testPrefix + "testFile1", B_FILE_NODE);
+		QueryTestEntry testFile2(subdir21 + testPrefix + "testFile2", B_FILE_NODE);
+		QueryTestEntry testLink1(subdir32 + testPrefix + "testLink1", B_SYMLINK_NODE,
 								 &file11);
-		QueryTestEntry testLink2(subdir32 + "testLink2", B_SYMLINK_NODE,
+		QueryTestEntry testLink2(subdir32 + testPrefix + "testLink2", B_SYMLINK_NODE,
 								 &file11);
-		QueryTestEntry testFile3(subdir32 + "testFile3", B_FILE_NODE);
+		QueryTestEntry testFile3(subdir32 + testPrefix + "testFile3", B_FILE_NODE);
 		QueryTestEntry *entries[] = {
 			&testDir1, &testDir2, &testFile1, &testFile2,
 			&testLink1, &testLink2, &testFile3

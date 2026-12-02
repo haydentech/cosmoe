@@ -540,7 +540,7 @@ MessageItemTest11()
 	
 	BMessage msg2;
 	Type out = InitPolicy::Zero();
-	CPPUNIT_ASSERT(msg2.Unflatten(buf) == B_OK);
+	CPPUNIT_ASSERT(msg2.Unflatten(buf, flatSize) == B_OK);
 	CPPUNIT_ASSERT(FuncPolicy::ShortFind(msg, "item", &out) == B_OK);
 	CPPUNIT_ASSERT(ComparePolicy::Compare(in, out));
 
@@ -578,7 +578,7 @@ MessageItemTest12()
 	Type out = InitPolicy::Zero();
 	Type* pout;
 	ssize_t size;
-	CPPUNIT_ASSERT(msg2.Unflatten(buf) == B_OK);
+	CPPUNIT_ASSERT(msg2.Unflatten(buf, flatSize) == B_OK);
 
 	for (uint32 i = 0; i < InitPolicy::Size(in); ++i)
 	{

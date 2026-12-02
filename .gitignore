@@ -51,6 +51,9 @@ out
 cosmoe.html
 .vscode/settings.json
 win-test
+win-test-mingw
+sdk-windows
+mingw64-toolchain
 documentation
 /media
 debian/cosmoe
@@ -69,3 +72,4 @@ rpm/build/RPMS
 rpm/build/SOURCES
 rpm/build/SRPMS
 rpm/packages
+uidesigner

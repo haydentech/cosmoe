@@ -42,7 +42,7 @@ public:
 
 private:
 	BTestApp	*fApplication;
-	bool		fVolumeCreated;
+	bool		fTestDirectoryCreated;
 };
 
 #endif	// __sk_query_test_h__

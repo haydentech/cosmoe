@@ -102,7 +102,7 @@ inline status_t TMessageFuncPolicy::FindData(BMessage& msg, const char* name,
 	status_t err = msg.FindData(name, type, index, (const void**)&ptr, size);
 	if (!err)
 	{
-		err = sMsg.Unflatten(ptr);
+		err = sMsg.Unflatten(ptr, *size);
 		if (!err)
 		{
 			*(BMessage**)data = &sMsg;

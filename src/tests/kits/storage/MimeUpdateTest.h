@@ -17,6 +17,7 @@ public:
 	void tearDown();
 
 	void UpdateMimeInfoTest();
+	void AsyncUpdateMimeInfoTest();
 	void CreateAppMetaMimeTest();
 
 private:
