@@ -1409,6 +1409,19 @@ scale_percent_to_wayland_buffer_scale(int32_t scale_percent)
 }
 
 static int32_t
+buffer_scale_clamp(int32_t scale)
+{
+	/* wl_surface.set_buffer_scale() rejects 0 with a protocol error, which
+	 * drops the whole connection, so never pass a raw scale through. The
+	 * upper bound matches the display scale paths. */
+	if (scale < 1)
+		return 1;
+	if (scale > 4)
+		return 4;
+	return scale;
+}
+
+static int32_t
 scale_size_up(int32_t size, int32_t scale_percent)
 {
 	int64_t scaled = (int64_t)size * scale_percent + 50;
@@ -1923,8 +1936,21 @@ shm_surface_swap(struct toysurface *base,
 				&server_allocation->width,
 				&server_allocation->height);
 
-	wl_surface_attach(surface->surface, leaf->data->buffer,
-			  surface->dx, surface->dy);
+	int dx = surface->dx;
+	int dy = surface->dy;
+
+	/* A non-zero attach offset is a protocol error on wl_surface version 5
+	 * and newer, so the same shift is requested with wl_surface.offset. */
+#ifdef WL_SURFACE_OFFSET_SINCE_VERSION
+	if (wl_proxy_get_version((struct wl_proxy *)surface->surface)
+			>= WL_SURFACE_OFFSET_SINCE_VERSION) {
+		wl_surface_offset(surface->surface, dx, dy);
+		dx = 0;
+		dy = 0;
+	}
+#endif
+
+	wl_surface_attach(surface->surface, leaf->data->buffer, dx, dy);
 	wl_surface_damage(surface->surface, 0, 0,
 			  server_allocation->width, server_allocation->height);
 	wl_surface_commit(surface->surface);
@@ -2496,6 +2522,8 @@ window_set_buffer_scale(struct window *window,
 	if (window == NULL)
 		return;
 
+	scale = buffer_scale_clamp(scale);
+
 	window->main_surface->scale_percent = scale_percent_clamp(scale * 100);
 	window->main_surface->buffer_scale = scale;
 	wl_surface_set_buffer_scale(window->main_surface->surface,
@@ -2548,6 +2576,8 @@ widget_set_buffer_scale(struct widget *widget,
 			int32_t scale)
 {
 	if (widget->surface) {
+		scale = buffer_scale_clamp(scale);
+
 		widget->surface->scale_percent = scale_percent_clamp(scale * 100);
 		widget->surface->buffer_scale = scale;
 		if (widget->surface->surface) {
