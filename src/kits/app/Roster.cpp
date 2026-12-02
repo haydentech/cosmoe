@@ -20,13 +20,16 @@
 #include <stdlib.h>
 #include <string>
 #include <strings.h>
+#ifndef _WIN32
 #include <sys/file.h>
+#endif
 #include <unistd.h>
 #ifdef __linux__
 #	include <sys/wait.h>
 #endif
 
 #ifdef _WIN32
+#include <io.h>
 #include <process.h>
 #endif
 
@@ -62,6 +65,12 @@
 #include <RosterPrivate.h>
 #include <ServerProtocol.h>
 #include <LinuxRemoteAppMessenger.h>
+
+#ifdef _WIN32
+#include <windows.h>
+#undef SendMessage
+#undef OUT
+#endif
 
 // On macOS, environ needs to be declared explicitly
 #ifdef __APPLE__
@@ -440,6 +449,23 @@ struct RecentEntry {
 };
 
 
+bool
+lock_recent_list(int fd, bool forWriting)
+{
+#ifdef _WIN32
+	HANDLE fileHandle = (HANDLE)_get_osfhandle(fd);
+	if (fileHandle == INVALID_HANDLE_VALUE)
+		return false;
+
+	OVERLAPPED overlapped = {0};
+	DWORD flags = forWriting ? LOCKFILE_EXCLUSIVE_LOCK : 0;
+	return LockFileEx(fileHandle, flags, 0, MAXDWORD, MAXDWORD, &overlapped);
+#else
+	return flock(fd, forWriting ? LOCK_EX : LOCK_SH) == 0;
+#endif
+}
+
+
 /*!	Opens the recent list \a name in the user's settings, locked: shared
 	for reading, exclusively for writing. Returns its fd, or -1.
 	Each line is "signature<TAB>path", the most recent first.
@@ -456,12 +482,18 @@ open_recent_list(const char* name, bool forWriting)
 	if (path.Append(name) != B_OK)
 		return -1;
 
+	int openFlags = forWriting ? (O_RDWR | O_CREAT) : O_RDONLY;
+#ifdef _WIN32
+	openFlags |= _O_NOINHERIT;
+#else
+	openFlags |= O_CLOEXEC;
+#endif
 	int fd = forWriting
-		? open(path.Path(), O_RDWR | O_CREAT | O_CLOEXEC, 0644)
-		: open(path.Path(), O_RDONLY | O_CLOEXEC);
+		? open(path.Path(), openFlags, 0644)
+		: open(path.Path(), openFlags);
 	if (fd < 0)
 		return -1;
-	if (flock(fd, forWriting ? LOCK_EX : LOCK_SH) != 0) {
+	if (!lock_recent_list(fd, forWriting)) {
 		close(fd);
 		return -1;
 	}
