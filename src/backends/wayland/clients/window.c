@@ -968,6 +968,8 @@ static struct wl_data_source *drag_source;
 static struct wl_surface *drag_icon_surface;
 static struct wl_buffer *drag_icon_buffer;
 static struct shm_pool *drag_icon_pool;
+static int32_t drag_icon_hotspot_x;
+static int32_t drag_icon_hotspot_y;
 static struct window *drag_source_window;
 
 static void drag_icon_destroy(void);
@@ -4231,13 +4233,15 @@ drag_icon_destroy(void)
 		shm_pool_destroy(drag_icon_pool);
 		drag_icon_pool = NULL;
 	}
+	drag_icon_hotspot_x = 0;
+	drag_icon_hotspot_y = 0;
 }
 
 /* Uploads premultiplied ARGB32 pixels into a surface the compositor can use as
  * the drag icon. The icon must be attached and committed before start_drag. */
 static bool
 drag_icon_create(struct display *display, const void *pixels,
-	int32_t width, int32_t height)
+	int32_t width, int32_t height, int32_t hotspot_x, int32_t hotspot_y)
 {
 	struct shm_pool *pool;
 	struct wl_buffer *buffer;
@@ -4282,11 +4286,62 @@ drag_icon_create(struct display *display, const void *pixels,
 	drag_icon_buffer = buffer;
 	drag_icon_pool = pool;
 
-	wl_surface_attach(drag_icon_surface, buffer, 0, 0);
+	/* The compositor puts the surface's top-left at the pointer; the image
+	 * has to move up and left by the hotspot so the grabbed part of it is
+	 * under the pointer. wl_surface.offset asks for that, but a compositor
+	 * only applies it to a commit made while the surface has the icon role,
+	 * and this commit has to come before start_drag: the hotspot is kept and
+	 * sent again by drag_icon_apply_hotspot(). Where offset is missing the
+	 * same shift goes on the attach, as the cursor images do. */
+	drag_icon_hotspot_x = hotspot_x;
+	drag_icon_hotspot_y = hotspot_y;
+
+	int32_t attach_x = 0;
+	int32_t attach_y = 0;
+#ifdef WL_SURFACE_OFFSET_SINCE_VERSION
+	if (wl_proxy_get_version((struct wl_proxy *)drag_icon_surface)
+			< WL_SURFACE_OFFSET_SINCE_VERSION) {
+		attach_x = -hotspot_x;
+		attach_y = -hotspot_y;
+	}
+#else
+	attach_x = -hotspot_x;
+	attach_y = -hotspot_y;
+#endif
+
+	wl_surface_attach(drag_icon_surface, buffer, attach_x, attach_y);
 	wl_surface_damage(drag_icon_surface, 0, 0, width, height);
 	wl_surface_commit(drag_icon_surface);
 
 	return true;
+}
+
+/* Moves the drag icon up and left by its hotspot. The compositor applies a
+ * wl_surface.offset as the icon's position relative to the pointer, and only
+ * to commits made once the surface has been given the drag icon role, which
+ * drag_icon_create() cannot do because its commit has to precede start_drag.
+ * So the offset goes out with a commit of its own, right after it. */
+static void
+drag_icon_apply_hotspot(struct display *display)
+{
+#ifdef WL_SURFACE_OFFSET_SINCE_VERSION
+	if (display == NULL || drag_icon_surface == NULL
+			|| (drag_icon_hotspot_x == 0 && drag_icon_hotspot_y == 0)) {
+		return;
+	}
+
+	if (wl_proxy_get_version((struct wl_proxy *)drag_icon_surface)
+			< WL_SURFACE_OFFSET_SINCE_VERSION) {
+		return;
+	}
+
+	wl_surface_offset(drag_icon_surface, -drag_icon_hotspot_x,
+		-drag_icon_hotspot_y);
+	wl_surface_commit(drag_icon_surface);
+	wl_display_flush(display->display);
+#else
+	(void)display;
+#endif
 }
 
 void
@@ -4324,18 +4379,8 @@ window_start_drag(struct window *window, const void *pixels,
 		if (drag_source == NULL)
 			return;
 
-		if (drag_icon_create(window->display, pixels, width, height)) {
-			/* The icon's top-left initially sits at the pointer; shift the
-			 * contents so the grabbed part of the image is under it. */
-#ifdef WL_SURFACE_OFFSET_SINCE_VERSION
-			if (wl_proxy_get_version((struct wl_proxy *)drag_icon_surface)
-				>= WL_SURFACE_OFFSET_SINCE_VERSION) {
-				wl_surface_offset(drag_icon_surface,
-					-hotspot_x, -hotspot_y);
-				wl_surface_commit(drag_icon_surface);
-			}
-#endif
-		}
+		drag_icon_create(window->display, pixels, width, height,
+			hotspot_x, hotspot_y);
 
 		wl_data_source_add_listener(drag_source, &drag_source_listener, NULL);
 		wl_data_source_offer(drag_source, "application/x-cosmoe-bmessage");
@@ -4348,6 +4393,7 @@ window_start_drag(struct window *window, const void *pixels,
 		wl_data_device_start_drag(input->data_device, drag_source,
 			window->main_surface->surface, drag_icon_surface,
 			input->drag_serial);
+		drag_icon_apply_hotspot(window->display);
 		drag_source_window = window;
 
 		/* The native data-device drag replaces our local implicit grab. */
@@ -9971,8 +10017,12 @@ registry_handle_global(void *data, struct wl_registry *registry, uint32_t id,
 	wl_list_insert(d->global_list.prev, &global->link);
 
 	if (strcmp(interface, "wl_compositor") == 0) {
+		/* Version 5 adds wl_surface.offset, which places a cursor image or a
+		 * drag icon by its hotspot. Not 6: its new wl_surface events
+		 * (preferred_buffer_scale and _transform) have no listener here and
+		 * libwayland aborts on them. */
 		d->compositor = wl_registry_bind(registry, id,
-						 &wl_compositor_interface, 3);
+						 &wl_compositor_interface, MIN(version, 5));
 	} else if (strcmp(interface, "wl_output") == 0) {
 		display_add_output(d, id);
 	} else if (strcmp(interface, "wl_seat") == 0) {

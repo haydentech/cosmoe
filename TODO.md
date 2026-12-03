@@ -5,15 +5,9 @@
 - Cairo complains on exit due to non-empty object hash (i.e. memory leak)
   - This assert is currently disabled.
 
-- `BRecentFilesList` / `BRecentFolderList` / `BRecentAppList` only partially implemented
-
 - Drag-n-Drop from external sources is not yet implemented on any backend
 
 - Toolbar menus hang the window when opened
-
-- `BView::RotateBy()` creates clipping issues
-  - This currently only affects rotated tab labels as `BTab` is the only known code to use this functionality.
-  - These clipping issues are the same on Haiku (See Tracker's Get Info window in the Permissions tab)
 
 - Several APIs are empty stubs or absent altogether
   - `get_mouse()`

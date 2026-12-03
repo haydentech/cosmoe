@@ -1675,12 +1675,9 @@ BView::DragMessage(BMessage* message, BRect dragRect, BHandler* replyTo)
 	uint32 buttons;
 	BPoint startWhere;
 	BMessage* current = fOwner->CurrentMessage();
-	if (!current || current->FindPoint("be:view_where", &offset) != B_OK) {
+	if (!current || current->FindPoint("be:view_where", &offset) != B_OK)
 		GetMouse(&offset, &buttons, false);
-		startWhere = offset;
-	} else {
-		startWhere = offset;
-	}
+	startWhere = offset;
 	offset -= dragRect.LeftTop();
 
 	if (!message->HasInt32("buttons")) {
@@ -2870,7 +2867,6 @@ BView::DrawBitmapAsync(const BBitmap* bitmap, BRect bitmapRect /* source */, BRe
 	_CheckLockAndSwitchCurrent();
 
 #if DRAW
-	// FIXME: if we are scrolled, will this produce correct output?
 	BRect windowViewRect(ConvertToWindow(fBounds.OffsetToCopy(B_ORIGIN)));
 	if (fOwner->fBackingSurface == NULL)
 		return;
@@ -7364,6 +7360,7 @@ BView::_InitData(BRect frame, const char* name, uint32 resizingMode,
 	fPictureRecorder = NULL;
 	fPicturePlayDepth = 0;
 
+	fCurrentPicture = NULL;
 	fCommArray = NULL;
 
 	fVerScroller = NULL;
