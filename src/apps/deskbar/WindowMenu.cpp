@@ -109,6 +109,11 @@ TWindowMenu::AttachedToWindow()
 
 	int32 parentMenuItems = 0;
 
+	// An app listed both by its process and by its window's team has more
+	// than one team, and a window matches both: its own team, and through
+	// its signature the team the app registered. List each window once.
+	BList listedTokens;
+
 	int32 teamCount = fTeam->CountItems();
 	for (int32 i = 0; i < teamCount; i++) {
 		team_id theTeam = (addr_t)fTeam->ItemAt(i);
@@ -119,6 +124,12 @@ TWindowMenu::AttachedToWindow()
 			client_window_info* wInfo = get_window_info(tokens[j]);
 			if (wInfo == NULL)
 				continue;
+
+			if (listedTokens.HasItem((void*)(addr_t)wInfo->server_token)) {
+				free(wInfo);
+				continue;
+			}
+			listedTokens.AddItem((void*)(addr_t)wInfo->server_token);
 
 			if (WindowShouldBeListed(wInfo)) {
 				// Don't add new items if we're expanded. We've already done
