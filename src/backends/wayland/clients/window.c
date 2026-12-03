@@ -6031,6 +6031,19 @@ input_set_pointer_image_index(struct input *input, int index)
 		dx = input->hotspot_x - image->hotspot_x;
 		dy = input->hotspot_y - image->hotspot_y;
 	}
+
+	/* Since wl_surface version 5 a non-zero attach offset is a protocol
+	 * error (the compositor disconnects us), so the shift goes through
+	 * wl_surface.offset instead, as for the drag icon. */
+#ifdef WL_SURFACE_OFFSET_SINCE_VERSION
+	if (wl_proxy_get_version((struct wl_proxy *)input->pointer_surface)
+			>= WL_SURFACE_OFFSET_SINCE_VERSION) {
+		wl_surface_offset(input->pointer_surface, dx, dy);
+		dx = 0;
+		dy = 0;
+	}
+#endif
+
 	wl_surface_attach(input->pointer_surface, buffer, dx, dy);
 	wl_surface_damage(input->pointer_surface, 0, 0,
 			  image->width, image->height);
