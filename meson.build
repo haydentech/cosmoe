@@ -1057,4 +1057,17 @@ if dir_lib != '/usr/local/lib'
         'fi')
 endif
 
+# Refresh the Linux shared-library cache after a local install. Staged installs
+# are for packaging and must not modify the host cache.
+if is_linux
+	meson.add_install_script('sh', '-c',
+		'if [ "$MESON_INSTALL_DESTDIR_PREFIX" = "$MESON_INSTALL_PREFIX" ]; then ' +
+		'if command -v ldconfig >/dev/null 2>&1; then ' +
+		'if [ "$(id -u)" -eq 0 ]; then ldconfig; ' +
+		'elif command -v sudo >/dev/null 2>&1; then sudo ldconfig; ' +
+		'else echo "Run sudo ldconfig to refresh the shared-library cache." >&2; fi; ' +
+		'else echo "ldconfig is unavailable; the shared-library cache was not refreshed." >&2; fi; ' +
+		'fi')
+endif
+
 

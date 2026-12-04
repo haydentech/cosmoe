@@ -8,6 +8,7 @@ usr/bin/Columns
 usr/bin/DeskCalc
 usr/bin/DiskUsage
 usr/bin/FontDemo
+usr/bin/GLTeapot
 usr/bin/Gradients
 usr/bin/Icon-O-Matic
 usr/bin/Keymap
@@ -34,6 +35,7 @@ usr/share/applications/x-vnd.Haiku-Clock.desktop
 usr/share/applications/x-vnd.Haiku-DeskCalc.desktop
 usr/share/applications/x-vnd.Haiku-DiskUsage.desktop
 usr/share/applications/x-vnd.Haiku-FontDemo.desktop
+usr/share/applications/x-vnd.Haiku-GLTeapot.desktop
 usr/share/applications/x-vnd.Haiku-Gradients.desktop
 usr/share/applications/x-vnd.Haiku-Keymap.desktop
 usr/share/applications/x-vnd.Haiku-Mandelbrot.desktop
@@ -58,6 +60,7 @@ usr/share/icons/hicolor/*/apps/columns.png
 usr/share/icons/hicolor/*/apps/deskcalc.png
 usr/share/icons/hicolor/*/apps/diskusage.png
 usr/share/icons/hicolor/*/apps/fontdemo.png
+usr/share/icons/hicolor/*/apps/glteapot.png
 usr/share/icons/hicolor/*/apps/gradients.png
 usr/share/icons/hicolor/*/apps/gui-torture.png
 usr/share/icons/hicolor/*/apps/icon-o-matic.png
