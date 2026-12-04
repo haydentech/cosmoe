@@ -96,8 +96,8 @@ count + skip);
 		bigtime_t expectedTime = startTime + (i + 1) * interval;
 		result = (expectedTime - JITTER < info->time
 				  && info->time < expectedTime + JITTER);
-if (!result)
-printf("message out of time: %ld vs. %ld\n", info->time, expectedTime);
+	if (!result)
+		printf("message out of time: %ld vs. %ld\n", info->time, expectedTime);
 	}
 	return result;
 }

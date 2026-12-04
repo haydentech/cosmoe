@@ -9,6 +9,8 @@ srcs_app_test = files(
   'bpropertyinfo/PropertyFlattenTest.cpp',
   'bpropertyinfo/PropertyInfoTest.cpp',
   'bpropertyinfo/PropertyTestcase.cpp',
+  'bmessagequeue/ConcurrencyTest1.cpp',
+  'bmessagequeue/ConcurrencyTest2.cpp',
   'bmessagequeue/MessageQueueTest.cpp',
   'bmessagequeue/MessageQueueTestCase.cpp',
   'bmessagequeue/AddMessageTest1.cpp',
