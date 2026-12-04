@@ -92,21 +92,22 @@ static void
 read_exactly(BPositionIO& file, off_t position, void* buffer, size_t size,
 	const char* errorMessage = NULL)
 {
-	ssize_t read = file.ReadAt(position, buffer, size);
-	if (read < 0) {
+	size_t bytesRead = 0;
+	status_t error = file.ReadAtExactly(position, buffer, size, &bytesRead);
+	if (error < 0) {
 		printf("read_exactly: ReadAt failed with error %" B_PRIdSSIZE "\n",
-			read);
-		throw Exception(read, errorMessage);
-	} else if ((size_t)read != size) {
+			(ssize_t)error);
+		throw Exception(error, errorMessage);
+	} else if (bytesRead != size) {
 		printf("read_exactly: Read %" B_PRIdSSIZE " bytes but expected %"
-			B_PRIuSIZE " bytes at position %lld\n", read, size,
+			B_PRIuSIZE " bytes at position %lld\n", (ssize_t)bytesRead, size,
 			(long long)position);
 		if (errorMessage) {
 			throw Exception("%s Read too few bytes (%" B_PRIdSSIZE "/%"
-				B_PRIuSIZE ").", errorMessage, read, size);
+				B_PRIuSIZE ").", errorMessage, (ssize_t)bytesRead, size);
 		} else
 			throw Exception("Read too few bytes (%" B_PRIdSSIZE "/%"
-				B_PRIuSIZE ").", read, size);
+				B_PRIuSIZE ").", (ssize_t)bytesRead, size);
 	}
 }
 
@@ -115,15 +116,17 @@ static void
 write_exactly(BPositionIO& file, off_t position, const void* buffer,
 	size_t size, const char* errorMessage = NULL)
 {
-	ssize_t written = file.WriteAt(position, buffer, size);
-	if (written < 0)
-		throw Exception(written, errorMessage);
-	else if ((size_t)written != size) {
+	size_t bytesWritten = 0;
+	status_t error = file.WriteAtExactly(position, buffer, size, &bytesWritten);
+	if (error < 0)
+		throw Exception(error, errorMessage);
+	else if (bytesWritten != size) {
 		if (errorMessage) {
-			throw Exception("%s Wrote too few bytes (%ld/%lu).", errorMessage,
-							written, size);
+			throw Exception("%s Wrote too few bytes (%" B_PRIuSIZE "/%"
+				B_PRIuSIZE ").", errorMessage, bytesWritten, size);
 		} else
-			throw Exception("Wrote too few bytes (%ld/%lu).", written, size);
+			throw Exception("Wrote too few bytes (%" B_PRIuSIZE "/%"
+				B_PRIuSIZE ").", bytesWritten, size);
 	}
 }
 
