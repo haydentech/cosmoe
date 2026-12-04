@@ -36,6 +36,29 @@
 #include <SupportDefs.h>
 #include <TypeConstants.h>
 
+#if defined(_WIN32) || defined(_WIN64)
+#ifndef htole16
+#define htole16(arg) ((uint16)(arg))
+#define htole32(arg) ((uint32)(arg))
+#define htole64(arg) ((uint64)(arg))
+#endif
+#ifndef le16toh
+#define le16toh(arg) ((uint16)(arg))
+#define le32toh(arg) ((uint32)(arg))
+#define le64toh(arg) ((uint64)(arg))
+#endif
+#ifndef htobe16
+#define htobe16(arg) __swap_int16(arg)
+#define htobe32(arg) __swap_int32(arg)
+#define htobe64(arg) __swap_int64(arg)
+#endif
+#ifndef be16toh
+#define be16toh(arg) __swap_int16(arg)
+#define be32toh(arg) __swap_int32(arg)
+#define be64toh(arg) __swap_int64(arg)
+#endif
+#endif
+
 /* Provide fallback endian macros when platform headers weren't available. */
 #if !defined(BYTE_ORDER)
 	#if defined(__APPLE__)
@@ -143,9 +166,11 @@ typedef enum {
 extern "C" {
 #endif	/* __cplusplus */
 
+
 extern status_t swap_data(type_code type, void *data, size_t length,
 	swap_action action);
 extern bool is_type_swapped(type_code type);
+
 
 /* Private implementations */
 extern double __swap_double(double arg);
