@@ -32,7 +32,7 @@ jobs:
             pixman-devel fontconfig-devel glib2-devel \
             libX11-devel libX11-xcb libXcursor-devel libXfixes-devel \
             libxkbcommon-devel libxkbcommon-x11-devel \
-            wayland-devel
+            wayland-devel mesa-libEGL-devel mesa-libGL-devel
 
       - name: Configure
         run: meson setup builddir
@@ -94,6 +94,7 @@ jobs:
             libx11-dev libx11-xcb-dev libxcursor-dev libxfixes-dev libxrandr-dev \
             libxkbcommon-dev libxkbcommon-x11-dev \
             libwayland-dev libfuse3-dev \
+            libegl-dev libgl-dev \
             debhelper dpkg-dev fakeroot
 
       - name: Build Debian packages
@@ -143,6 +144,7 @@ jobs:
             libicns-devel libicu-devel libjpeg-turbo-devel \
             pango-devel pixman-devel libpng-devel LibRaw-devel libtiff-devel \
             wayland-devel libwebp-devel \
+            mesa-libEGL-devel mesa-libGL-devel \
             libX11-devel libXcursor-devel libXfixes-devel libXrandr-devel \
             libxkbcommon-devel libxkbcommon-x11-devel \
             fuse3-devel zlib-ng-compat-devel

@@ -17,6 +17,8 @@ Build-Depends:
  libicns-dev,
  libicu-dev,
  libjpeg-dev,
+ libegl-dev,
+ libgl-dev,
  libpango1.0-dev,
  libpixman-1-dev,
  libpng-dev,

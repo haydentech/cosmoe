@@ -25,6 +25,8 @@ BuildRequires:  libpng-devel
 BuildRequires:  LibRaw-devel
 BuildRequires:  libtiff-devel
 BuildRequires:  wayland-devel
+BuildRequires:  mesa-libEGL-devel
+BuildRequires:  mesa-libGL-devel
 BuildRequires:  libwebp-devel
 BuildRequires:  libX11-devel
 BuildRequires:  libXcursor-devel
@@ -93,6 +95,7 @@ Deskbar, and a display-manager session entry.
 %{_libdir}/libbnetapi.so*
 %{_libdir}/libcosmoe-*.so
 %{_libdir}/libgame.so
+%{_libdir}/libopengl.so
 %{_libdir}/libtracker.so
 %{_datadir}/cosmoe/
 %{_datadir}/fonts/ttf/cosmoe/
@@ -148,6 +151,7 @@ Deskbar, and a display-manager session entry.
 %{_bindir}/DeskCalc
 %{_bindir}/DiskUsage
 %{_bindir}/FontDemo
+%{_bindir}/GLTeapot
 %{_bindir}/Gradients
 %{_bindir}/Icon-O-Matic
 %{_bindir}/Keymap
