@@ -1049,7 +1049,34 @@ TBarApp::AddTeam(team_id team, uint32 flags, const char* sig, entry_ref* ref)
 	}
 
 	if (multiLaunchTeam != NULL) {
+		// The display reports an app quitting when the team of its window
+		// goes, but reports no process quitting. The roster lists an app
+		// that was running when the Deskbar started by its process; once
+		// its window shows, the app is listed by that window's team too,
+		// and the process team would keep the entry when the app quits.
+		// So list the app by the team of its window alone.
+		bool listedByWindow = false;
+		for (int32 i = 0; i < multiLaunchTeam->teams->CountItems(); i++) {
+			if ((team_id)(addr_t)multiLaunchTeam->teams->ItemAt(i) < 0) {
+				listedByWindow = true;
+				break;
+			}
+		}
+
+		if (listedByWindow && team > 0)
+			return;
+
 		multiLaunchTeam->teams->AddItem((void*)(addr_t)team);
+
+		if (team < 0) {
+			for (int32 i = multiLaunchTeam->teams->CountItems() - 1;
+					i >= 0; i--) {
+				team_id listedTeam
+					= (team_id)(addr_t)multiLaunchTeam->teams->ItemAt(i);
+				if (listedTeam > 0)
+					_RemoveTeamLocked(listedTeam);
+			}
+		}
 
 		int32 subsCount = sSubscribers.CountItems();
 		if (subsCount > 0) {
@@ -1128,6 +1155,13 @@ TBarApp::RemoveTeam(team_id team)
 	if (!autolock.IsLocked())
 		return;
 
+	_RemoveTeamLocked(team);
+}
+
+
+void
+TBarApp::_RemoveTeamLocked(team_id team)
+{
 	int32 teamCount = sBarTeamInfoList.CountItems();
 	for (int32 i = 0; i < teamCount; i++) {
 		BarTeamInfo* barInfo = (BarTeamInfo*)sBarTeamInfoList.ItemAt(i);
@@ -1155,9 +1189,9 @@ TBarApp::RemoveTeam(team_id team)
 
 
 /*!	An app that was already running when the Deskbar started is
-	listed by its process, found through the roster, and joined by the
-	display's team for it once its window shows. Only that team is reported
-	quitting, so when an app quits, the processes that are gone go too.
+	listed by its process, found through the roster, until the display's
+	team for its window lists it instead. Only that team is reported
+	quitting, so the processes that are gone go too.
 */
 void
 TBarApp::_RemoveExitedTeams()
