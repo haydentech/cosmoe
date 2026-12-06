@@ -447,7 +447,11 @@ initialize_termios(struct termios &tio)
 	tio.c_cc[VKILL]  = 'U' & 0x1f;	/* '^U'	*/
 	tio.c_cc[VEOF]   = CEOF;		/* '^D' */
 	tio.c_cc[VEOL]   = CEOL;		/* '^@' */
-	tio.c_cc[VMIN]   = 4;
+	// Return each byte as soon as it is available. Programs switch the pty
+	// out of canonical mode to read single keys (sudo's pwfeedback password
+	// prompt does this); with VMIN > 1 their reads would wait for that many
+	// bytes, so typed input is only delivered in batches.
+	tio.c_cc[VMIN]   = 1;
 	tio.c_cc[VTIME]  = 0;
 	tio.c_cc[VEOL2]  = CEOL;		/* '^@' */
 #ifdef VSWTCH
