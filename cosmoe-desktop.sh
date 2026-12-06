@@ -41,12 +41,26 @@ bootstrap_mime_database() {
     command -v mimeset >/dev/null 2>&1 || return 0
 
     mkdir -p "$mime_db" || return 0
+
+    # The system database is nothing but extended attributes on empty node
+    # files, and neither .deb nor .rpm payloads carry those: installed from a
+    # package its nodes are empty, so no type looks installed and icons fall
+    # back to the host theme (plain folders get the theme's folder icon). The
+    # package also ships the same database as an archive that keeps the
+    # attributes; unpack it into the writable database, which is searched
+    # before the system one.
+    system_data="$(finddir B_SYSTEM_DATA_DIRECTORY 2>/dev/null || true)"
+    if [ -f "$system_data/mime_db.tar" ]; then
+        tar --xattrs --extract --file "$system_data/mime_db.tar" \
+            --directory "$mime_db" \
+            || echo "cosmoe-desktop: could not unpack $system_data/mime_db.tar" >&2
+    fi
+
     # Layer the system database under the user's: types the apps claim are
     # then copied with their icons and preferred apps, instead of created
     # empty, which would hide the system entries (no icons, and e.g. DiskUsage
     # as the folder handler).
     system_mime_db=
-    system_data="$(finddir B_SYSTEM_DATA_DIRECTORY 2>/dev/null || true)"
     [ -d "$system_data/mime_db" ] && system_mime_db="$system_data/mime_db"
     if ! package_files \
         | while IFS= read -r path; do
@@ -61,7 +75,8 @@ bootstrap_mime_database() {
 }
 
 # Package archives do not retain the extended attributes used by Cosmoe's MIME
-# database. Recreate application metadata in the user's writable database.
+# database. Restore the system types from the shipped archive, then recreate
+# application metadata in the user's writable database.
 bootstrap_mime_database
 
 # VirtualBox's VMSVGA driver can accept pointer events while failing to display

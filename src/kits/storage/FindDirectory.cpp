@@ -53,6 +53,14 @@ path_has_prefix(const char* path, const char* prefix)
 }
 
 
+static bool
+path_exists(const char* path)
+{
+	BEntry entry(path, true);
+	return entry.InitCheck() == B_OK && entry.Exists();
+}
+
+
 static
 status_t
 get_runtime_system_prefix(BPath& path)
@@ -85,6 +93,18 @@ get_runtime_system_prefix(BPath& path)
 			if (slash < 0)
 				break;
 			suffix.Remove(0, slash + 1);
+		}
+
+		// Only trust the detected prefix if it actually looks like a Cosmoe
+		// installation. When libbe has been loaded from a build tree (or any
+		// other place that isn't an installation), the prefix derived from its
+		// location is meaningless and the compiled-in one has the real data.
+		if (runtimePrefix.Path() != NULL && strcmp(runtimePrefix.Path(), PREFIX)
+				!= 0 && path_has_prefix(COSMOE_DATADIR, PREFIX)) {
+			BString dataPath(runtimePrefix.Path());
+			dataPath << COSMOE_DATADIR + strlen(PREFIX);
+			if (!path_exists(dataPath.String()))
+				return path.SetTo(PREFIX);
 		}
 
 		return path.SetTo(runtimePrefix.Path());

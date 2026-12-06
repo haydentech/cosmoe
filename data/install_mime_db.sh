@@ -68,3 +68,18 @@ find "$source_dir" -type f | sort | while IFS= read -r source_path; do
         chmod 644 "$dest_path"
     fi
 done
+
+# The database is stored entirely in extended attributes on empty node files.
+# dpkg and rpm payloads do not carry extended attributes, so a packaged install
+# would look like an empty database: no type installed, and every icon falls
+# back to the host theme. Ship the compiled database a second time as an
+# archive that keeps the attributes; cosmoe-desktop.sh unpacks it into the
+# user's writable database, which is searched before the system one.
+mime_db_dir="${mime_db_root%/}"
+mime_db_archive="$(dirname "$mime_db_dir")/mime_db.tar"
+if (cd "$mime_db_dir" && tar --xattrs --create --file "$mime_db_archive" .); then
+    chmod 644 "$mime_db_archive"
+else
+    rm -f "$mime_db_archive"
+    echo "install_mime_db: could not archive the MIME database, packaged installs would get no attributes" >&2
+fi
