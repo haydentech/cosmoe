@@ -210,11 +210,16 @@ refresh()
 
 
 BBitmap*
-menu_icon(const std::string& names)
+menu_icon(const std::string& names, int32 pixelSize = 0)
 {
 	BSize size = be_control_look->ComposeIconSize(B_MINI_ICON);
-	int pixels = (size.IntegerWidth() + 1) * 2;
-	std::string key = names + "@" + std::to_string(pixels);
+	// 0 is the menu's own HiDPI icon, drawn at the mini icon's size; another
+	// size is a plain bitmap of that many pixels, for menus that show the
+	// icon without the extra pixels.
+	int pixels = pixelSize > 0 ? pixelSize : (size.IntegerWidth() + 1) * 2;
+	uint32 flags = pixelSize > 0 ? 0 : B_BITMAP_HIDPI;
+	std::string key = names + "@" + std::to_string(pixels)
+		+ (flags != 0 ? "h" : "");
 
 	auto found = sCache.icons.find(key);
 	if (found == sCache.icons.end()) {
@@ -240,7 +245,7 @@ menu_icon(const std::string& names)
 			BBitmap* bitmap = IconLoader::MakeBitmap(surface, pixels);
 			cairo_surface_destroy(surface);
 			if (bitmap != NULL) {
-				icon = new BBitmap(bitmap->Bounds(), B_BITMAP_HIDPI, B_RGBA32);
+				icon = new BBitmap(bitmap->Bounds(), flags, B_RGBA32);
 				icon->ImportBits(bitmap);
 				delete bitmap;
 			}
@@ -250,7 +255,8 @@ menu_icon(const std::string& names)
 
 	if (found->second == NULL)
 		return NULL;
-	BBitmap* copy = new BBitmap(found->second->Bounds(), B_BITMAP_HIDPI, B_RGBA32);
+	BBitmap* copy = new BBitmap(found->second->Bounds(),
+		found->second->Flags(), B_RGBA32);
 	copy->ImportBits(found->second);
 	return copy;
 }
@@ -304,6 +310,33 @@ TLinuxAppsMenu::TLinuxAppsMenu()
 	BMenu(B_TRANSLATE("Linux applications")),
 	fBuilt(false)
 {
+}
+
+
+void
+TLinuxAppsMenu::GetApps(std::vector<TLinuxApp>& apps)
+{
+	refresh();
+
+	for (auto& category : sCache.apps) {
+		for (const App& app : category.second) {
+			TLinuxApp entry;
+			entry.name = app.name.c_str();
+			entry.desktopFile = app.path.c_str();
+			entry.icon = app.icon.c_str();
+			apps.push_back(entry);
+		}
+	}
+}
+
+
+/*static*/ BBitmap*
+TLinuxAppsMenu::GetIcon(const char* iconNames, int32 pixelSize)
+{
+	if (iconNames == NULL || iconNames[0] == '\0')
+		return menu_icon("application-x-executable", pixelSize);
+
+	return menu_icon(iconNames, pixelSize);
 }
 
 

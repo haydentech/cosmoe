@@ -36,11 +36,13 @@ All rights reserved.
 
 #include "DeskbarUtils.h"
 
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include <AppFileInfo.h>
+#include <Entry.h>
 #include <Debug.h>
 #include <Directory.h>
 #include <FilePanel.h>
@@ -131,4 +133,78 @@ GetDeskbarDataDirectory(BPath& _path)
 		return error;
 
 	return _path.Append(kDeskbarDirectoryName);
+}
+
+
+status_t
+GetDeskbarMenuDirectory(BPath& _path)
+{
+	BPath dataDirectory;
+	status_t error = GetDeskbarDataDirectory(dataDirectory);
+	if (error != B_OK)
+		return error;
+
+	BPath menuEntries(dataDirectory);
+	error = menuEntries.Append(kDeskbarMenuEntriesFileName);
+	if (error != B_OK)
+		return error;
+
+	// menu_entries may itself be the menu folder
+	BEntry entry(menuEntries.Path(), true);
+	if (entry.InitCheck() == B_OK && entry.Exists() && entry.IsDirectory()) {
+		_path = menuEntries;
+		return B_OK;
+	}
+
+	FILE* file = fopen(menuEntries.Path(), "r");
+	if (file != NULL) {
+		char line[1024];
+		while (fgets(line, sizeof(line), file) != NULL) {
+			char* cursor = line;
+			while (*cursor != '\0' && isspace((unsigned char)*cursor))
+				cursor++;
+
+			if (*cursor == '\0' || *cursor == '#')
+				continue;
+
+			if (strncmp(cursor, "directory", 9) != 0
+				|| !isspace((unsigned char)cursor[9]))
+				continue;
+
+			cursor += 9;
+			while (*cursor != '\0' && isspace((unsigned char)*cursor))
+				cursor++;
+
+			if (*cursor == '\0')
+				continue;
+
+			char* end = cursor;
+			while (*end != '\0' && *end != '\r' && *end != '\n')
+				end++;
+			*end = '\0';
+
+			BEntry directoryEntry(cursor, true);
+			if (directoryEntry.InitCheck() == B_OK && directoryEntry.Exists()
+				&& directoryEntry.IsDirectory()) {
+				fclose(file);
+				return _path.SetTo(cursor);
+			}
+		}
+		fclose(file);
+	}
+
+	// fall back to the default menu folder next to the menu_entries file
+	BPath defaultDirectory(dataDirectory);
+	error = defaultDirectory.Append("menu");
+	if (error != B_OK)
+		return error;
+
+	BEntry defaultEntry(defaultDirectory.Path(), true);
+	if (defaultEntry.InitCheck() == B_OK && defaultEntry.Exists()
+		&& defaultEntry.IsDirectory()) {
+		_path = defaultDirectory;
+		return B_OK;
+	}
+
+	return B_ENTRY_NOT_FOUND;
 }

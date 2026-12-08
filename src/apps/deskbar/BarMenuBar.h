@@ -47,6 +47,7 @@ All rights reserved.
 
 class TBarMenuTitle;
 class TBarView;
+class TSearchMenuItem;
 
 class TSeparatorItem : public BSeparatorItem {
 public:
@@ -72,6 +73,8 @@ public:
 			bool			AddTeamMenu();
 			bool			RemoveTeamMenu();
 
+			bool			AddSearchItem();
+
 			bool			AddSeparatorItem();
 			bool			RemoveSeperatorItem();
 
@@ -85,6 +88,7 @@ private:
 			TBarView*		fBarView;
 			TBarMenuTitle*	fDeskbarMenuItem;
 			TBarMenuTitle*	fAppListMenuItem;
+			TSearchMenuItem*	fSearchItem;
 			TSeparatorItem*	fSeparatorItem;
 
 	const	uint8*			fTeamIconData;

@@ -65,6 +65,7 @@ All rights reserved.
 #include "DeskbarUtils.h"
 #include "DeskbarMenu.h"
 #include "ExpandoMenuBar.h"
+#include "SearchMenu.h"
 #include "StatusView.h"
 
 
@@ -89,6 +90,63 @@ TDeskbarMenu* TBarWindow::sDeskbarMenu = NULL;
 namespace {
 
 const uint32 kHandleScreenChanged = 'hScC';
+
+
+/*! The compositor gives the keyboard to the Deskbar's own window while one of
+	its menus is open, not to the menu's pop-up window. Typing into the search
+	menu's text box therefore arrives here: pass those keys on to the menu,
+	and filter its list here, in the Deskbar's window thread, where resizing
+	the menu's window does not wait on the thread that asked for it. */
+class SearchKeyFilter : public BMessageFilter {
+public:
+								SearchKeyFilter()
+									:
+									BMessageFilter(B_ANY_DELIVERY, B_ANY_SOURCE)
+								{
+								}
+
+virtual	filter_result		Filter(BMessage* message, BHandler** target)
+								{
+									if (message->what != B_KEY_DOWN
+										&& message->what != kSearchMenuKeyDown)
+										return B_DISPATCH_MESSAGE;
+
+									TSearchMenu* menu = TSearchMenu::Current();
+									if (menu == NULL)
+										return B_DISPATCH_MESSAGE;
+
+									const char* bytes = NULL;
+									ssize_t length = 0;
+									if (message->FindData("bytes", B_STRING_TYPE,
+											(const void**)&bytes, &length) != B_OK
+										|| length < 2)
+										return B_DISPATCH_MESSAGE;
+
+									BLooper* looper = menu->Looper();
+									if (looper == NULL)
+										return B_DISPATCH_MESSAGE;
+
+									if (!SearchMenuKeyChangesQuery(bytes, length - 1)) {
+										// Enter launches the highlighted item and closes the
+										// menu, and Escape and the arrow keys close it as
+										// well. Closing detaches the menu from its window
+										// and quits it, so it cannot be unlocked after
+										// that: let the menu's own window thread close
+										// it, just as a click on an item does.
+										BMessage forward(kSearchMenuKeyDown);
+										forward.AddData("bytes", B_STRING_TYPE, bytes,
+											length);
+										looper->PostMessage(&forward, menu);
+										return B_SKIP_MESSAGE;
+									}
+
+									if (menu->LockLooper()) {
+										menu->HandleKey(bytes, length - 1);
+										menu->UnlockLooper();
+									}
+									return B_SKIP_MESSAGE;
+								}
+};
 
 private_window_panel_placement
 PanelPlacementForDeskbarLocation(deskbar_location location)
@@ -193,6 +251,8 @@ TBarWindow::TBarWindow()
 
 	RemoveShortcut('H', B_COMMAND_KEY | B_CONTROL_KEY);
 	AddShortcut('F', B_COMMAND_KEY, new BMessage(kFindButton));
+
+	AddCommonFilter(new SearchKeyFilter());
 
 	SetSizeLimits();
 }

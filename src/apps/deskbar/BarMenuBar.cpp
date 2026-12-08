@@ -52,6 +52,7 @@ All rights reserved.
 #include "DeskbarMenu.h"
 #include "DeskbarUtils.h"
 #include "ResourceSet.h"
+#include "SearchMenu.h"
 #include "StatusView.h"
 #include "TeamMenu.h"
 
@@ -107,6 +108,7 @@ TBarMenuBar::TBarMenuBar(BRect frame, const char* name, TBarView* barView)
 	BMenuBar(frame, name, B_FOLLOW_NONE, B_ITEMS_IN_ROW, false),
 	fBarView(barView),
 	fAppListMenuItem(NULL),
+	fSearchItem(NULL),
 	fSeparatorItem(NULL),
 	fTeamIconData(NULL),
 	fTeamIconSize(0)
@@ -136,6 +138,8 @@ TBarMenuBar::TBarMenuBar(BRect frame, const char* name, TBarView* barView)
 
 	fDeskbarMenuItem = new TBarMenuTitle(0.0f, 0.0f, icon, beMenu, fBarView);
 	AddItem(fDeskbarMenuItem);
+
+	AddSearchItem();
 }
 
 
@@ -154,15 +158,29 @@ TBarMenuBar::SmartResize(float width, float height)
 	} else
 		ResizeTo(width, height);
 
+	// The search button keeps its icon-sized width, the menus share the rest.
+	float availableWidth = width;
 	if (fSeparatorItem != NULL)
-		fDeskbarMenuItem->SetContentSize(width - kSepItemWidth, height);
-	else {
-		int32 count = CountItems();
+		availableWidth -= kSepItemWidth;
+	if (fSearchItem != NULL)
+		availableWidth -= DefaultSearchItemWidth();
+
+	int32 count = 0;
+	if (fDeskbarMenuItem != NULL)
+		count++;
+	if (fAppListMenuItem != NULL)
+		count++;
+
+	if (count > 0) {
+		float itemWidth = floorf(availableWidth / count);
 		if (fDeskbarMenuItem != NULL)
-			fDeskbarMenuItem->SetContentSize(floorf(width / count), height);
+			fDeskbarMenuItem->SetContentSize(itemWidth, height);
 		if (fAppListMenuItem != NULL)
-			fAppListMenuItem->SetContentSize(floorf(width / count), height);
+			fAppListMenuItem->SetContentSize(itemWidth, height);
 	}
+
+	if (fSearchItem != NULL)
+		fSearchItem->SetContentSize(DefaultSearchItemWidth(), height);
 
 	InvalidateLayout();
 }
@@ -171,7 +189,7 @@ TBarMenuBar::SmartResize(float width, float height)
 bool
 TBarMenuBar::AddTeamMenu()
 {
-	if (CountItems() > 1)
+	if (fAppListMenuItem != NULL)
 		return false;
 
 	BRect frame(Frame());
@@ -180,7 +198,8 @@ TBarMenuBar::AddTeamMenu()
 	fAppListMenuItem = new TBarMenuTitle(0.0f, 0.0f, FetchTeamIcon(),
 		new TTeamMenu(fBarView), fBarView);
 
-	bool added = AddItem(fAppListMenuItem, fBarView->Left() ? 0 : 1);
+	bool added = AddItem(fAppListMenuItem,
+		fBarView->Left() ? 0 : CountItems());
 
 	if (added)
 		SmartResize(frame.Width() - 1.0f, frame.Height());
@@ -194,7 +213,7 @@ TBarMenuBar::AddTeamMenu()
 bool
 TBarMenuBar::RemoveTeamMenu()
 {
-	if (CountItems() < 2)
+	if (fAppListMenuItem == NULL)
 		return false;
 
 	bool removed = false;
@@ -211,9 +230,32 @@ TBarMenuBar::RemoveTeamMenu()
 
 
 bool
+TBarMenuBar::AddSearchItem()
+{
+	if (fSearchItem != NULL)
+		return false;
+
+	float itemWidth = DefaultSearchItemWidth();
+	BBitmap* icon = CreateSearchIcon(itemWidth - 8.0f);
+	if (icon == NULL)
+		return false;
+
+	fSearchItem = new TSearchMenuItem(icon, new TSearchMenu());
+	if (!AddItem(fSearchItem)) {
+		delete fSearchItem;
+		fSearchItem = NULL;
+		return false;
+	}
+
+	SmartResize(-1, -1);
+	return true;
+}
+
+
+bool
 TBarMenuBar::AddSeparatorItem()
 {
-	if (CountItems() > 1)
+	if (fSeparatorItem != NULL)
 		return false;
 
 	BRect frame(Frame());
@@ -235,7 +277,7 @@ TBarMenuBar::AddSeparatorItem()
 bool
 TBarMenuBar::RemoveSeperatorItem()
 {
-	if (CountItems() < 2)
+	if (fSeparatorItem == NULL)
 		return false;
 
 	bool removed = false;

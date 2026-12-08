@@ -6561,18 +6561,23 @@ window_configure_resize(struct window *window, int width, int height)
 	window->pending_allocation.width = width;
 	window->pending_allocation.height = height;
 
-	if (window->min_allocation.width == 0) {
-		if (width < min_width && window->frame)
-			window->min_allocation.width = min_width;
-		else
-			window->min_allocation.width = width;
-	}
+	/* A popup (a menu, a tooltip) changes size while it is shown, so the size
+	 * of its first resize must not become its minimum: a menu that opened
+	 * tall would never be allowed to shrink again. */
+	if (window->xdg_popup == NULL) {
+		if (window->min_allocation.width == 0) {
+			if (width < min_width && window->frame)
+				window->min_allocation.width = min_width;
+			else
+				window->min_allocation.width = width;
+		}
 
-	if (window->min_allocation.height == 0) {
-		if (height < min_height && window->frame)
-			window->min_allocation.height = min_height;
-		else
-			window->min_allocation.height = height;
+		if (window->min_allocation.height == 0) {
+			if (height < min_height && window->frame)
+				window->min_allocation.height = min_height;
+			else
+				window->min_allocation.height = height;
+		}
 	}
 
 	if (window->max_allocation.width == 0) {
@@ -7291,7 +7296,11 @@ idle_redraw(struct task *task, uint32_t events)
 		/* throttle resizing to the main surface display */
 		if (window->main_surface->frame_cb) {
 			DBG_OBJ(window->main_surface->frame_cb, "pending\n");
-			return;
+			/* A popup that is not being redrawn never gets its frame
+			 * callback, and would then never resize: a menu that shrinks
+			 * while it is open has to be able to redraw at once. */
+			if (window->xdg_popup == NULL)
+				return;
 		}
 
 		idle_resize(window);

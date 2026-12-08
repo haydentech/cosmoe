@@ -7,6 +7,7 @@
 #include "IconLoader.h"
 
 #include <dirent.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -31,48 +32,141 @@ file_exists(const std::string& path)
 }
 
 
-bool
-find_icon_in_directory(const std::string& directory, const char* name,
-	int depth, std::string& result)
+// The size an icon has when its folder does not say: an SVG is drawn at any
+// size, an image outside a size folder is as large as it is.
+const int kScalableIconSize = 1024;
+
+
+int
+icon_size_of(const std::string& directory)
 {
-	if (depth > 5)
+	// A theme keeps its images in folders such as "48x48" or "scalable", and
+	// every image in one of those folders is that size.
+	std::string::size_type slash = directory.find_last_of('/');
+	std::string name = slash == std::string::npos
+		? directory : directory.substr(slash + 1);
+	if (name == "scalable")
+		return kScalableIconSize;
+
+	unsigned width = 0;
+	unsigned height = 0;
+	if (sscanf(name.c_str(), "%ux%u", &width, &height) == 2)
+		return (int)std::min(width, height);
+
+	return 0;
+}
+
+
+bool
+icon_file_stem(const char* fileName, std::string& _stem)
+{
+	std::string file(fileName);
+	std::string::size_type dot = file.find_last_of('.');
+	if (dot == std::string::npos || dot == 0)
 		return false;
 
-	const char* extensions[] = { ".png",
+	std::string extension = file.substr(dot);
+	if (extension != ".png"
 #ifdef HAVE_LIBRSVG
-		".svg",
+		&& extension != ".svg"
 #endif
-		NULL };
-	for (const char** extension = extensions; *extension != NULL; extension++) {
-		std::string candidate = directory + "/" + name + *extension;
-		if (file_exists(candidate)) {
-			result = candidate;
-			return true;
-		}
-	}
+		)
+		return false;
+
+	_stem = file.substr(0, dot);
+	return true;
+}
+
+
+/*! Every icon a theme folder holds: an icon's name, to the pixel size of each
+	image of it, to the image's path. Looking for one name at a time walked the
+	whole folder for every name, which made the first icons the Deskbar's search
+	menu showed take seconds to find; each folder is listed once instead.
+*/
+struct ThemeIcons {
+	std::map<std::string, std::map<int, std::string> > icons;
+};
+
+
+void
+collect_icons(const std::string& directory, int depth, ThemeIcons& icons)
+{
+	if (depth > 5)
+		return;
 
 	GDir* handle = g_dir_open(directory.c_str(), 0, NULL);
 	if (handle == NULL)
-		return false;
+		return;
+
+	int size = icon_size_of(directory);
 	const gchar* entry;
 	while ((entry = g_dir_read_name(handle)) != NULL) {
+		if (entry[0] == '.')
+			continue;
+
 		std::string path = directory + "/" + entry;
-		if (g_file_test(path.c_str(), G_FILE_TEST_IS_DIR)
-			&& find_icon_in_directory(path, name, depth + 1, result)) {
-			g_dir_close(handle);
-			return true;
+		if (g_file_test(path.c_str(), G_FILE_TEST_IS_DIR)) {
+			collect_icons(path, depth + 1, icons);
+			continue;
 		}
+
+		std::string name;
+		if (!icon_file_stem(entry, name))
+			continue;
+
+		// A folder that holds one size of an icon is listed before the
+		// folders that hold the other sizes, so the first image of a size
+		// stays the one that is used.
+		icons.icons[name].insert(std::make_pair(size, path));
 	}
 	g_dir_close(handle);
-	return false;
+}
+
+
+const ThemeIcons&
+theme_icons(const std::string& directory)
+{
+	static std::map<std::string, ThemeIcons> themes;
+
+	auto found = themes.find(directory);
+	if (found != themes.end())
+		return found->second;
+
+	ThemeIcons& icons = themes[directory];
+	collect_icons(directory, 0, icons);
+	return icons;
+}
+
+
+const std::string*
+best_icon_image(const ThemeIcons& icons, const std::string& name, int size)
+{
+	auto found = icons.icons.find(name);
+	if (found == icons.icons.end())
+		return NULL;
+
+	const std::map<int, std::string>& images = found->second;
+	if (images.empty())
+		return NULL;
+
+	// The smallest image at least as large as the icon is drawn, so that it
+	// is not blurry; if the theme has none that large, the largest there is.
+	auto image = images.lower_bound(size);
+	if (image == images.end()) {
+		image = images.end();
+		--image;
+	}
+
+	return &image->second;
 }
 
 
 std::string
-find_icon(const char* name)
+find_icon(const char* name, int size)
 {
 	static std::map<std::string, std::string> cache;
-	auto found = cache.find(name);
+	std::string key = std::string(name) + "@" + std::to_string(size);
+	auto found = cache.find(key);
 	if (found != cache.end())
 		return found->second;
 
@@ -103,8 +197,12 @@ find_icon(const char* name)
 	else {
 		for (const std::string& base : bases) {
 			for (const std::string& theme : themes) {
-				if (find_icon_in_directory(base + "/" + theme, name, 0, path))
+				const std::string* image = best_icon_image(
+					theme_icons(base + "/" + theme), name, size);
+				if (image != NULL) {
+					path = *image;
 					break;
+				}
 			}
 			if (!path.empty())
 				break;
@@ -120,7 +218,7 @@ find_icon(const char* name)
 			}
 		}
 	}
-	cache[name] = path;
+	cache[key] = path;
 	return path;
 }
 
@@ -171,7 +269,7 @@ LoadNamed(const char* name, int size)
 {
 	if (name == NULL || name[0] == '\0')
 		return NULL;
-	std::string path = find_icon(name);
+	std::string path = find_icon(name, size);
 	return path.empty() ? NULL : LoadFile(path.c_str(), size);
 }
 

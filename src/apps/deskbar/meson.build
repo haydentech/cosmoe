@@ -28,6 +28,7 @@ app_srcs = files(
     'CalendarMenuWindow.cpp',
 	'ScreenCornerSelector.cpp',
     'BitmapMenuItem.cpp',
+    'SearchMenu.cpp',
 )
 
 app_resource_defs = files(

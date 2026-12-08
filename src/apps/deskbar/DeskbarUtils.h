@@ -52,5 +52,9 @@ void AddRefsToDeskbarMenu(const BMessage* m, entry_ref* subdirectory);
 status_t GetDeskbarSettingsDirectory(BPath& _path, bool create = false);
 status_t GetDeskbarDataDirectory(BPath& _path);
 
+// The folder that holds the Deskbar menu's items (and its Applications,
+// Demos and Preferences folders), as configured by menu_entries.
+status_t GetDeskbarMenuDirectory(BPath& _path);
+
 
 #endif	/* DB_UTILS_H */

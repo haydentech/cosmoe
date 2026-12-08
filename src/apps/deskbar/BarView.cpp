@@ -59,6 +59,7 @@ All rights reserved.
 #include "InlineScrollView.h"
 #include "LauncherView.h"
 #include "ResourceSet.h"
+#include "SearchMenu.h"
 #include "StatusView.h"
 #include "TeamMenuItem.h"
 
@@ -480,7 +481,8 @@ TBarView::PlaceDeskbarMenu()
 				kGutter + fReplicantTray->MaxReplicantHeight() + kGutter);
 		} else {
 			width = gMinimumWindowWidth / 2
-				+ be_control_look->ComposeSpacing(kIconPadding);
+				+ be_control_look->ComposeSpacing(kIconPadding)
+				+ DefaultSearchItemWidth();
 			height = std::max(TeamMenuItemHeight(),
 				kGutter + fReplicantTray->MaxReplicantHeight() + kGutter);
 		}
@@ -496,12 +498,15 @@ TBarView::PlaceDeskbarMenu()
 
 	if (State() == kMiniState) {
 		// vertical or horizontal mini
+		fBarMenuBar->AddSearchItem();
 		fBarMenuBar->RemoveSeperatorItem();
 		fBarMenuBar->AddTeamMenu();
 	} else if (Vertical()) {
+		fBarMenuBar->AddSearchItem();
 		fBarMenuBar->RemoveSeperatorItem();
 		fBarMenuBar->RemoveTeamMenu();
 	} else {
+		fBarMenuBar->AddSearchItem();
 		fBarMenuBar->RemoveTeamMenu();
 		fBarMenuBar->AddSeparatorItem();
 	}
