@@ -1,0 +1,977 @@
+#include "mergefolder.h"
+
+#include "IconOutlineListView.h"
+#include "IconTab.h"
+#include "IconTabView.h"
+#include "mergefile.h"
+#include "VectorImageButton.h"
+
+#include <algorithm>
+#include <cstring>
+#include <new>
+#include <stdio.h>
+#include <string>
+#include <vector>
+
+#include <AppFileInfo.h>
+#include <Bitmap.h>
+#include <ControlLook.h>
+#include <Directory.h>
+#include <Entry.h>
+#include <File.h>
+#include <FilePanel.h>
+#include <GroupLayout.h>
+#include <GroupView.h>
+#include <IconUtils.h>
+#include <LayoutBuilder.h>
+#include <Message.h>
+#include <MessageFilter.h>
+#include <Messenger.h>
+#include <Path.h>
+#include <ScrollBar.h>
+#include <ScrollView.h>
+#include <SplitView.h>
+#include <String.h>
+#include <TextControl.h>
+#include <View.h>
+#include <sys/stat.h>
+
+
+namespace {
+
+const uint32 BROWSE_LEFT_FOLDER = 'BrLf';
+const uint32 BROWSE_RIGHT_FOLDER = 'BrRt';
+const uint32 SELECT_LEFT_FOLDER = 'SlLf';
+const uint32 SELECT_RIGHT_FOLDER = 'SlRt';
+const uint32 LOAD_DIRECTORY = 'LdDr';
+const uint32 OPEN_LEFT_FILE = 'OpLf';
+const uint32 OPEN_RIGHT_FILE = 'OpRt';
+
+
+class MergeOutlineItem : public BIconStringItem {
+public:
+	enum Appearance {
+		NORMAL,
+		ADDED,
+		MISSING,
+		MODIFIED
+	};
+
+	MergeOutlineItem(const char* name, const BBitmap* icon,
+		const BString& relativePath, bool isDirectory, Appearance appearance,
+		int32 outlineLevel)
+		:
+		BIconStringItem(name, NULL, outlineLevel, true),
+		fRelativePath(relativePath),
+		fIsDirectory(isDirectory),
+		fAppearance(appearance)
+	{
+		SetSharedIcon(icon);
+	}
+
+	void DrawItem(BView* owner, BRect frame, bool complete = false) override
+	{
+		if (owner == NULL)
+			return;
+
+		owner->PushState();
+		BFont font;
+		owner->GetFont(&font);
+
+		if (fAppearance == ADDED || fAppearance == MODIFIED) {
+			font.SetFace(B_BOLD_FACE | (font.Face() & ~B_REGULAR_FACE));
+			if (fAppearance == ADDED)
+				owner->SetHighColor(0, 128, 0);
+			else
+				owner->SetHighColor(0, 0, 255);
+		} else if (fAppearance == MISSING) {
+			owner->SetHighColor(128, 128, 128);
+		}
+		owner->SetFont(&font);
+
+		BIconStringItem::DrawItem(owner, frame, complete);
+
+		if (fAppearance == MISSING) {
+			float textLeft = frame.left
+				+ be_control_look->DefaultLabelSpacing();
+			if (Icon() != NULL) {
+				textLeft += 16.0f
+					+ be_control_look->DefaultLabelSpacing() + 1.0f;
+			}
+			float baseline = frame.top + BaselineOffset();
+			float strikeY = baseline - font.Size() * 0.35f;
+			owner->StrokeLine(BPoint(textLeft, strikeY),
+				BPoint(textLeft + font.StringWidth(Text()), strikeY));
+		}
+
+		owner->PopState();
+	}
+
+	const BString& RelativePath() const
+	{
+		return fRelativePath;
+	}
+
+	bool IsDirectoryEntry() const
+	{
+		return fIsDirectory;
+	}
+
+private:
+	BString fRelativePath;
+	bool fIsDirectory;
+	Appearance fAppearance;
+};
+
+
+class SynchronizedOutlineListView : public BIconOutlineListView {
+public:
+	SynchronizedOutlineListView(const char* name)
+		:
+		BIconOutlineListView(name),
+		fOther(NULL),
+		fSyncing(false)
+	{
+	}
+
+	void SetOther(SynchronizedOutlineListView* other)
+	{
+		fOther = other;
+	}
+
+	void ExpandOrCollapse(BListItem* item, bool expand) override
+	{
+		BOutlineListView::ExpandOrCollapse(item, expand);
+		if (fOther == NULL || fSyncing)
+			return;
+
+		MergeOutlineItem* mergeItem = dynamic_cast<MergeOutlineItem*>(item);
+		if (mergeItem == NULL || !mergeItem->IsDirectoryEntry())
+			return;
+
+		BListItem* pairedItem = fOther->FindItem(mergeItem->RelativePath());
+		if (pairedItem != NULL)
+			fOther->SetExpandedFromPeer(pairedItem, expand);
+	}
+
+	void ScrollTo(BPoint where) override
+	{
+		BIconOutlineListView::ScrollTo(where);
+		if (fOther == NULL || fSyncing || fOther->fSyncing)
+			return;
+
+		BScrollBar* bar = fOther->ScrollBar(B_VERTICAL);
+		if (bar == NULL)
+			return;
+
+		float minimum;
+		float maximum;
+		bar->GetRange(&minimum, &maximum);
+		fSyncing = true;
+		bar->SetValue(std::max(minimum,
+			std::min(Bounds().top, maximum)));
+		fSyncing = false;
+	}
+
+private:
+	BListItem* FindItem(const BString& relativePath) const
+	{
+		for (int32 i = 0; i < FullListCountItems(); i++) {
+			MergeOutlineItem* item
+				= dynamic_cast<MergeOutlineItem*>(FullListItemAt(i));
+			if (item != NULL && item->RelativePath() == relativePath)
+				return item;
+		}
+
+		return NULL;
+	}
+
+	void SetExpandedFromPeer(BListItem* item, bool expand)
+	{
+		if (item == NULL || item->IsExpanded() == expand)
+			return;
+
+		fSyncing = true;
+		BOutlineListView::ExpandOrCollapse(item, expand);
+		fSyncing = false;
+	}
+
+	SynchronizedOutlineListView* fOther;
+	bool fSyncing;
+};
+
+
+class EnterKeyMessageFilter : public BMessageFilter {
+public:
+	EnterKeyMessageFilter(uint32 messageWhat, BHandler* target)
+		:
+		BMessageFilter(B_ANY_DELIVERY, B_ANY_SOURCE, B_KEY_DOWN),
+		fMessageWhat(messageWhat),
+		fTarget(target)
+	{
+	}
+
+	filter_result Filter(BMessage* message, BHandler** target) override
+	{
+		(void)target;
+		int32 rawChar;
+		const char* bytes;
+		bool isEnter = message->FindInt32("raw_char", &rawChar) == B_OK
+			&& rawChar == B_ENTER;
+		if (!isEnter && message->FindString("bytes", &bytes) == B_OK)
+			isEnter = bytes[0] == B_ENTER;
+		if (!isEnter)
+			return B_DISPATCH_MESSAGE;
+
+		BLooper* looper = Looper();
+		if (looper == NULL) {
+			fprintf(stderr, "Enter key filter has no looper\n");
+			return B_DISPATCH_MESSAGE;
+		}
+		status_t status = looper->PostMessage(fMessageWhat, fTarget);
+		if (status != B_OK) {
+			fprintf(stderr, "Unable to post directory comparison request: %d\n",
+				status);
+		}
+		return B_DISPATCH_MESSAGE;
+	}
+
+private:
+	uint32 fMessageWhat;
+	BHandler* fTarget;
+};
+
+
+struct DirectoryEntry {
+	DirectoryEntry(const entry_ref& reference, const char* entryName,
+		bool directory, bool symlink, bool regularFile, off_t fileSize,
+		dev_t device, ino_t node)
+		:
+		ref(reference),
+		name(entryName),
+		isDirectory(directory),
+		isSymlink(symlink),
+		isRegularFile(regularFile),
+		size(fileSize),
+		device(device),
+		node(node)
+	{
+	}
+
+	entry_ref ref;
+	std::string name;
+	bool isDirectory;
+	bool isSymlink;
+	bool isRegularFile;
+	off_t size;
+	dev_t device;
+	ino_t node;
+};
+
+
+status_t
+LoadAppIcon(const char* resourceName, icon_size size, BBitmap* bitmap)
+{
+#if !defined(__HAIKU__)
+	return BIconUtils::GetAppIcon(resourceName, size, bitmap);
+#else
+	return GetAppIcon(resourceName, size, bitmap);
+#endif
+}
+
+
+status_t
+ReadDirectoryEntries(BDirectory* directory,
+	std::vector<DirectoryEntry>& entries)
+{
+	if (directory == NULL)
+		return B_OK;
+
+	while (true) {
+		BEntry entry;
+		status_t status = directory->GetNextEntry(&entry);
+		if (status == B_ENTRY_NOT_FOUND)
+			break;
+		if (status != B_OK)
+			return status;
+
+		char name[B_FILE_NAME_LENGTH + 1];
+		status = entry.GetName(name);
+		if (status != B_OK) {
+			fprintf(stderr, "Unable to get directory entry name: %d\n", status);
+			continue;
+		}
+
+		entry_ref ref;
+		status = entry.GetRef(&ref);
+		if (status != B_OK) {
+			fprintf(stderr, "Unable to get directory entry ref: %d\n", status);
+			continue;
+		}
+
+		struct stat entryStat;
+		status = entry.GetStat(&entryStat);
+		if (status != B_OK) {
+			fprintf(stderr, "Unable to stat directory entry '%s': %d\n",
+				name, status);
+			continue;
+		}
+
+		const bool isSymlink = S_ISLNK(entryStat.st_mode);
+		bool isDirectory = S_ISDIR(entryStat.st_mode);
+		if (isSymlink) {
+			BEntry target(&ref, true);
+			struct stat targetStat;
+			if (target.InitCheck() == B_OK
+				&& target.GetStat(&targetStat) == B_OK) {
+				isDirectory = S_ISDIR(targetStat.st_mode);
+			}
+		}
+		entries.emplace_back(ref, name, isDirectory, isSymlink,
+			S_ISREG(entryStat.st_mode), entryStat.st_size, entryStat.st_dev,
+			entryStat.st_ino);
+	}
+
+	std::sort(entries.begin(), entries.end(),
+		[](const DirectoryEntry& left, const DirectoryEntry& right) {
+			return left.name < right.name;
+		});
+
+	return B_OK;
+}
+
+
+status_t
+FilesDiffer(const DirectoryEntry& left, const DirectoryEntry& right,
+	bool& differs)
+{
+	differs = false;
+	if (left.size != right.size) {
+		differs = true;
+		return B_OK;
+	}
+
+	if (left.device == right.device && left.node == right.node)
+		return B_OK;
+
+	BFile leftFile(&left.ref, B_READ_ONLY);
+	status_t status = leftFile.InitCheck();
+	if (status != B_OK)
+		return status;
+
+	BFile rightFile(&right.ref, B_READ_ONLY);
+	status = rightFile.InitCheck();
+	if (status != B_OK)
+		return status;
+
+	char leftBuffer[64 * 1024];
+	char rightBuffer[64 * 1024];
+	for (off_t offset = 0; offset < left.size;) {
+		size_t bytesToRead = static_cast<size_t>(
+			std::min<off_t>(left.size - offset, sizeof(leftBuffer)));
+		ssize_t leftBytes = leftFile.ReadAt(offset, leftBuffer, bytesToRead);
+		if (leftBytes < 0)
+			return static_cast<status_t>(leftBytes);
+		ssize_t rightBytes = rightFile.ReadAt(offset, rightBuffer, bytesToRead);
+		if (rightBytes < 0)
+			return static_cast<status_t>(rightBytes);
+		if (leftBytes != static_cast<ssize_t>(bytesToRead)
+			|| rightBytes != static_cast<ssize_t>(bytesToRead)) {
+			return B_IO_ERROR;
+		}
+
+		if (std::memcmp(leftBuffer, rightBuffer, bytesToRead) != 0) {
+			differs = true;
+			return B_OK;
+		}
+		offset += bytesToRead;
+	}
+
+	return B_OK;
+}
+
+
+status_t
+AddComparisonItem(BIconOutlineListView* list, const std::string& name,
+	const BString& relativePath, bool isDirectory,
+	MergeOutlineItem::Appearance appearance,
+	const BBitmap* folderIcon, const BBitmap* fileIcon, int32 outlineLevel)
+{
+	const BBitmap* icon = isDirectory ? folderIcon : fileIcon;
+	MergeOutlineItem* item = new(std::nothrow) MergeOutlineItem(name.c_str(),
+		icon, relativePath, isDirectory, appearance, outlineLevel);
+	if (item == NULL)
+		return B_NO_MEMORY;
+
+	if (!list->AddItem(item)) {
+		delete item;
+		return B_NO_MEMORY;
+	}
+
+	return B_OK;
+}
+
+
+status_t
+AddComparedDirectoryContents(BIconOutlineListView* leftList,
+	BIconOutlineListView* rightList, BDirectory* leftDirectory,
+	BDirectory* rightDirectory, const BString& parentPath, int32 outlineLevel,
+	const BBitmap* folderIcon, const BBitmap* fileIcon)
+{
+	std::vector<DirectoryEntry> leftEntries;
+	std::vector<DirectoryEntry> rightEntries;
+	status_t status = ReadDirectoryEntries(leftDirectory, leftEntries);
+	if (status != B_OK)
+		return status;
+	status = ReadDirectoryEntries(rightDirectory, rightEntries);
+	if (status != B_OK)
+		return status;
+
+	size_t leftIndex = 0;
+	size_t rightIndex = 0;
+	while (leftIndex < leftEntries.size()
+		|| rightIndex < rightEntries.size()) {
+		const DirectoryEntry* leftEntry = leftIndex < leftEntries.size()
+			? &leftEntries[leftIndex] : NULL;
+		const DirectoryEntry* rightEntry = rightIndex < rightEntries.size()
+			? &rightEntries[rightIndex] : NULL;
+		bool leftOnly = rightEntry == NULL
+			|| (leftEntry != NULL && leftEntry->name < rightEntry->name);
+		bool rightOnly = leftEntry == NULL
+			|| (rightEntry != NULL && rightEntry->name < leftEntry->name);
+
+		if (leftOnly)
+			rightEntry = NULL;
+		else if (rightOnly)
+			leftEntry = NULL;
+
+		const std::string& name = leftEntry != NULL
+			? leftEntry->name : rightEntry->name;
+		BString relativePath(parentPath);
+		if (relativePath.Length() > 0)
+			relativePath << "/";
+		relativePath << name.c_str();
+
+		MergeOutlineItem::Appearance leftAppearance
+			= MergeOutlineItem::NORMAL;
+		MergeOutlineItem::Appearance rightAppearance
+			= MergeOutlineItem::NORMAL;
+		if (leftEntry == NULL) {
+			rightAppearance = MergeOutlineItem::ADDED;
+			leftAppearance = MergeOutlineItem::MISSING;
+		} else if (rightEntry == NULL) {
+			leftAppearance = MergeOutlineItem::ADDED;
+			rightAppearance = MergeOutlineItem::MISSING;
+		} else if (leftEntry->isDirectory != rightEntry->isDirectory
+			|| leftEntry->isSymlink != rightEntry->isSymlink) {
+			leftAppearance = MergeOutlineItem::ADDED;
+			rightAppearance = MergeOutlineItem::ADDED;
+		} else if (!leftEntry->isDirectory && !leftEntry->isSymlink
+			&& leftEntry->isRegularFile && rightEntry->isRegularFile) {
+			bool filesDiffer = false;
+			status = FilesDiffer(*leftEntry, *rightEntry, filesDiffer);
+			if (status != B_OK) {
+				fprintf(stderr, "Unable to compare file '%s': %d\n",
+					relativePath.String(), status);
+				return status;
+			}
+			if (filesDiffer) {
+				leftAppearance = MergeOutlineItem::MODIFIED;
+				rightAppearance = MergeOutlineItem::MODIFIED;
+			}
+		}
+
+		bool isDirectory = leftEntry != NULL
+			? leftEntry->isDirectory : rightEntry->isDirectory;
+		status = AddComparisonItem(leftList, name, relativePath,
+			leftEntry != NULL ? leftEntry->isDirectory : isDirectory,
+			leftAppearance, folderIcon, fileIcon, outlineLevel);
+		if (status != B_OK)
+			return status;
+		status = AddComparisonItem(rightList, name, relativePath,
+			rightEntry != NULL ? rightEntry->isDirectory : isDirectory,
+			rightAppearance, folderIcon, fileIcon, outlineLevel);
+		if (status != B_OK)
+			return status;
+
+		if (leftEntry != NULL)
+			leftIndex++;
+		if (rightEntry != NULL)
+			rightIndex++;
+
+		bool matchingDirectories = leftEntry != NULL && rightEntry != NULL
+			&& leftEntry->isDirectory && rightEntry->isDirectory
+			&& !leftEntry->isSymlink && !rightEntry->isSymlink;
+		bool leftOnlyDirectory = leftEntry != NULL && rightEntry == NULL
+			&& leftEntry->isDirectory && !leftEntry->isSymlink;
+		bool rightOnlyDirectory = rightEntry != NULL && leftEntry == NULL
+			&& rightEntry->isDirectory && !rightEntry->isSymlink;
+		if (!matchingDirectories && !leftOnlyDirectory
+			&& !rightOnlyDirectory) {
+			continue;
+		}
+
+		BDirectory leftChildDirectory;
+		BDirectory rightChildDirectory;
+		BDirectory* leftChild = NULL;
+		BDirectory* rightChild = NULL;
+		if (leftEntry != NULL && leftEntry->isDirectory) {
+			status = leftChildDirectory.SetTo(&leftEntry->ref);
+			if (status != B_OK) {
+				fprintf(stderr, "Unable to open directory '%s' on left: %d\n",
+					name.c_str(), status);
+				continue;
+			}
+			leftChild = &leftChildDirectory;
+		}
+		if (rightEntry != NULL && rightEntry->isDirectory) {
+			status = rightChildDirectory.SetTo(&rightEntry->ref);
+			if (status != B_OK) {
+				fprintf(stderr, "Unable to open directory '%s' on right: %d\n",
+					name.c_str(), status);
+				continue;
+			}
+			rightChild = &rightChildDirectory;
+		}
+
+		status = AddComparedDirectoryContents(leftList, rightList,
+			leftChild, rightChild, relativePath, outlineLevel + 1,
+			folderIcon, fileIcon);
+		if (status != B_OK)
+			return status;
+	}
+
+	return B_OK;
+}
+
+
+} // namespace
+
+
+MergeFolderView::MergeFolderView(const char* name)
+	:
+	BView(name, B_WILL_DRAW | B_SUPPORTS_LAYOUT),
+	fFolderFields{NULL, NULL},
+	fLists{NULL, NULL},
+	fFolderButtons{NULL, NULL},
+	fFolderPanels{NULL, NULL},
+	fFolderIcon(NULL),
+	fFileIcon(NULL)
+{
+	SetResizingMode(B_FOLLOW_ALL);
+	SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
+	SetLayout(new BGroupLayout(B_VERTICAL, B_USE_DEFAULT_SPACING));
+
+	fFolderIcon = new(std::nothrow) BBitmap(BRect(0, 0, 15, 15), 0,
+		B_RGBA32);
+	status_t iconStatus = fFolderIcon != NULL ? fFolderIcon->InitCheck()
+		: B_NO_MEMORY;
+	if (iconStatus == B_OK)
+		iconStatus = LoadAppIcon("folder_icon", B_MINI_ICON, fFolderIcon);
+	if (iconStatus != B_OK) {
+		fprintf(stderr, "Unable to load folder_icon resource: %d\n", iconStatus);
+		delete fFolderIcon;
+		fFolderIcon = NULL;
+	}
+
+	fFileIcon = new(std::nothrow) BBitmap(BRect(0, 0, 15, 15), 0,
+		B_RGBA32);
+	iconStatus = fFileIcon != NULL ? fFileIcon->InitCheck() : B_NO_MEMORY;
+	if (iconStatus == B_OK)
+		iconStatus = LoadAppIcon("file_icon", B_MINI_ICON, fFileIcon);
+	if (iconStatus != B_OK) {
+		fprintf(stderr, "Unable to load file_icon resource: %d\n", iconStatus);
+		delete fFileIcon;
+		fFileIcon = NULL;
+	}
+
+	fFolderPanels[0] = new(std::nothrow) BFilePanel(B_OPEN_PANEL, NULL, NULL,
+		B_DIRECTORY_NODE, false);
+	fFolderPanels[1] = new(std::nothrow) BFilePanel(B_OPEN_PANEL, NULL, NULL,
+		B_DIRECTORY_NODE, false);
+	if (fFolderPanels[0] == NULL || fFolderPanels[1] == NULL)
+		fprintf(stderr, "Unable to allocate folder selection panels\n");
+
+	if (fFolderPanels[0] != NULL) {
+		BMessage message(SELECT_LEFT_FOLDER);
+		fFolderPanels[0]->SetMessage(&message);
+	}
+	if (fFolderPanels[1] != NULL) {
+		BMessage message(SELECT_RIGHT_FOLDER);
+		fFolderPanels[1]->SetMessage(&message);
+	}
+
+	auto createFolderPane = [this](const char* paneName,
+		const char* fieldName, const char* buttonName,
+		const char* contentName, uint32 browseMessage,
+		uint32 loadMessage, int32 side) -> BView* {
+		BGroupView* pane = new BGroupView(paneName, B_VERTICAL,
+			B_USE_DEFAULT_SPACING);
+		pane->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
+
+		BTextControl* folderField = new BTextControl(fieldName, "Folder:", "",
+			NULL);
+		fFolderFields[side] = folderField;
+		folderField->TextView()->AddFilter(
+			new EnterKeyMessageFilter(loadMessage, this));
+
+		BVectorImageButton* folderButton = new BVectorImageButton("folder_icon",
+			BSize(16, 16), new BMessage(browseMessage));
+		folderButton->SetName(buttonName);
+		fFolderButtons[side] = folderButton;
+		status_t status = folderButton->InitCheck();
+		if (status != B_OK) {
+			fprintf(stderr, "Failed to load folder icon for %s: %d\n",
+				buttonName, status);
+		}
+
+		BGroupView* folderRow = new BGroupView(B_HORIZONTAL,
+			B_USE_DEFAULT_SPACING);
+		BLayoutBuilder::Group<>(folderRow, B_HORIZONTAL, B_USE_DEFAULT_SPACING)
+			.Add(folderField, 1.0f)
+			.Add(folderButton, 0.0f);
+
+		SynchronizedOutlineListView* contentList
+			= new SynchronizedOutlineListView(contentName);
+		fLists[side] = contentList;
+		BMessage* invocationMessage = new(std::nothrow) BMessage(
+			side == 0 ? OPEN_LEFT_FILE : OPEN_RIGHT_FILE);
+		if (invocationMessage == NULL) {
+			fprintf(stderr, "Unable to allocate file activation message\n");
+		} else {
+			contentList->SetInvocationMessage(invocationMessage);
+		}
+
+		BString scrollName(paneName);
+		scrollName << "_content_scroll";
+		BScrollView* contentArea = new BScrollView(scrollName.String(),
+			contentList, 0, false, true, B_NO_BORDER);
+		contentArea->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
+		BLayoutBuilder::Group<>(pane, B_VERTICAL, B_USE_DEFAULT_SPACING)
+			.Add(folderRow, 0.0f)
+			.Add(contentArea, 1.0f);
+		return pane;
+	};
+
+	BView* leftPane = createFolderPane("left_pane", "left_folder_field",
+		"left_folder_button", "left_content", BROWSE_LEFT_FOLDER,
+		LOAD_DIRECTORY, 0);
+	BView* rightPane = createFolderPane("right_pane", "right_folder_field",
+		"right_folder_button", "right_content", BROWSE_RIGHT_FOLDER,
+		LOAD_DIRECTORY, 1);
+	SynchronizedOutlineListView* leftList
+		= dynamic_cast<SynchronizedOutlineListView*>(fLists[0]);
+	SynchronizedOutlineListView* rightList
+		= dynamic_cast<SynchronizedOutlineListView*>(fLists[1]);
+	leftList->SetOther(rightList);
+	rightList->SetOther(leftList);
+
+	BSplitView* horizontalSplit = new BSplitView(B_HORIZONTAL,
+		B_USE_DEFAULT_SPACING);
+	BLayoutBuilder::Split<>(horizontalSplit)
+		.Add(leftPane)
+		.Add(rightPane);
+
+	BLayoutBuilder::Group<>(this, B_VERTICAL, B_USE_DEFAULT_SPACING)
+		.SetInsets(B_USE_WINDOW_SPACING, B_USE_WINDOW_SPACING,
+			B_USE_WINDOW_SPACING, B_USE_WINDOW_SPACING)
+		.Add(horizontalSplit);
+}
+
+
+MergeFolderView::~MergeFolderView()
+{
+	for (int32 side = 0; side < 2; side++) {
+		BIconOutlineListView* list = fLists[side];
+		if (list != NULL)
+			list->MakeEmpty();
+		delete fFolderPanels[side];
+	}
+
+	delete fFolderIcon;
+	delete fFileIcon;
+}
+
+
+void
+MergeFolderView::AttachedToWindow()
+{
+	BView::AttachedToWindow();
+	BMessenger target(this);
+	for (int32 side = 0; side < 2; side++) {
+		if (fFolderPanels[side] != NULL)
+			fFolderPanels[side]->SetTarget(target);
+		if (fFolderButtons[side] != NULL) {
+			status_t status = fFolderButtons[side]->SetTarget(target);
+			if (status != B_OK) {
+				fprintf(stderr, "Unable to target folder browse button: %d\n",
+					status);
+			}
+		}
+		if (fLists[side] != NULL) {
+			status_t status = fLists[side]->SetTarget(target);
+			if (status != B_OK) {
+				fprintf(stderr, "Unable to target folder comparison list: %d\n",
+					status);
+			}
+		}
+	}
+}
+
+
+void
+MergeFolderView::MessageReceived(BMessage* message)
+{
+	switch (message->what) {
+		case BROWSE_LEFT_FOLDER:
+			if (fFolderPanels[0] != NULL)
+				fFolderPanels[0]->Show();
+			break;
+
+		case BROWSE_RIGHT_FOLDER:
+			if (fFolderPanels[1] != NULL)
+				fFolderPanels[1]->Show();
+			break;
+
+		case LOAD_DIRECTORY:
+			_LoadComparison();
+			break;
+
+		case SELECT_LEFT_FOLDER:
+			_HandleFolderSelection(message, true);
+			break;
+
+		case SELECT_RIGHT_FOLDER:
+			_HandleFolderSelection(message, false);
+			break;
+
+		case OPEN_LEFT_FILE:
+			_HandleFileActivation(message, true);
+			break;
+
+		case OPEN_RIGHT_FILE:
+			_HandleFileActivation(message, false);
+			break;
+
+		default:
+			BView::MessageReceived(message);
+			break;
+	}
+}
+
+
+void
+MergeFolderView::_LoadComparison()
+{
+	BDirectory leftDirectory;
+	BDirectory rightDirectory;
+	BDirectory* leftRoot = NULL;
+	BDirectory* rightRoot = NULL;
+	const char* leftPath = fFolderFields[0]->Text();
+	const char* rightPath = fFolderFields[1]->Text();
+	status_t status = B_OK;
+	if (leftPath[0] != '\0') {
+		status = leftDirectory.SetTo(leftPath);
+		if (status != B_OK) {
+			fprintf(stderr, "Unable to open left folder '%s': %d\n",
+				leftPath, status);
+			return;
+		}
+		leftRoot = &leftDirectory;
+	}
+	if (rightPath[0] != '\0') {
+		status = rightDirectory.SetTo(rightPath);
+		if (status != B_OK) {
+			fprintf(stderr, "Unable to open right folder '%s': %d\n",
+				rightPath, status);
+			return;
+		}
+		rightRoot = &rightDirectory;
+	}
+	if (leftRoot == NULL && rightRoot == NULL) {
+		fprintf(stderr, "Enter at least one folder path to compare\n");
+		return;
+	}
+
+	_UpdateTabLabel();
+	fLists[0]->MakeEmpty();
+	fLists[1]->MakeEmpty();
+	status = AddComparedDirectoryContents(fLists[0], fLists[1], leftRoot,
+		rightRoot, BString(), 0, fFolderIcon, fFileIcon);
+	if (status != B_OK)
+		fprintf(stderr, "Unable to compare folders: %d\n", status);
+}
+
+
+void
+MergeFolderView::_UpdateTabLabel()
+{
+	const char* paths[2] = {fFolderFields[0]->Text(), fFolderFields[1]->Text()};
+	BPath pathObjects[2];
+	const char* leaves[2] = {"", ""};
+	for (int32 side = 0; side < 2; side++) {
+		if (paths[side][0] == '\0')
+			continue;
+
+		status_t status = pathObjects[side].SetTo(paths[side]);
+		if (status != B_OK) {
+			fprintf(stderr, "Unable to resolve comparison path '%s': %d\n",
+				paths[side], status);
+			return;
+		}
+		leaves[side] = pathObjects[side].Leaf();
+		if (leaves[side][0] == '\0')
+			leaves[side] = pathObjects[side].Path();
+	}
+
+	BView* parent = Parent();
+	BView* tabViewParent = parent != NULL ? parent->Parent() : NULL;
+	BTabView* tabView = dynamic_cast<BTabView*>(tabViewParent);
+	if (tabView == NULL) {
+		fprintf(stderr, "Unable to find folder comparison tab view\n");
+		return;
+	}
+
+	for (int32 i = 0; i < tabView->CountTabs(); i++) {
+		if (tabView->ViewForTab(i) != this)
+			continue;
+
+		IconTab* tab = dynamic_cast<IconTab*>(tabView->TabAt(i));
+		if (tab == NULL) {
+			fprintf(stderr, "Folder comparison tab has an unexpected type\n");
+			return;
+		}
+		BString label(leaves[0]);
+		label << " : " << leaves[1];
+		tab->SetLabel(label.String());
+		return;
+	}
+
+	fprintf(stderr, "Unable to find tab for folder comparison view\n");
+}
+
+
+void
+MergeFolderView::_HandleFolderSelection(BMessage* message, bool leftSide)
+{
+	if (message == NULL) {
+		fprintf(stderr, "Folder panel selection has no message\n");
+		return;
+	}
+
+	type_code refsType;
+	int32 refsCount;
+	status_t status = message->GetInfo("refs", &refsType, &refsCount);
+	if (status != B_OK || refsType != B_REF_TYPE || refsCount != 1) {
+		fprintf(stderr, "Folder selection must contain exactly one ref"
+			" (status %d, count %d)\n", status,
+			status == B_OK ? refsCount : 0);
+		return;
+	}
+
+	entry_ref ref;
+	status = message->FindRef("refs", 0, &ref);
+	if (status != B_OK) {
+		fprintf(stderr, "Unable to read selected folder ref: %d\n", status);
+		return;
+	}
+
+	BEntry entry(&ref, true);
+	status = entry.InitCheck();
+	if (status != B_OK || !entry.IsDirectory()) {
+		fprintf(stderr, "Selected entry is not a valid folder: %d\n", status);
+		return;
+	}
+
+	BPath path(&entry);
+	status = path.InitCheck();
+	if (status != B_OK) {
+		fprintf(stderr, "Unable to resolve selected folder path: %d\n", status);
+		return;
+	}
+
+	int32 side = leftSide ? 0 : 1;
+	fFolderFields[side]->SetText(path.Path());
+}
+
+
+void
+MergeFolderView::_HandleFileActivation(BMessage* message, bool leftSide)
+{
+	int32 index;
+	status_t status = message->FindInt32("index", &index);
+	if (status != B_OK) {
+		fprintf(stderr, "Folder list activation has no selected item: %d\n",
+			status);
+		return;
+	}
+
+	int32 selectedSide = leftSide ? 0 : 1;
+	BIconOutlineListView* list = fLists[selectedSide];
+	if (list == NULL || index < 0 || index >= list->CountItems()) {
+		fprintf(stderr, "Folder list activation has an invalid item index\n");
+		return;
+	}
+
+	MergeOutlineItem* item
+		= dynamic_cast<MergeOutlineItem*>(list->ItemAt(index));
+	if (item == NULL || item->IsDirectoryEntry())
+		return;
+
+	BString paths[2];
+	for (int32 side = 0; side < 2; side++) {
+		const char* root = fFolderFields[side]->Text();
+		if (root[0] == '\0')
+			continue;
+
+		BPath path;
+		status = path.SetTo(root);
+		if (status == B_OK)
+			status = path.Append(item->RelativePath().String());
+		if (status != B_OK) {
+			fprintf(stderr, "Unable to resolve compared file path: %d\n",
+				status);
+			return;
+		}
+
+		BEntry entry(path.Path(), true);
+		status = entry.InitCheck();
+		if (status != B_OK) {
+			if (status != B_ENTRY_NOT_FOUND) {
+				fprintf(stderr, "Unable to inspect compared file '%s': %d\n",
+					path.Path(), status);
+			}
+			continue;
+		}
+		if (entry.IsFile())
+			paths[side] = path.Path();
+	}
+
+	if (paths[0].IsEmpty() && paths[1].IsEmpty()) {
+		fprintf(stderr, "Selected comparison item is not an available file\n");
+		return;
+	}
+
+	BMessage openMessage(M_NEW_FILE_COMPARISON);
+	if (!paths[0].IsEmpty())
+		status = openMessage.AddString("left_path", paths[0]);
+	else
+		status = B_OK;
+	if (status == B_OK && !paths[1].IsEmpty())
+		status = openMessage.AddString("right_path", paths[1]);
+	if (status != B_OK) {
+		fprintf(stderr, "Unable to create file comparison request: %d\n",
+			status);
+		return;
+	}
+
+	BWindow* window = Window();
+	if (window == NULL) {
+		fprintf(stderr, "Cannot open file comparison without a window\n");
+		return;
+	}
+	status = BMessenger(window).SendMessage(&openMessage);
+	if (status != B_OK) {
+		fprintf(stderr, "Unable to open file comparison tab: %d\n", status);
+	}
+}

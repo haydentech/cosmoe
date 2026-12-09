@@ -211,15 +211,22 @@ BListView::Draw(BRect updateRect)
 	if (count == 0)
 		return;
 
-	BRect itemFrame(0, 0, Bounds().right, -1);
-	for (int i = 0; i < count; i++) {
+	int32 low = 0;
+	int32 high = count;
+	while (low < high) {
+		int32 middle = low + (high - low) / 2;
+		if (ItemAt(middle)->Bottom() < updateRect.top)
+			low = middle + 1;
+		else
+			high = middle;
+	}
+
+	for (int32 i = low; i < count; i++) {
 		BListItem* item = ItemAt(i);
-		itemFrame.bottom = itemFrame.top + ceilf(item->Height()) - 1;
+		if (item->Top() > updateRect.bottom)
+			break;
 
-		if (itemFrame.Intersects(updateRect))
-			DrawItem(item, itemFrame);
-
-		itemFrame.top = itemFrame.bottom + 1;
+		DrawItem(item, BRect(0, item->Top(), Bounds().right, item->Bottom()));
 	}
 }
 

@@ -1,0 +1,25 @@
+NAME = Mergify
+TYPE = APP
+APP_MIME_SIG = application/x-vnd.Cosmoe-Mergify
+
+SRCS = \
+	mergewindow.cpp \
+	mergefile.cpp \
+	mergefolder.cpp \
+	IconTab.cpp \
+	IconTabView.cpp \
+	IconOutlineListView.cpp \
+	mergeapp.cpp \
+	app.cpp \
+	VectorImageButton.cpp
+
+RDEFS = Mergify.rdef
+LIBS = be tracker
+APP_ICON = $(firstword $(RSRCS))
+MAC_BUILD_SUBDIR = cosmoe/src/apps/mergify
+MAC_STAGED_DIRECTORIES = ../../../data:cosmoe/data
+
+DEVEL_DIRECTORY := \
+	$(shell findpaths -r "makefile_engine" B_FIND_PATH_DEVELOP_DIRECTORY)
+
+include $(DEVEL_DIRECTORY)/etc/makefile-engine

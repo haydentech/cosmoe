@@ -33,6 +33,7 @@ app_dirs = [
     'gui-torture',
     'icon-o-matic',
     'mandelbrot',
+    'mergify',
     'minimal',
     'minimal-noui',
     'pairs',
