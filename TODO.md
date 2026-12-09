@@ -42,7 +42,7 @@
 
 - The hack to make translators both shared libraries and launchable executables no longer works
 
-- GetBoundingBoxes returns incorrect boxes if font shear or rotation are changed from the default
+- GetBoundingBoxes returns incorrect boxes if font shear is changed from the default
 
 - `entry_ref` only works if `Name` holds an absolute path or dot-relative path
   - Converting from a `BEntry` or `GetNextRef` fills this out correctly.

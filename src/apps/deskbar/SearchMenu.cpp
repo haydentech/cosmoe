@@ -720,6 +720,8 @@ BMenuItem*
 TSearchMenu::_NewItem(const TSearchApp& app)
 {
 	BMessage* message = NULL;
+
+#if defined(__linux__)
 	if (app.IsLinuxApp()) {
 		message = new BMessage(kLaunchLinuxApp);
 		message->AddString("path", app.desktopFile.String());
@@ -727,6 +729,10 @@ TSearchMenu::_NewItem(const TSearchApp& app)
 		message = new BMessage(B_REFS_RECEIVED);
 		message->AddRef("refs", &app.ref);
 	}
+#else
+	message = new BMessage(B_REFS_RECEIVED);
+	message->AddRef("refs", &app.ref);
+#endif
 
 	BBitmap* icon = app.icon != NULL ? new BBitmap(app.icon) : NULL;
 	BMenuItem* item = new SearchAppItem(this, app.name.String(), message, icon);
