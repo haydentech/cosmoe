@@ -1,5 +1,5 @@
 app_name = 'Tracker'
-linux_desktop_id = 'x-vnd.Cosmoe-Tracker'
+linux_desktop_id = 'x-vnd.Be-TRAK'
 linux_desktop_categories = 'System;FileManager;Utility;'
 
 app_srcs = files(
