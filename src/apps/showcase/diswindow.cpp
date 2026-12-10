@@ -1259,6 +1259,7 @@ IconView::IconView(BRect rect, uint32 followFlags)
 	add_app("Pulse");
 	add_app("Gradients", "Gradient viewer application");
 	add_app("FontDemo", "Font effects application");
+	add_app("GLTeapot", "OpenGL Teapot demo");
 	add_app("Icon-O-Matic", "Vector icon editor");
 	add_app("AboutSystem", "System information");
 
