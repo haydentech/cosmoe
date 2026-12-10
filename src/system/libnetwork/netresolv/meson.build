@@ -99,6 +99,7 @@ netresolv_c_args = [
     '-D_LIBC',
     '-D_REENTRANT=1',
     '-DUSE_MD5=1',
+	'-DUSE_POLL=1',
     '-DINET6',
     '-Dlint',
     '-DLINT',
