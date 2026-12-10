@@ -133,7 +133,7 @@ Deskbar, and a display-manager session entry.
 %exclude /usr/lib/debug/usr/bin/minimal-noui-*.debug
 %exclude %{_datadir}/applications/mimeinfo.cache
 %exclude %{_datadir}/applications/x-vnd.Be-TSKB.desktop
-%exclude %{_datadir}/applications/x-vnd.Cosmoe-Tracker.desktop
+%exclude %{_datadir}/applications/x-vnd.Be-TRAK.desktop
 %exclude %{_datadir}/applications/x-vnd.Haiku-Deskbar-Preferences.desktop
 %exclude %{_datadir}/applications/x-vnd.Haiku-TrackerPreferences.desktop
 %exclude %{_datadir}/icons/hicolor/icon-theme.cache
@@ -176,7 +176,7 @@ Deskbar, and a display-manager session entry.
 %{_bindir}/TrackerPreferences
 %{_bindir}/cosmoe-desktop.sh
 %{_datadir}/applications/x-vnd.Be-TSKB.desktop
-%{_datadir}/applications/x-vnd.Cosmoe-Tracker.desktop
+%{_datadir}/applications/x-vnd.Be-TRAK.desktop
 %{_datadir}/applications/x-vnd.Haiku-Deskbar-Preferences.desktop
 %{_datadir}/applications/x-vnd.Haiku-TrackerPreferences.desktop
 %{_datadir}/icons/hicolor/*/apps/deskbar.png

@@ -4,7 +4,7 @@ usr/bin/Tracker
 usr/bin/TrackerPreferences
 usr/bin/cosmoe-desktop.sh
 usr/share/applications/x-vnd.Be-TSKB.desktop
-usr/share/applications/x-vnd.Cosmoe-Tracker.desktop
+usr/share/applications/x-vnd.Be-TRAK.desktop
 usr/share/applications/x-vnd.Haiku-Deskbar-Preferences.desktop
 usr/share/applications/x-vnd.Haiku-TrackerPreferences.desktop
 usr/share/icons/hicolor/*/apps/deskbar.png
