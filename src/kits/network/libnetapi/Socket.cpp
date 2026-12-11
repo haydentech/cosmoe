@@ -30,13 +30,6 @@ BSocket::BSocket(const BNetworkAddress& peer, bigtime_t timeout)
 }
 
 
-BSocket::BSocket(const BSocket& other)
-	:
-	BAbstractSocket(other)
-{
-}
-
-
 BSocket::~BSocket()
 {
 }
