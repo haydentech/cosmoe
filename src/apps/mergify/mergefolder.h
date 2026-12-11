@@ -3,6 +3,8 @@
 
 #include <View.h>
 
+#define M_RECORD_RECENT_FOLDER_DIFF 'RcFo'
+
 class BBitmap;
 class BButton;
 class BFilePanel;
@@ -17,6 +19,8 @@ public:
 
 	virtual	void		AttachedToWindow();
 	virtual	void		MessageReceived(BMessage* message);
+			void		LoadFolders(const char* leftPath,
+							const char* rightPath);
 
 private:
 	void				_LoadComparison();

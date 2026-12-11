@@ -4,10 +4,21 @@
 
 #include <Window.h>
 #include <MenuBar.h>
+#include <ToolBar.h>
 #include <StatusBar.h>
 #include <FilePanel.h>
+#include <String.h>
 
 class BBitmap;
+class BListView;
+class BMenuItem;
+
+#define NEW_FILE_COMPARISON 'NFiC'
+#define NEW_FOLDER_COMPARISON 'NFlC'
+
+#define FIND_TEXT 'FndT'
+#define NEXT_CHANGE 'NChg'
+#define PREV_CHANGE 'PChg'
 
 class MergeWindow : public BWindow
 {
@@ -19,9 +30,32 @@ virtual	void			MessageReceived(BMessage* message);
 
 		void			Populate();
 private:
+		enum { kRecentDiffLimit = 5 };
+
 		void			SetupMenus();
+		void			SetupToolBar();
+		void			_LoadRecentDiffs();
+		void			_SaveRecentDiffs();
+		void			_UpdateRecentLists();
+		void			_RecordRecentFileDiff(const char* leftPath,
+												const char* rightPath);
+		void			_RecordRecentFolderDiff(const char* leftPath,
+												const char* rightPath);
+		void			_OpenRecentFile(int32 index);
+		void			_OpenRecentFolder(int32 index);
 
 		BMenuBar*		mMenuBar;
+		BToolBar*		mToolBar;
+		BMenuItem*		fIgnoreWhitespaceItem = NULL;
+		bool			fIgnoreWhitespace = false;
+		BListView*		fRecentFileList = NULL;
+		BListView*		fRecentFolderList = NULL;
+		BString			fRecentFileLeft[kRecentDiffLimit];
+		BString			fRecentFileRight[kRecentDiffLimit];
+		BString			fRecentFolderLeft[kRecentDiffLimit];
+		BString			fRecentFolderRight[kRecentDiffLimit];
+		int32			fRecentFileCount = 0;
+		int32			fRecentFolderCount = 0;
 
 		BBitmap*		fIcon;
 		BFilePanel*		fFilePanel;

@@ -5,15 +5,24 @@
 #include "VectorImageButton.h"
 
 #include <algorithm>
+#include <ctype.h>
+#include <cmath>
 #include <errno.h>
 #include <new>
 #include <stdint.h>
 #include <stdio.h>
+#include <string>
 #include <string.h>
+#include <string_view>
+#include <unordered_map>
+#include <utility>
+#include <vector>
 
 #include <Entry.h>
+#include <Alert.h>
 #include <File.h>
 #include <FilePanel.h>
+#include <Font.h>
 #include <GroupLayout.h>
 #include <GroupView.h>
 #include <LayoutBuilder.h>
@@ -23,10 +32,13 @@
 #include <Path.h>
 #include <ScrollBar.h>
 #include <ScrollView.h>
+#include <Shape.h>
+#include <Size.h>
 #include <SplitView.h>
 #include <String.h>
 #include <TextControl.h>
 #include <TextView.h>
+#include <Window.h>
 
 
 namespace {
@@ -36,55 +48,406 @@ const uint32 BROWSE_RIGHT_FILE = 'BrRt';
 const uint32 SELECT_LEFT_FILE = 'SlLF';
 const uint32 SELECT_RIGHT_FILE = 'SlRF';
 const uint32 LOAD_FILE = 'LdFl';
+const uint32 RECOMPUTE_DIFF = 'RcDf';
+const uint32 UPDATE_SPLIT_GEOMETRY = 'UpSG';
 
 
-class SynchronizedTextView : public BTextView {
-public:
-	SynchronizedTextView(const char* name)
-		:
-		BTextView(name),
-		fOther(NULL),
-		fSyncing(false)
-	{
-		MakeEditable(false);
-		MakeSelectable(true);
-		SetWordWrap(false);
+struct TextLine {
+	const char* text;
+	int32 length;
+	int32 offset;
+	bool terminated;
+};
+
+
+struct LineRange {
+	int32 start;
+	int32 end;
+};
+
+struct DifferenceChunk {
+	LineRange lines[2];
+	LineRange bytes[2];
+};
+
+
+struct DiffResult {
+	std::vector<LineRange> leftDifferences;
+	std::vector<LineRange> rightDifferences;
+	std::vector<DifferenceChunk> chunks;
+	std::vector<float> leftToRight;
+	std::vector<float> rightToLeft;
+};
+
+
+std::vector<TextLine>
+SplitIntoLines(const char* text, int32 length)
+{
+	if (text == NULL)
+		text = "";
+
+	std::vector<TextLine> lines;
+	int32 lineStart = 0;
+	for (int32 i = 0; i < length; i++) {
+		if (text[i] != '\n')
+			continue;
+
+		int32 lineEnd = i;
+		if (lineEnd > lineStart && text[lineEnd - 1] == '\r')
+			lineEnd--;
+		lines.push_back({text + lineStart, lineEnd - lineStart, lineStart, true});
+		lineStart = i + 1;
 	}
 
-	void SetOther(SynchronizedTextView* other)
-	{
-		fOther = other;
+	if (lineStart < length)
+		lines.push_back({text + lineStart, length - lineStart, lineStart, false});
+	return lines;
+}
+
+
+bool
+LinesEqual(const TextLine& left, const TextLine& right,
+	bool ignoreWhitespace)
+{
+	if (left.terminated != right.terminated)
+		return false;
+	if (!ignoreWhitespace) {
+		return left.length == right.length
+			&& (left.length == 0
+				|| memcmp(left.text, right.text, left.length) == 0);
 	}
 
-	void ScrollTo(BPoint where) override
-	{
-		BTextView::ScrollTo(where);
-		if (fOther == NULL || fSyncing || fOther->fSyncing)
-			return;
+	int32 leftIndex = 0;
+	int32 rightIndex = 0;
+	while (true) {
+		while (leftIndex < left.length
+			&& isspace((unsigned char)left.text[leftIndex])) {
+			leftIndex++;
+		}
+		while (rightIndex < right.length
+			&& isspace((unsigned char)right.text[rightIndex])) {
+			rightIndex++;
+		}
+		if (leftIndex == left.length || rightIndex == right.length)
+			return leftIndex == left.length && rightIndex == right.length;
+		if (left.text[leftIndex] != right.text[rightIndex])
+			return false;
+		leftIndex++;
+		rightIndex++;
+	}
+}
 
-		BPoint position = Bounds().LeftTop();
-		const orientation orientations[] = {B_HORIZONTAL, B_VERTICAL};
-		for (int32 i = 0; i < 2; i++) {
-			orientation direction = orientations[i];
-			BScrollBar* bar = fOther->ScrollBar(direction);
-			if (bar == NULL)
-				continue;
 
-			float minimum;
-			float maximum;
-			bar->GetRange(&minimum, &maximum);
-			float value = direction == B_HORIZONTAL
-				? position.x : position.y;
-			fSyncing = true;
-			bar->SetValue(std::max(minimum, std::min(value, maximum)));
-			fSyncing = false;
+bool
+FindMiddleMatches(const std::vector<TextLine>& left,
+	int32 leftStart, int32 leftEnd, const std::vector<TextLine>& right,
+	int32 rightStart, int32 rightEnd,
+	bool ignoreWhitespace, std::vector<std::pair<int32, int32>>& matches)
+{
+	int32 leftCount = leftEnd - leftStart;
+	int32 rightCount = rightEnd - rightStart;
+	if (leftCount == 0 || rightCount == 0)
+		return true;
+
+	int64 maxDistance64 = (int64)leftCount + rightCount;
+	if (maxDistance64 > INT32_MAX)
+		return false;
+	int32 maxDistance = (int32)maxDistance64;
+
+	const size_t maxTraceBytes = 32 * 1024 * 1024;
+	size_t traceBytes = 0;
+	std::vector<std::vector<int32>> trace;
+	int32 finalDistance = -1;
+
+	for (int32 distance = 0; distance <= maxDistance; distance++) {
+		size_t stepBytes = (size_t)(distance + 1) * sizeof(int32);
+		if (stepBytes > maxTraceBytes - traceBytes)
+			return false;
+
+		std::vector<int32> current(distance + 1);
+		bool found = false;
+		for (int32 i = 0; i <= distance; i++) {
+			int32 diagonal = -distance + 2 * i;
+			int32 x;
+			if (distance == 0) {
+				x = 0;
+			} else {
+				const std::vector<int32>& previous = trace.back();
+				auto previousX = [&previous, distance](int32 previousDiagonal) {
+					return previous[(previousDiagonal + distance - 1) / 2];
+				};
+
+				if (diagonal == -distance) {
+					x = previousX(diagonal + 1);
+				} else if (diagonal == distance) {
+					x = previousX(diagonal - 1) + 1;
+				} else if (previousX(diagonal - 1)
+					< previousX(diagonal + 1)) {
+					x = previousX(diagonal + 1);
+				} else {
+					x = previousX(diagonal - 1) + 1;
+				}
+			}
+
+			int32 y = x - diagonal;
+			while (x < leftCount && y < rightCount
+				&& LinesEqual(left[leftStart + x], right[rightStart + y],
+					ignoreWhitespace)) {
+				x++;
+				y++;
+			}
+			current[i] = x;
+			if (x >= leftCount && y >= rightCount) {
+				found = true;
+				break;
+			}
+		}
+
+		traceBytes += stepBytes;
+		trace.push_back(std::move(current));
+		if (found) {
+			finalDistance = distance;
+			break;
 		}
 	}
 
-private:
-	SynchronizedTextView* fOther;
-	bool fSyncing;
+	if (finalDistance < 0)
+		return false;
+
+	int32 x = leftCount;
+	int32 y = rightCount;
+	std::vector<std::pair<int32, int32>> reversedMatches;
+	for (int32 distance = finalDistance; distance > 0; distance--) {
+		int32 diagonal = x - y;
+		const std::vector<int32>& previous = trace[distance - 1];
+		auto previousX = [&previous, distance](int32 previousDiagonal) {
+			return previous[(previousDiagonal + distance - 1) / 2];
+		};
+
+		int32 previousDiagonal;
+		if (diagonal == -distance
+			|| (diagonal != distance
+				&& previousX(diagonal - 1) < previousX(diagonal + 1))) {
+			previousDiagonal = diagonal + 1;
+		} else {
+			previousDiagonal = diagonal - 1;
+		}
+
+		int32 previousLeft = previousX(previousDiagonal);
+		int32 previousRight = previousLeft - previousDiagonal;
+		while (x > previousLeft && y > previousRight) {
+			reversedMatches.emplace_back(leftStart + x - 1,
+				rightStart + y - 1);
+			x--;
+			y--;
+		}
+		if (x == previousLeft)
+			y--;
+		else
+			x--;
+	}
+	while (x > 0 && y > 0
+		&& LinesEqual(left[leftStart + x - 1], right[rightStart + y - 1],
+			ignoreWhitespace)) {
+		reversedMatches.emplace_back(leftStart + x - 1,
+			rightStart + y - 1);
+		x--;
+		y--;
+	}
+
+	matches.assign(reversedMatches.rbegin(), reversedMatches.rend());
+	return true;
+}
+
+
+struct LineOccurrence {
+	int32 count;
+	int32 index;
 };
+
+
+std::vector<std::pair<int32, int32>>
+FindPatienceAnchors(const std::vector<TextLine>& left,
+	int32 leftStart, int32 leftEnd, const std::vector<TextLine>& right,
+	int32 rightStart, int32 rightEnd, bool ignoreWhitespace)
+{
+	if (ignoreWhitespace)
+		return {};
+
+	// Terminated and unterminated lines must not become false anchors.
+	std::unordered_map<std::string_view, LineOccurrence> leftOccurrences;
+	std::unordered_map<std::string_view, LineOccurrence> rightOccurrences;
+	leftOccurrences.reserve(leftEnd - leftStart);
+	rightOccurrences.reserve(rightEnd - rightStart);
+
+	for (int32 i = leftStart; i < leftEnd; i++) {
+		std::string_view line(left[i].text, left[i].length);
+		auto it = leftOccurrences.try_emplace(line,
+			LineOccurrence{0, i}).first;
+		it->second.count++;
+	}
+	for (int32 i = rightStart; i < rightEnd; i++) {
+		std::string_view line(right[i].text, right[i].length);
+		auto it = rightOccurrences.try_emplace(line,
+			LineOccurrence{0, i}).first;
+		it->second.count++;
+	}
+
+	std::vector<std::pair<int32, int32>> candidates;
+	for (int32 i = leftStart; i < leftEnd; i++) {
+		std::string_view line(left[i].text, left[i].length);
+		auto leftOccurrence = leftOccurrences.find(line);
+		auto rightOccurrence = rightOccurrences.find(line);
+		if (leftOccurrence->second.count == 1
+			&& rightOccurrence != rightOccurrences.end()
+			&& rightOccurrence->second.count == 1
+			&& LinesEqual(left[i], right[rightOccurrence->second.index], false)) {
+			candidates.emplace_back(i, rightOccurrence->second.index);
+		}
+	}
+
+	std::vector<int32> tails;
+	std::vector<int32> tailCandidates;
+	std::vector<int32> previous(candidates.size(), -1);
+	for (int32 i = 0; i < (int32)candidates.size(); i++) {
+		int32 rightIndex = candidates[i].second;
+		auto tail = std::lower_bound(tails.begin(), tails.end(), rightIndex);
+		int32 position = (int32)(tail - tails.begin());
+		if (position > 0)
+			previous[i] = tailCandidates[position - 1];
+		if (tail == tails.end()) {
+			tails.push_back(rightIndex);
+			tailCandidates.push_back(i);
+		} else {
+			*tail = rightIndex;
+			tailCandidates[position] = i;
+		}
+	}
+
+	std::vector<std::pair<int32, int32>> anchors;
+	if (!tailCandidates.empty()) {
+		int32 candidate = tailCandidates.back();
+		while (candidate >= 0) {
+			anchors.push_back(candidates[candidate]);
+			candidate = previous[candidate];
+		}
+		std::reverse(anchors.begin(), anchors.end());
+	}
+	return anchors;
+}
+
+
+void
+BuildLineMap(int32 sourceCount, int32 targetCount,
+	const std::vector<std::pair<int32, int32>>& matches, bool reverse,
+	std::vector<float>& lineMap)
+{
+	lineMap.resize(sourceCount);
+	int32 sourceAnchor = -1;
+	int32 targetAnchor = -1;
+
+	auto mapTo = [&](int32 sourceEnd, int32 targetEnd) {
+		int32 span = sourceEnd - sourceAnchor;
+		for (int32 line = sourceAnchor + 1;
+				line <= sourceEnd && line < sourceCount; line++) {
+			float fraction = span > 0
+				? (float)(line - sourceAnchor) / span : 1.0f;
+			lineMap[line] = targetAnchor
+				+ fraction * (targetEnd - targetAnchor);
+		}
+		sourceAnchor = sourceEnd;
+		targetAnchor = targetEnd;
+	};
+
+	for (const std::pair<int32, int32>& match : matches) {
+		mapTo(reverse ? match.second : match.first,
+			reverse ? match.first : match.second);
+	}
+	mapTo(sourceCount, targetCount);
+}
+
+
+DiffResult
+ComputeLineDiff(const char* leftText, int32 leftLength,
+	const char* rightText, int32 rightLength, bool ignoreWhitespace)
+{
+	std::vector<TextLine> left = SplitIntoLines(leftText, leftLength);
+	std::vector<TextLine> right = SplitIntoLines(rightText, rightLength);
+	int32 leftCount = (int32)left.size();
+	int32 rightCount = (int32)right.size();
+	std::vector<std::pair<int32, int32>> matches;
+
+	int32 prefix = 0;
+	while (prefix < leftCount && prefix < rightCount
+		&& LinesEqual(left[prefix], right[prefix], ignoreWhitespace)) {
+		matches.emplace_back(prefix, prefix);
+		prefix++;
+	}
+
+	int32 suffix = 0;
+	while (suffix < leftCount - prefix && suffix < rightCount - prefix
+		&& LinesEqual(left[leftCount - suffix - 1],
+			right[rightCount - suffix - 1], ignoreWhitespace)) {
+		suffix++;
+	}
+
+	std::vector<std::pair<int32, int32>> anchors = FindPatienceAnchors(left,
+		prefix, leftCount - suffix, right, prefix, rightCount - suffix,
+		ignoreWhitespace);
+	int32 gapLeftCursor = prefix;
+	int32 gapRightCursor = prefix;
+	for (const std::pair<int32, int32>& anchor : anchors) {
+		std::vector<std::pair<int32, int32>> middleMatches;
+		FindMiddleMatches(left, gapLeftCursor, anchor.first, right,
+			gapRightCursor, anchor.second, ignoreWhitespace, middleMatches);
+		matches.insert(matches.end(), middleMatches.begin(),
+			middleMatches.end());
+		matches.push_back(anchor);
+		gapLeftCursor = anchor.first + 1;
+		gapRightCursor = anchor.second + 1;
+	}
+	std::vector<std::pair<int32, int32>> middleMatches;
+	FindMiddleMatches(left, gapLeftCursor, leftCount - suffix, right,
+		gapRightCursor, rightCount - suffix, ignoreWhitespace, middleMatches);
+	matches.insert(matches.end(), middleMatches.begin(), middleMatches.end());
+	for (int32 i = suffix; i > 0; i--) {
+		matches.emplace_back(leftCount - i, rightCount - i);
+	}
+
+	DiffResult result;
+	int32 leftCursor = 0;
+	int32 rightCursor = 0;
+	auto addChunk = [&](int32 leftEnd, int32 rightEnd) {
+		if (leftCursor == leftEnd && rightCursor == rightEnd)
+			return;
+		auto offset = [](const std::vector<TextLine>& lines, int32 index,
+			int32 length) {
+			return index < (int32)lines.size() ? lines[index].offset : length;
+		};
+		DifferenceChunk chunk = {
+			{{leftCursor, leftEnd}, {rightCursor, rightEnd}},
+			{{offset(left, leftCursor, leftLength), offset(left, leftEnd, leftLength)},
+				{offset(right, rightCursor, rightLength), offset(right, rightEnd, rightLength)}}
+		};
+		result.chunks.push_back(chunk);
+		if (leftCursor < leftEnd)
+			result.leftDifferences.push_back(chunk.lines[0]);
+		if (rightCursor < rightEnd)
+			result.rightDifferences.push_back(chunk.lines[1]);
+	};
+	for (const std::pair<int32, int32>& match : matches) {
+		addChunk(match.first, match.second);
+		leftCursor = match.first + 1;
+		rightCursor = match.second + 1;
+	}
+	addChunk(leftCount, rightCount);
+
+	BuildLineMap(leftCount, rightCount, matches, false,
+		result.leftToRight);
+	BuildLineMap(rightCount, leftCount, matches, true,
+		result.rightToLeft);
+	return result;
+}
 
 
 class EnterKeyMessageFilter : public BMessageFilter {
@@ -156,7 +519,582 @@ LoadFileContents(const char* path, BString* contents)
 	return B_OK;
 }
 
+
 } // namespace
+
+
+class DifferenceTextView : public BTextView {
+public:
+	DifferenceTextView(const char* name, MergeFileView* owner)
+		:
+		// BTextView updates its own scrollbar ranges as its viewport changes.
+		BTextView(name, be_fixed_font, NULL,
+			B_WILL_DRAW | B_PULSE_NEEDED | B_SCROLL_VIEW_AWARE),
+		fOwner(owner),
+		fOther(NULL),
+		fSuppressChanges(false),
+		fApplyingMerge(false),
+		fHasMergeUndo(false),
+		fMergeOffset(0),
+		fSyncing(false)
+	{
+		MakeEditable(true);
+		MakeSelectable(true);
+		SetDoesUndo(true);
+		SetWordWrap(false);
+	}
+
+	void SetOther(DifferenceTextView* other)
+	{
+		fOther = other;
+	}
+
+	void FrameResized(float width, float height) override
+	{
+		BTextView::FrameResized(width, height);
+		if (fOwner != NULL)
+			fOwner->_InvalidateLinks();
+	}
+
+	void SetContents(const char* text, int32 length)
+	{
+		fSuppressChanges = true;
+		fHasMergeUndo = false;
+		SetDoesUndo(false);
+		BTextView::SetText(text, length);
+		SetDoesUndo(true);
+		fSuppressChanges = false;
+	}
+
+	void Merge(int32 start, int32 end, const std::string& text)
+	{
+		fMergeText = text;
+		fMergeOffset = start;
+		fApplyingMerge = true;
+		Select(start, end);
+		// Clear records the original range in BTextView's native undo buffer.
+		Clear();
+		if (!fMergeText.empty())
+			Insert(start, fMergeText.data(), (int32)fMergeText.size());
+		Select(start + (int32)fMergeText.size(),
+			start + (int32)fMergeText.size());
+		fHasMergeUndo = true;
+		fApplyingMerge = false;
+	}
+
+	void Undo(BClipboard* clipboard) override
+	{
+		bool isRedo = false;
+		if (!fHasMergeUndo || UndoState(&isRedo) != B_UNDO_CLEAR) {
+			fHasMergeUndo = false;
+			BTextView::Undo(clipboard);
+			return;
+		}
+
+		fApplyingMerge = true;
+		// The native undo restores or clears the old range; handle the new
+		// range around it so its undo/redo state stays in sync.
+		if (!isRedo && !fMergeText.empty())
+			Delete(fMergeOffset, fMergeOffset + (int32)fMergeText.size());
+		BTextView::Undo(clipboard);
+		if (isRedo) {
+			if (!fMergeText.empty())
+				Insert(fMergeOffset, fMergeText.data(), (int32)fMergeText.size());
+			Select(fMergeOffset + (int32)fMergeText.size(),
+				fMergeOffset + (int32)fMergeText.size());
+		}
+		fApplyingMerge = false;
+	}
+
+	void SetDifferenceData(const std::vector<LineRange>& ranges,
+		const std::vector<float>& lineMap)
+	{
+		fDifferenceRanges = ranges;
+		fLineToPeer = lineMap;
+		Invalidate();
+	}
+
+	void ScrollTo(BPoint where) override
+	{
+		BTextView::ScrollTo(where);
+		if (fOwner != NULL)
+			fOwner->_InvalidateLinks();
+
+		if (fOther == NULL || fSyncing || fOther->fSyncing)
+			return;
+
+		BScrollBar* peerHorizontal = fOther->ScrollBar(B_HORIZONTAL);
+		BScrollBar* peerVertical = fOther->ScrollBar(B_VERTICAL);
+		float horizontalValue = Bounds().left;
+		float verticalValue = 0.0f;
+		if (!fLineToPeer.empty() && fOther->CountLines() > 0) {
+			int32 sourceLine = LineAt(BPoint(0, Bounds().top));
+			sourceLine = std::max(0, std::min(sourceLine,
+				(int32)fLineToPeer.size() - 1));
+
+			float sourceHeight = LineHeight(sourceLine);
+			float sourceTop = PointAt(OffsetAt(sourceLine)).y;
+			float sourceFraction = sourceHeight > 0
+				? (Bounds().top - sourceTop) / sourceHeight : 0.0f;
+			sourceFraction = std::max(0.0f,
+				std::min(sourceFraction, 1.0f));
+
+			float peerLine = fLineToPeer[sourceLine];
+			if (sourceLine + 1 < (int32)fLineToPeer.size()) {
+				peerLine += sourceFraction
+					* (fLineToPeer[sourceLine + 1] - peerLine);
+			} else {
+				peerLine += sourceFraction;
+			}
+			peerLine = std::max(0.0f, std::min(peerLine,
+				(float)fOther->CountLines() - 1));
+			int32 destinationLine = (int32)floorf(peerLine);
+			float destinationFraction = peerLine - destinationLine;
+			float destinationTop
+				= fOther->PointAt(fOther->OffsetAt(destinationLine)).y;
+			verticalValue = destinationTop
+				+ destinationFraction * fOther->LineHeight(destinationLine);
+		} else if (peerVertical != NULL) {
+			BScrollBar* sourceVertical = ScrollBar(B_VERTICAL);
+			float sourceMinimum = 0.0f;
+			float sourceMaximum = 0.0f;
+			float peerMinimum;
+			float peerMaximum;
+			peerVertical->GetRange(&peerMinimum, &peerMaximum);
+			float progress = 0.0f;
+			if (sourceVertical != NULL) {
+				sourceVertical->GetRange(&sourceMinimum, &sourceMaximum);
+				if (sourceMaximum > sourceMinimum) {
+					progress = (sourceVertical->Value() - sourceMinimum)
+						/ (sourceMaximum - sourceMinimum);
+				}
+			}
+			verticalValue = peerMinimum
+				+ progress * (peerMaximum - peerMinimum);
+		}
+
+		fSyncing = true;
+		if (peerHorizontal != NULL) {
+			float minimum;
+			float maximum;
+			peerHorizontal->GetRange(&minimum, &maximum);
+			peerHorizontal->SetValue(std::max(minimum,
+				std::min(horizontalValue, maximum)));
+		}
+		if (peerVertical != NULL) {
+			float minimum;
+			float maximum;
+			peerVertical->GetRange(&minimum, &maximum);
+			peerVertical->SetValue(std::max(minimum,
+				std::min(verticalValue, maximum)));
+		}
+		fSyncing = false;
+	}
+
+	void Draw(BRect updateRect) override
+	{
+		BTextView::Draw(updateRect);
+
+		rgb_color differenceColor = {255, 242, 180, 255};
+		for (const LineRange& range : fDifferenceRanges) {
+			int32 firstLine = std::max(0, range.start);
+			int32 endLine = std::min(CountLines(), range.end);
+			for (int32 line = firstLine; line < endLine; line++) {
+				float height = LineHeight(line);
+				if (height <= 0.0f)
+					continue;
+				float top = PointAt(OffsetAt(line)).y;
+				BRect lineFrame(Bounds().left, top, Bounds().right,
+					top + height - 1.0f);
+				BRect drawFrame = lineFrame & updateRect;
+				if (!drawFrame.IsValid())
+					continue;
+
+				BRegion clip(drawFrame);
+				ConstrainClippingRegion(&clip);
+				SetViewColor(differenceColor);
+				BTextView::Draw(drawFrame);
+				SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
+				ConstrainClippingRegion(NULL);
+			}
+		}
+	}
+
+protected:
+	void InsertText(const char* text, int32 length, int32 offset,
+		const text_run_array* runs) override
+	{
+		if (!fApplyingMerge)
+			fHasMergeUndo = false;
+		BTextView::InsertText(text, length, offset, runs);
+		if (!fSuppressChanges && fOwner != NULL)
+			fOwner->_RequestDiffUpdate();
+	}
+
+	void DeleteText(int32 fromOffset, int32 toOffset) override
+	{
+		if (!fApplyingMerge)
+			fHasMergeUndo = false;
+		BTextView::DeleteText(fromOffset, toOffset);
+		if (!fSuppressChanges && fOwner != NULL)
+			fOwner->_RequestDiffUpdate();
+	}
+
+private:
+	MergeFileView* fOwner;
+	DifferenceTextView* fOther;
+	std::vector<LineRange> fDifferenceRanges;
+	std::vector<float> fLineToPeer;
+	bool fSuppressChanges;
+	bool fApplyingMerge;
+	bool fHasMergeUndo;
+	int32 fMergeOffset;
+	std::string fMergeText;
+	bool fSyncing;
+};
+
+class DifferenceLinksView : public BView {
+public:
+	DifferenceLinksView(MergeFileView* owner, DifferenceTextView* left,
+		DifferenceTextView* right)
+		:
+		BView("difference_links", B_WILL_DRAW | B_SUPPORTS_LAYOUT
+			| B_FULL_UPDATE_ON_RESIZE),
+		fOwner(owner),
+		fHoverIndex(-1),
+		fHoverSide(-1),
+		fPressedIndex(-1),
+		fPressedSide(-1),
+		fMouseInside(false)
+	{
+		fViews[0] = left;
+		fViews[1] = right;
+		SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
+		SetExplicitMinSize(BSize(64, B_SIZE_UNSET));
+		SetExplicitPreferredSize(BSize(64, B_SIZE_UNSET));
+		SetExplicitMaxSize(BSize(64, B_SIZE_UNLIMITED));
+	}
+
+	void SetChunks(const std::vector<DifferenceChunk>& chunks)
+	{
+		fChunks = chunks;
+		fHoverIndex = fHoverSide = fPressedIndex = fPressedSide = -1;
+		_UpdateHover();
+		Invalidate();
+	}
+
+	const std::vector<DifferenceChunk>& Chunks() const { return fChunks; }
+
+	void GeometryChanged()
+	{
+		_UpdateHover();
+		Invalidate();
+	}
+
+	void Draw(BRect updateRect) override
+	{
+		SetHighColor(ViewColor());
+		FillRect(updateRect);
+		BRect visible = Bounds();
+		for (int side = 0; side < 2; side++)
+			visible = visible & _VisibleBounds(side);
+		if (!visible.IsValid())
+			return;
+		BRegion clip(visible);
+		ConstrainClippingRegion(&clip);
+		for (size_t i = 0; i < fChunks.size(); i++) {
+			float top[2], bottom[2];
+			for (int side = 0; side < 2; side++)
+				_ChunkExtent(fChunks[i], side, top[side], bottom[side]);
+			if (std::max(bottom[0], bottom[1]) < Bounds().top
+				|| std::min(top[0], top[1]) > Bounds().bottom)
+				continue;
+
+			// Limit off-screen coordinates while retaining the visible curve.
+			for (int side = 0; side < 2; side++) {
+				top[side] = std::max(Bounds().top - 10000.0f,
+					std::min(top[side], Bounds().bottom + 10000.0f));
+				bottom[side] = std::max(Bounds().top - 10000.0f,
+					std::min(bottom[side], Bounds().bottom + 10000.0f));
+			}
+			float left = Bounds().left;
+			float right = Bounds().right;
+			float middle = (left + right) / 2.0f;
+			BShape shape;
+			shape.MoveTo(BPoint(left, top[0]));
+			shape.BezierTo(BPoint(middle, top[0]), BPoint(middle, top[1]),
+				BPoint(right, top[1]));
+			shape.LineTo(BPoint(right, bottom[1]));
+			shape.BezierTo(BPoint(middle, bottom[1]), BPoint(middle, bottom[0]),
+				BPoint(left, bottom[0]));
+			shape.Close();
+			MovePenTo(B_ORIGIN);
+			SetHighColor(255, 242, 180);
+			FillShape(&shape);
+			SetHighColor(207, 164, 64);
+			StrokeShape(&shape);
+		}
+		for (size_t i = 0; i < fChunks.size(); i++) {
+			for (int side = 0; side < 2; side++) {
+				BRect button;
+				if (_ButtonRect(i, side, button))
+					_DrawArrow(button, side, (int32)i == fHoverIndex
+						&& side == fHoverSide);
+			}
+		}
+		ConstrainClippingRegion(NULL);
+	}
+
+	void MouseMoved(BPoint where, uint32 transit, const BMessage*) override
+	{
+		int32 previousIndex = fHoverIndex;
+		int32 previousSide = fHoverSide;
+		fMousePosition = where;
+		fMouseInside = transit != B_EXITED_VIEW && transit != B_OUTSIDE_VIEW;
+		_UpdateHover();
+		if (previousIndex != fHoverIndex || previousSide != fHoverSide)
+			Invalidate();
+	}
+
+	void MouseDown(BPoint where) override
+	{
+		BMessage* message = Window() != NULL ? Window()->CurrentMessage() : NULL;
+		int32 buttons;
+		if (message != NULL && message->FindInt32("buttons", &buttons) == B_OK
+			&& (buttons & B_PRIMARY_MOUSE_BUTTON) == 0)
+			return;
+		_HitTest(where, fPressedIndex, fPressedSide);
+		if (fPressedIndex < 0)
+			return;
+		status_t status = SetMouseEventMask(B_POINTER_EVENTS,
+			B_LOCK_WINDOW_FOCUS | B_NO_POINTER_HISTORY);
+		if (status != B_OK) {
+			fprintf(stderr, "Unable to track merge arrow: %d\n", status);
+			fPressedIndex = fPressedSide = -1;
+		}
+	}
+
+	void MouseUp(BPoint where) override
+	{
+		int32 index, side;
+		_HitTest(where, index, side);
+		bool activate = index >= 0 && index == fPressedIndex
+			&& side == fPressedSide;
+		fPressedIndex = fPressedSide = -1;
+		if (activate)
+			fOwner->_MergeChunk(index, side);
+	}
+
+private:
+	void _UpdateHover()
+	{
+		fHoverIndex = fHoverSide = -1;
+		if (fMouseInside && Window() != NULL)
+			_HitTest(fMousePosition, fHoverIndex, fHoverSide);
+	}
+
+	BRect _VisibleBounds(int side) const
+	{
+		BRect visible = fViews[side]->Bounds();
+		fViews[side]->ConvertToScreen(&visible);
+		ConvertFromScreen(&visible);
+		visible.left = Bounds().left;
+		visible.right = Bounds().right;
+		return visible;
+	}
+
+	void _ChunkExtent(const DifferenceChunk& chunk, int side, float& top,
+		float& bottom) const
+	{
+		DifferenceTextView* view = fViews[side];
+		const LineRange& bytes = chunk.bytes[side];
+		BPoint start = view->PointAt(bytes.start);
+		BPoint end = view->PointAt(bytes.end);
+		if (bytes.end > bytes.start && bytes.end == view->TextLength()
+			&& view->ByteAt(bytes.end - 1) != '\n') {
+			float height;
+			view->PointAt(bytes.end, &height);
+			end.y += height;
+		}
+		view->ConvertToScreen(&start);
+		view->ConvertToScreen(&end);
+		ConvertFromScreen(&start);
+		ConvertFromScreen(&end);
+		top = start.y;
+		bottom = std::max(top, end.y);
+	}
+
+	bool _ButtonRect(size_t index, int side, BRect& rect) const
+	{
+		float top, bottom;
+		_ChunkExtent(fChunks[index], side, top, bottom);
+		BRect visible = Bounds() & _VisibleBounds(side);
+		if (!visible.IsValid() || bottom < visible.top || top > visible.bottom)
+			return false;
+		float y = std::max(top, visible.top);
+		y = std::min(y, visible.bottom - 13.0f);
+		float x = side == 0 ? Bounds().left + 1.0f : Bounds().right - 14.0f;
+		rect = BRect(x, y + 3.0f, x + 13.0f, y + 16.0f);
+		return true;
+	}
+
+	void _HitTest(BPoint where, int32& index, int32& side) const
+	{
+		index = side = -1;
+		if (!Bounds().Contains(where))
+			return;
+		for (size_t i = 0; i < fChunks.size(); i++) {
+			for (int32 s = 0; s < 2; s++) {
+				BRect button;
+				if (_ButtonRect(i, s, button) && button.Contains(where)) {
+					index = (int32)i;
+					side = s;
+					return;
+				}
+			}
+		}
+	}
+
+	void _DrawArrow(BRect rect, int side, bool hover)
+	{
+		if (hover) {
+			SetHighColor(255, 255, 255);
+			FillRoundRect(rect, 2, 2);
+			SetHighColor(130, 100, 40);
+			StrokeRoundRect(rect, 2, 2);
+		}
+		float centerX = floorf((rect.left + rect.right) / 2.0f);
+		float centerY = floorf((rect.top + rect.bottom) / 2.0f);
+		float direction = side == 0 ? 1.0f : -1.0f;
+		BPoint points[] = {
+			BPoint(centerX - direction * 5, centerY - 1),
+			BPoint(centerX + direction, centerY - 1),
+			BPoint(centerX + direction, centerY - 4),
+			BPoint(centerX + direction * 5, centerY),
+			BPoint(centerX + direction, centerY + 4),
+			BPoint(centerX + direction, centerY + 1),
+			BPoint(centerX - direction * 5, centerY + 1)
+		};
+		SetHighColor(25, 25, 25);
+		FillPolygon(points, 7);
+	}
+
+	MergeFileView* fOwner;
+	DifferenceTextView* fViews[2];
+	std::vector<DifferenceChunk> fChunks;
+	int32 fHoverIndex;
+	int32 fHoverSide;
+	int32 fPressedIndex;
+	int32 fPressedSide;
+	BPoint fMousePosition;
+	bool fMouseInside;
+};
+
+
+class FilePathSplitView : public BSplitView {
+public:
+	FilePathSplitView()
+		:
+		BSplitView(B_HORIZONTAL, B_USE_DEFAULT_SPACING),
+		fContentRow(NULL),
+		fLinksView(NULL),
+		fUpdatePending(false)
+	{
+		SetName("file_path_split");
+		fFileRows[0] = fFileRows[1] = NULL;
+	}
+
+	void SetContent(BView* leftRow, BView* rightRow, BGroupView* contentRow,
+		DifferenceLinksView* linksView)
+	{
+		fFileRows[0] = leftRow;
+		fFileRows[1] = rightRow;
+		fContentRow = contentRow;
+		fLinksView = linksView;
+	}
+
+	void AttachedToWindow() override
+	{
+		BSplitView::AttachedToWindow();
+		_RequestUpdate();
+	}
+
+	void MouseMoved(BPoint where, uint32 transit, const BMessage* message) override
+	{
+		BRect oldFrame = fFileRows[0] != NULL ? fFileRows[0]->Frame() : BRect();
+		BSplitView::MouseMoved(where, transit, message);
+		if (fFileRows[0] != NULL && fFileRows[0]->Frame() != oldFrame)
+			_RequestUpdate();
+	}
+
+	void MessageReceived(BMessage* message) override
+	{
+		if (message->what == UPDATE_SPLIT_GEOMETRY) {
+			fUpdatePending = false;
+			_UpdateContent();
+		} else
+			BSplitView::MessageReceived(message);
+	}
+
+protected:
+	void DoLayout() override
+	{
+		BSplitView::DoLayout();
+		_RequestUpdate();
+	}
+
+private:
+	void _RequestUpdate()
+	{
+		if (fUpdatePending || Looper() == NULL)
+			return;
+		status_t status = Looper()->PostMessage(UPDATE_SPLIT_GEOMETRY, this);
+		if (status == B_OK)
+			fUpdatePending = true;
+		else
+			fprintf(stderr, "Unable to update comparison split: %d\n", status);
+	}
+
+	void _UpdateContent()
+	{
+		if (fContentRow == NULL || fLinksView == NULL
+			|| fFileRows[0] == NULL || fFileRows[1] == NULL)
+			return;
+
+		BGroupLayout* layout = fContentRow->GroupLayout();
+		BPoint leftEdge = fFileRows[0]->ConvertToScreen(
+			BPoint(fFileRows[0]->Bounds().right, 0));
+		BPoint rightEdge = fFileRows[1]->ConvertToScreen(B_ORIGIN);
+		BPoint contentOrigin = fContentRow->ConvertToScreen(B_ORIGIN);
+		float splitCenter = (leftEdge.x + rightEdge.x) / 2.0f;
+		float linkCenter = fLinksView->ConvertToScreen(
+			BPoint(fLinksView->Bounds().Width() / 2.0f, 0)).x;
+		if (fabsf(splitCenter - linkCenter) < 1.0f)
+			return;
+
+		float spacing = layout->Spacing();
+		float linkWidth = fLinksView->Bounds().Width() + 1.0f;
+		float available = fContentRow->Bounds().Width() + 1.0f
+			- linkWidth - 2.0f * spacing;
+		if (available <= 0.0f)
+			return;
+
+		float leftWidth = splitCenter - contentOrigin.x - spacing
+			- (linkWidth - 1.0f) / 2.0f;
+		leftWidth = std::max(0.0f, std::min(leftWidth, available));
+		if (fabsf(layout->ItemWeight(0) - leftWidth) < 0.1f
+			&& fabsf(layout->ItemWeight(2) - (available - leftWidth)) < 0.1f)
+			return;
+		layout->SetItemWeight(0, leftWidth);
+		layout->SetItemWeight(2, available - leftWidth);
+		fContentRow->Relayout();
+	}
+
+	BView* fFileRows[2];
+	BGroupView* fContentRow;
+	DifferenceLinksView* fLinksView;
+	bool fUpdatePending;
+};
 
 
 MergeFileView::MergeFileView(const char* name)
@@ -165,7 +1103,10 @@ MergeFileView::MergeFileView(const char* name)
 	fFileFields{NULL, NULL},
 	fFileButtons{NULL, NULL},
 	fFilePanels{NULL, NULL},
-	fTextViews{NULL, NULL}
+	fTextViews{NULL, NULL},
+	fLinksView(NULL),
+	fDiffUpdatePending(false),
+	fIgnoreWhitespace(false)
 {
 	SetResizingMode(B_FOLLOW_ALL);
 	SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
@@ -187,14 +1128,12 @@ MergeFileView::MergeFileView(const char* name)
 		fFilePanels[1]->SetMessage(&message);
 	}
 
-	SynchronizedTextView* textViews[2] = {NULL, NULL};
-	auto createFilePane = [this, &textViews](const char* paneName,
+	DifferenceTextView* textViews[2] = {NULL, NULL};
+	BScrollView* contentAreas[2] = {NULL, NULL};
+	auto createFileRow = [this, &textViews, &contentAreas](
+		const char* paneName,
 		const char* fieldName, const char* buttonName,
 		const char* contentName, uint32 browseMessage, int32 side) -> BView* {
-		BGroupView* pane = new BGroupView(paneName, B_VERTICAL,
-			B_USE_DEFAULT_SPACING);
-		pane->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
-
 		BTextControl* fileField = new BTextControl(fieldName, "File:", "",
 			NULL);
 		fFileFields[side] = fileField;
@@ -213,44 +1152,50 @@ MergeFileView::MergeFileView(const char* name)
 
 		BGroupView* fileRow = new BGroupView(B_HORIZONTAL,
 			B_USE_DEFAULT_SPACING);
+		fileRow->SetName(paneName);
 		BLayoutBuilder::Group<>(fileRow, B_HORIZONTAL, B_USE_DEFAULT_SPACING)
 			.Add(fileField, 1.0f)
 			.Add(fileButton, 0.0f);
 
-		SynchronizedTextView* textView
-			= new SynchronizedTextView(contentName);
-		textView->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
+		DifferenceTextView* textView
+			= new DifferenceTextView(contentName, this);
+		textView->SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
 		fTextViews[side] = textView;
 		textViews[side] = textView;
 
 		BString scrollName(paneName);
 		scrollName << "_content_scroll";
-		BScrollView* contentArea = new BScrollView(scrollName.String(),
+		contentAreas[side] = new BScrollView(scrollName.String(),
 			textView, 0, true, true, B_NO_BORDER);
-		contentArea->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
-		BLayoutBuilder::Group<>(pane, B_VERTICAL, B_USE_DEFAULT_SPACING)
-			.Add(fileRow, 0.0f)
-			.Add(contentArea, 1.0f);
-		return pane;
+		contentAreas[side]->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
+		return fileRow;
 	};
 
-	BView* leftPane = createFilePane("left_file_pane", "left_file_field",
+	BView* leftFileRow = createFileRow("left_file_row", "left_file_field",
 		"left_file_button", "left_file_content", BROWSE_LEFT_FILE, 0);
-	BView* rightPane = createFilePane("right_file_pane", "right_file_field",
+	BView* rightFileRow = createFileRow("right_file_row", "right_file_field",
 		"right_file_button", "right_file_content", BROWSE_RIGHT_FILE, 1);
 	textViews[0]->SetOther(textViews[1]);
 	textViews[1]->SetOther(textViews[0]);
 
-	BSplitView* horizontalSplit = new BSplitView(B_HORIZONTAL,
-		B_USE_DEFAULT_SPACING);
-	BLayoutBuilder::Split<>(horizontalSplit)
-		.Add(leftPane)
-		.Add(rightPane);
+	FilePathSplitView* filePathSplit = new FilePathSplitView();
+	BLayoutBuilder::Split<>(filePathSplit)
+		.Add(leftFileRow)
+		.Add(rightFileRow);
+	filePathSplit->SetCollapsible(false);
+
+	fLinksView = new DifferenceLinksView(this, textViews[0], textViews[1]);
+	BGroupView* contentRow = new BGroupView(B_HORIZONTAL, 0);
+	BLayoutBuilder::Group<>(contentRow, B_HORIZONTAL, 0)
+		.Add(contentAreas[0], 1.0f)
+		.Add(fLinksView, 0.0f)
+		.Add(contentAreas[1], 1.0f);
+	filePathSplit->SetContent(leftFileRow, rightFileRow, contentRow, fLinksView);
 
 	BLayoutBuilder::Group<>(this, B_VERTICAL, B_USE_DEFAULT_SPACING)
-		.SetInsets(B_USE_WINDOW_SPACING, B_USE_WINDOW_SPACING,
-			B_USE_WINDOW_SPACING, B_USE_WINDOW_SPACING)
-		.Add(horizontalSplit);
+		.SetInsets(0, B_USE_WINDOW_SPACING, 0, 0)
+		.Add(filePathSplit, 0.0f)
+		.Add(contentRow, 1.0f);
 }
 
 
@@ -298,6 +1243,11 @@ MergeFileView::MessageReceived(BMessage* message)
 			_LoadComparison();
 			break;
 
+		case RECOMPUTE_DIFF:
+			fDiffUpdatePending = false;
+			_RecomputeDiff();
+			break;
+
 		case SELECT_LEFT_FILE:
 			_HandleFileSelection(message, true);
 			break;
@@ -334,6 +1284,17 @@ MergeFileView::LoadFiles(const char* leftPath, const char* rightPath)
 
 
 void
+MergeFileView::SetIgnoreWhitespace(bool ignoreWhitespace)
+{
+	if (fIgnoreWhitespace == ignoreWhitespace)
+		return;
+
+	fIgnoreWhitespace = ignoreWhitespace;
+	_RequestDiffUpdate();
+}
+
+
+void
 MergeFileView::_LoadComparison()
 {
 	BString contents[2];
@@ -354,11 +1315,106 @@ MergeFileView::_LoadComparison()
 	}
 
 	for (int32 side = 0; side < 2; side++) {
-		fTextViews[side]->SetText(contents[side].String(),
+		fTextViews[side]->SetContents(contents[side].String(),
 			contents[side].Length());
 		fTextViews[side]->ScrollTo(B_ORIGIN);
 	}
 	_UpdateTabLabel();
+	_RequestDiffUpdate();
+
+	BMessage recent(M_RECORD_RECENT_FILE_DIFF);
+	status_t status = recent.AddString("left_path", fFileFields[0]->Text());
+	if (status == B_OK)
+		status = recent.AddString("right_path", fFileFields[1]->Text());
+	BMessenger target(Window());
+	if (status == B_OK)
+		status = target.SendMessage(&recent);
+	if (status != B_OK) {
+		fprintf(stderr, "Unable to record recent file comparison: %d\n",
+			status);
+	}
+}
+
+
+void
+MergeFileView::_RequestDiffUpdate()
+{
+	if (fLinksView != NULL)
+		fLinksView->SetChunks({});
+	if (fDiffUpdatePending)
+		return;
+
+	BLooper* looper = Looper();
+	if (looper == NULL) {
+		fprintf(stderr, "Cannot recompute file differences before attachment\n");
+		return;
+	}
+
+	fDiffUpdatePending = true;
+	status_t status = looper->PostMessage(RECOMPUTE_DIFF, this);
+	if (status != B_OK) {
+		fDiffUpdatePending = false;
+		fprintf(stderr, "Unable to post file difference update: %d\n", status);
+	}
+}
+
+
+void
+MergeFileView::_RecomputeDiff()
+{
+	DiffResult result = ComputeLineDiff(fTextViews[0]->Text(),
+		fTextViews[0]->TextLength(), fTextViews[1]->Text(),
+		fTextViews[1]->TextLength(), fIgnoreWhitespace);
+	fTextViews[0]->SetDifferenceData(result.leftDifferences,
+		result.leftToRight);
+	fTextViews[1]->SetDifferenceData(result.rightDifferences,
+		result.rightToLeft);
+	fLinksView->SetChunks(result.chunks);
+}
+
+
+void
+MergeFileView::_InvalidateLinks()
+{
+	if (fLinksView != NULL)
+		fLinksView->GeometryChanged();
+}
+
+
+void
+MergeFileView::_MergeChunk(int32 index, int32 sourceSide)
+{
+	const std::vector<DifferenceChunk>& chunks = fLinksView->Chunks();
+	if (fDiffUpdatePending || index < 0 || index >= (int32)chunks.size()
+		|| sourceSide < 0 || sourceSide > 1) {
+		fprintf(stderr, "Cannot merge a stale or invalid difference\n");
+		return;
+	}
+
+	DifferenceChunk chunk = chunks[index];
+	int32 targetSide = 1 - sourceSide;
+	DifferenceTextView* source = fTextViews[sourceSide];
+	DifferenceTextView* target = fTextViews[targetSide];
+	const LineRange& from = chunk.bytes[sourceSide];
+	const LineRange& to = chunk.bytes[targetSide];
+	if (from.start < 0 || from.end < from.start
+		|| from.end > source->TextLength() || to.start < 0
+		|| to.end < to.start || to.end > target->TextLength()) {
+		fprintf(stderr, "Cannot merge invalid difference offsets\n");
+		return;
+	}
+	std::string text(source->Text() + from.start, from.end - from.start);
+	int64 newLength = (int64)target->TextLength() - (to.end - to.start)
+		+ text.size();
+	if (text.find('\0') != std::string::npos || newLength > target->MaxBytes()) {
+		(new BAlert("Merge failed", "The chunk contains unsupported text or "
+			"would exceed the text view's size limit.", "OK", NULL, NULL,
+			B_WIDTH_AS_USUAL, B_WARNING_ALERT))->Go();
+		return;
+	}
+
+	target->Merge(to.start, to.end, text);
+	target->MakeFocus();
 }
 
 
@@ -400,8 +1456,10 @@ MergeFileView::_UpdateTabLabel()
 			fprintf(stderr, "File comparison tab has an unexpected type\n");
 			return;
 		}
+
+		// TODO: should be improved to have the names of the parent directories first, like:
+		// [cosmoe : haiku] ByteOrder.h
 		BString label(leaves[0]);
-		label << " : " << leaves[1];
 		tab->SetLabel(label.String());
 		return;
 	}

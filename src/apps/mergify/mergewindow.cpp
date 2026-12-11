@@ -10,15 +10,25 @@
 
 #include <AppFileInfo.h>
 #include <Bitmap.h>
+#include <Box.h>
+#include <File.h>
+#include <FindDirectory.h>
 #include <GroupLayout.h>
 #include <GroupView.h>
+#include <ControlLook.h>
 #include <IconUtils.h>
 #include <LayoutBuilder.h>
+#include <ListView.h>
+#include <algorithm>
 #include <Menu.h>
 #include <MenuItem.h>
 #include <Message.h>
+#include <Path.h>
+#include <ScrollView.h>
+#include <StringItem.h>
 #include <StringView.h>
 #include <TabView.h>
+#include <TextView.h>
 #include <InterfaceDefs.h>
 #include <stdio.h>
 
@@ -26,8 +36,31 @@
 const int SHOW_FILE_PANEL = 'SHFP';
 const int SHOW_SAVE_PANEL = 'SHSP';
 
-const int NEW_FOLDER_COMPARISON = 'NFiC';
+const uint32 TOGGLE_IGNORE_WHITESPACE = 'IgWs';
+const uint32 OPEN_RECENT_FILE = 'OpRF';
+const uint32 OPEN_RECENT_FOLDER = 'OpRG';
 namespace {
+
+status_t
+GetRecentSettingsPath(BPath& path)
+{
+	status_t status = find_directory(B_USER_SETTINGS_DIRECTORY, &path, true);
+	if (status != B_OK)
+		return status;
+
+	return path.Append("Mergify_settings");
+}
+
+status_t
+LoadAppIcon(const char* iconName, BBitmap* icon)
+{
+#if !defined(__HAIKU__)
+	return BIconUtils::GetAppIcon(iconName, B_LARGE_ICON, icon);
+#else
+	return GetAppIcon(iconName, B_LARGE_ICON, icon);
+#endif
+}
+
 
 IconTab*
 CreateIconTab(const char* label, const char* iconName, bool closeable)
@@ -36,12 +69,7 @@ CreateIconTab(const char* label, const char* iconName, bool closeable)
 	tab->SetLabel(label);
 	if (iconName != NULL && iconName[0] != '\0') {
 		BBitmap icon(BRect(0, 0, 31, 31), 0, B_RGBA32);
-		status_t status;
-#if !defined(__HAIKU__)
-		status = BIconUtils::GetAppIcon(iconName, B_LARGE_ICON, &icon);
-#else
-		status = GetAppIcon(iconName, B_LARGE_ICON, &icon);
-#endif
+		status_t status = LoadAppIcon(iconName, &icon);
 		if (status == B_OK)
 			tab->SetIcon(&icon);
 		else
@@ -64,6 +92,7 @@ MergeWindow::MergeWindow(BRect rect)
 
 bool MergeWindow::QuitRequested()
 {
+	_SaveRecentDiffs();
 	be_app->PostMessage(B_QUIT_REQUESTED);
 	return (true);
 }
@@ -71,13 +100,18 @@ bool MergeWindow::QuitRequested()
 
 void MergeWindow::Populate()
 {
+	_LoadRecentDiffs();
 	SetupMenus();
+	SetupToolBar();
 
 	BIconTabView* tabView = new BIconTabView(Bounds(), "tab_view",
 		B_WIDTH_FROM_LABEL);
 
+	tabView->SetBorder(B_PLAIN_BORDER);
+
 	BLayoutBuilder::Group<>(this, B_VERTICAL, 0.0f)
 		.Add(mMenuBar)
+		.Add(mToolBar)
 		.Add(tabView);
 
 	BView* homeTabView = new BView("Home",
@@ -86,47 +120,53 @@ void MergeWindow::Populate()
 	homeTabView->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
 	homeTabView->SetLayout(new BGroupLayout(B_VERTICAL, B_USE_DEFAULT_SPACING));
 
-	auto createHomeAction = [this](const char* name, const char* icon,
-		const char* label, uint32 messageWhat) -> BView* {
-		BGroupView* action = new BGroupView(name, B_VERTICAL,
-			B_USE_DEFAULT_SPACING);
-		BVectorImageButton* button = new BVectorImageButton(icon,
-			BSize(64, 64), new BMessage(messageWhat));
-		button->SetName(name);
-		button->SetTarget(this);
-		button->SetExplicitMinSize(BSize(128, 96));
-		button->SetExplicitPreferredSize(BSize(128, 96));
-		button->SetExplicitMaxSize(BSize(128, 96));
-		status_t status = button->InitCheck();
-		if (status != B_OK) {
-			fprintf(stderr, "Unable to load home action icon '%s': %d\n",
-				icon, status);
-		}
+	auto createRecentList = [this](const char* boxName, const char* title,
+		const char* listName, const char* scrollName, uint32 invokeMessage,
+		BListView** listOut) -> BView* {
+		BBox* box = new BBox(boxName);
+		box->SetLabel(title);
+		box->SetExplicitMinSize(BSize(500, 120));
+		box->SetExplicitPreferredSize(BSize(720, 260));
 
-		BStringView* caption = new BStringView(NULL, label);
-		caption->SetAlignment(B_ALIGN_CENTER);
-		BLayoutBuilder::Group<>(action, B_VERTICAL, B_USE_DEFAULT_SPACING)
-			.Add(button)
-			.Add(caption);
-		return action;
+		BListView* list = new BListView(listName);
+		list->SetInvocationMessage(new BMessage(invokeMessage));
+		list->SetTarget(this);
+		BScrollView* scrollView = new BScrollView(scrollName, list,
+			0, false, true, B_NO_BORDER);
+		BLayoutBuilder::Group<>(box, B_VERTICAL, B_USE_SMALL_SPACING)
+			.SetInsets(B_USE_SMALL_SPACING,
+				box->TopBorderOffset()
+					+ BPrivate::BControlLook::ComposeSpacing(
+						B_USE_SMALL_SPACING),
+				B_USE_SMALL_SPACING, B_USE_SMALL_SPACING)
+			.Add(scrollView);
+
+		*listOut = list;
+		return box;
 	};
 
-	BView* fileAction = createHomeAction("new_file_comparison_button",
-		"document_icon", "New File Comparison", M_NEW_FILE_COMPARISON);
-	BView* folderAction = createHomeAction("new_folder_comparison_button",
-		"folder_icon", "New Folder Comparison", NEW_FOLDER_COMPARISON);
+	BView* recentFilesBox = createRecentList("recent_files_box",
+		"Recent File Comparisons", "recent_files_list", "recent_files_scroll",
+		OPEN_RECENT_FILE, &fRecentFileList);
+	BView* recentFoldersBox = createRecentList("recent_folders_box",
+		"Recent Folder Comparisons", "recent_folders_list", "recent_folders_scroll",
+		OPEN_RECENT_FOLDER, &fRecentFolderList);
+
 	BLayoutBuilder::Group<>(homeTabView, B_VERTICAL, B_USE_DEFAULT_SPACING)
 		.AddGlue()
 		.AddGroup(B_HORIZONTAL, B_USE_DEFAULT_SPACING)
 			.AddGlue()
-			.Add(fileAction)
-			.Add(folderAction)
+			.AddGroup(B_VERTICAL, B_USE_DEFAULT_SPACING)
+				.Add(recentFilesBox, 1.0f)
+				.Add(recentFoldersBox, 1.0f)
+			.End()
 			.AddGlue()
 		.End()
 		.AddGlue();
 
 	tabView->AddTab(homeTabView, CreateIconTab("Home", "home_icon", false));
 
+	_UpdateRecentLists();
 	tabView->Select(0);
 }
 
@@ -136,7 +176,7 @@ void MergeWindow::SetupMenus()
 	mMenuBar = new BMenuBar("Menubar");
 
 	BMenu* fileMenu = new BMenu( "File" );
-	fileMenu->AddItem(new BMenuItem("New File Comparison" B_UTF8_ELLIPSIS, new BMessage(M_NEW_FILE_COMPARISON), 'N'));
+	fileMenu->AddItem(new BMenuItem("New File Comparison" B_UTF8_ELLIPSIS, new BMessage(NEW_FILE_COMPARISON), 'N'));
 	fileMenu->AddItem(new BMenuItem("New Folder Comparison" B_UTF8_ELLIPSIS, new BMessage(NEW_FOLDER_COMPARISON), 'N', B_SHIFT_KEY));
 	fileMenu->AddSeparatorItem();
 	fileMenu->AddItem(new BMenuItem("Open" B_UTF8_ELLIPSIS, new BMessage(SHOW_FILE_PANEL), 'O'));
@@ -153,15 +193,56 @@ void MergeWindow::SetupMenus()
 	editMenu->AddItem(new BMenuItem("Paste", new BMessage( B_PASTE ), 'V'));
 	mMenuBar->AddItem( editMenu );
 
+	BMenu* optionsMenu = new BMenu("Options");
+	fIgnoreWhitespaceItem = new BMenuItem("Ignore White Space",
+		new BMessage(TOGGLE_IGNORE_WHITESPACE));
+	optionsMenu->AddItem(fIgnoreWhitespaceItem);
+	mMenuBar->AddItem(optionsMenu);
+
 	mMenuBar->SetTargetForItems(this);
 }
 
+
+void MergeWindow::SetupToolBar()
+{
+	mToolBar = new BToolBar(B_HORIZONTAL);
+	mToolBar->SetName("mergify_toolbar");
+	mToolBar->SetExplicitMinSize(BSize(0.0F, 64.0F));
+	auto addAction = [this](const char* iconName, const char* label,
+		uint32 command) {
+		BBitmap icon(BRect(0, 0, 31, 31), 0, B_RGBA32);
+		status_t status = LoadAppIcon(iconName, &icon);
+		if (status != B_OK) {
+			fprintf(stderr, "Unable to load toolbar icon '%s': %d\n",
+				iconName, status);
+		}
+		mToolBar->AddAction(command, this, status == B_OK ? &icon : NULL,
+			label, status == B_OK ? NULL : label);
+	};
+	addAction("document_icon", "New File Comparison", NEW_FILE_COMPARISON);
+	addAction("folder_icon", "New Folder Comparison", NEW_FOLDER_COMPARISON);
+	mToolBar->AddSeparator();
+	addAction("find_icon", "Find", FIND_TEXT);
+	addAction("back_icon", "Back", NEXT_CHANGE);
+	addAction("fwd_icon", "Forward", PREV_CHANGE);
+	mToolBar->AddGlue();
+}
 
 void MergeWindow::MessageReceived(BMessage* message)
 {
 	switch(message->what)
 	{
-		case M_NEW_FILE_COMPARISON:
+		case B_UNDO:
+		{
+			BTextView* textView = dynamic_cast<BTextView*>(CurrentFocus());
+			if (textView != NULL)
+				textView->MessageReceived(message);
+			else
+				BWindow::MessageReceived(message);
+			break;
+		}
+
+		case NEW_FILE_COMPARISON:
 		{
 			BIconTabView* tabView
 				= dynamic_cast<BIconTabView*>(FindView("tab_view"));
@@ -173,6 +254,7 @@ void MergeWindow::MessageReceived(BMessage* message)
 			MergeFileView* fileView = new MergeFileView("File Comparison");
 			tabView->AddTab(fileView,
 				CreateIconTab("File Comparison", "document_icon", true));
+			fileView->SetIgnoreWhitespace(fIgnoreWhitespace);
 			tabView->Select(tabView->CountTabs() - 1);
 			const char* leftPath = "";
 			const char* rightPath = "";
@@ -196,6 +278,73 @@ void MergeWindow::MessageReceived(BMessage* message)
 			MergeFolderView* folderView = new MergeFolderView("Folder Comparison");
 			tabView->AddTab(folderView, CreateIconTab("Folder Comparison", "folder_icon", true));
 			tabView->Select(tabView->CountTabs() - 1);
+			const char* leftPath = "";
+			const char* rightPath = "";
+			status_t leftStatus = message->FindString("left_path", &leftPath);
+			status_t rightStatus = message->FindString("right_path", &rightPath);
+			if (leftStatus == B_OK || rightStatus == B_OK)
+				folderView->LoadFolders(leftPath, rightPath);
+			break;
+		}
+
+		case M_RECORD_RECENT_FILE_DIFF:
+		case M_RECORD_RECENT_FOLDER_DIFF:
+		{
+			const char* leftPath;
+			const char* rightPath;
+			if (message->FindString("left_path", &leftPath) != B_OK
+				|| message->FindString("right_path", &rightPath) != B_OK) {
+				fprintf(stderr, "Recent comparison message has invalid paths\n");
+				break;
+			}
+
+			if (message->what == M_RECORD_RECENT_FILE_DIFF)
+				_RecordRecentFileDiff(leftPath, rightPath);
+			else
+				_RecordRecentFolderDiff(leftPath, rightPath);
+			break;
+		}
+
+		case OPEN_RECENT_FILE:
+		{
+			int32 index = -1;
+			if (message->FindInt32("index", &index) != B_OK
+				&& fRecentFileList != NULL) {
+				index = fRecentFileList->CurrentSelection();
+			}
+			_OpenRecentFile(index);
+			break;
+		}
+
+		case OPEN_RECENT_FOLDER:
+		{
+			int32 index = -1;
+			if (message->FindInt32("index", &index) != B_OK
+				&& fRecentFolderList != NULL) {
+				index = fRecentFolderList->CurrentSelection();
+			}
+			_OpenRecentFolder(index);
+			break;
+		}
+
+		case TOGGLE_IGNORE_WHITESPACE:
+		{
+			fIgnoreWhitespace = !fIgnoreWhitespace;
+			fIgnoreWhitespaceItem->SetMarked(fIgnoreWhitespace);
+
+			BIconTabView* tabView
+				= dynamic_cast<BIconTabView*>(FindView("tab_view"));
+			if (tabView == NULL) {
+				fprintf(stderr, "Unable to find tab view for diff options\n");
+				break;
+			}
+
+			for (int32 i = 0; i < tabView->CountTabs(); i++) {
+				MergeFileView* fileView
+					= dynamic_cast<MergeFileView*>(tabView->ViewForTab(i));
+				if (fileView != NULL)
+					fileView->SetIgnoreWhitespace(fIgnoreWhitespace);
+			}
 			break;
 		}
 
@@ -251,10 +400,237 @@ void MergeWindow::MessageReceived(BMessage* message)
 				}
 			}
 			break;
-		
+
 		default:
 			BWindow::MessageReceived(message);
 			break;
+	}
+}
+
+
+void MergeWindow::_LoadRecentDiffs()
+{
+	BPath path;
+	status_t status = GetRecentSettingsPath(path);
+	if (status != B_OK) {
+		fprintf(stderr, "Unable to locate Mergify preferences: %d\n", status);
+		return;
+	}
+
+	BFile file(path.Path(), B_READ_ONLY);
+	status = file.InitCheck();
+	if (status == B_ENTRY_NOT_FOUND)
+		return;
+	if (status != B_OK) {
+		fprintf(stderr, "Unable to open Mergify preferences: %d\n", status);
+		return;
+	}
+
+	BMessage settings;
+	status = settings.Unflatten(&file);
+	if (status != B_OK) {
+		fprintf(stderr, "Unable to read Mergify preferences: %d\n", status);
+		return;
+	}
+
+	for (int32 i = 0; i < kRecentDiffLimit; i++) {
+		BMessage entry;
+		if (settings.FindMessage("recent_file", i, &entry) != B_OK)
+			break;
+		const char* leftPath;
+		const char* rightPath;
+		if (entry.FindString("left_path", &leftPath) != B_OK
+			|| entry.FindString("right_path", &rightPath) != B_OK) {
+			fprintf(stderr, "Ignoring invalid recent file preference\n");
+			continue;
+		}
+		fRecentFileLeft[fRecentFileCount].SetTo(leftPath);
+		fRecentFileRight[fRecentFileCount].SetTo(rightPath);
+		fRecentFileCount++;
+	}
+
+	for (int32 i = 0; i < kRecentDiffLimit; i++) {
+		BMessage entry;
+		if (settings.FindMessage("recent_folder", i, &entry) != B_OK)
+			break;
+		const char* leftPath;
+		const char* rightPath;
+		if (entry.FindString("left_path", &leftPath) != B_OK
+			|| entry.FindString("right_path", &rightPath) != B_OK) {
+			fprintf(stderr, "Ignoring invalid recent folder preference\n");
+			continue;
+		}
+		fRecentFolderLeft[fRecentFolderCount].SetTo(leftPath);
+		fRecentFolderRight[fRecentFolderCount].SetTo(rightPath);
+		fRecentFolderCount++;
+	}
+}
+
+
+void MergeWindow::_SaveRecentDiffs()
+{
+	BPath path;
+	status_t status = GetRecentSettingsPath(path);
+	if (status != B_OK) {
+		fprintf(stderr, "Unable to locate Mergify preferences: %d\n", status);
+		return;
+	}
+
+	BMessage settings('MRct');
+	for (int32 i = 0; status == B_OK && i < fRecentFileCount; i++) {
+		BMessage entry;
+		status = entry.AddString("left_path", fRecentFileLeft[i].String());
+		if (status == B_OK)
+			status = entry.AddString("right_path",
+				fRecentFileRight[i].String());
+		if (status == B_OK)
+			status = settings.AddMessage("recent_file", &entry);
+	}
+
+	for (int32 i = 0; status == B_OK && i < fRecentFolderCount; i++) {
+		BMessage entry;
+		status = entry.AddString("left_path", fRecentFolderLeft[i].String());
+		if (status == B_OK)
+			status = entry.AddString("right_path",
+				fRecentFolderRight[i].String());
+		if (status == B_OK)
+			status = settings.AddMessage("recent_folder", &entry);
+	}
+
+	if (status != B_OK) {
+		fprintf(stderr, "Unable to prepare Mergify preferences: %d\n", status);
+		return;
+	}
+
+	BFile file(path.Path(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
+	status = file.InitCheck();
+	if (status == B_OK)
+		status = settings.Flatten(&file);
+	if (status != B_OK) {
+		fprintf(stderr, "Unable to save Mergify preferences: %d\n", status);
+	}
+}
+
+
+void MergeWindow::_UpdateRecentLists()
+{
+	if (fRecentFileList != NULL) {
+		fRecentFileList->MakeEmpty();
+		for (int32 i = 0; i < fRecentFileCount; i++) {
+			BString label(fRecentFileLeft[i]);
+			if (label.Length() > 0 && fRecentFileRight[i].Length() > 0)
+				label << " : ";
+			label << fRecentFileRight[i];
+			fRecentFileList->AddItem(new BStringItem(label.String()));
+		}
+	}
+
+	if (fRecentFolderList != NULL) {
+		fRecentFolderList->MakeEmpty();
+		for (int32 i = 0; i < fRecentFolderCount; i++) {
+			BString label(fRecentFolderLeft[i]);
+			if (label.Length() > 0 && fRecentFolderRight[i].Length() > 0)
+				label << " : ";
+			label << fRecentFolderRight[i];
+			fRecentFolderList->AddItem(new BStringItem(label.String()));
+		}
+	}
+}
+
+
+void MergeWindow::_RecordRecentFileDiff(const char* leftPath, const char* rightPath)
+{
+	for (int32 i = 0; i < fRecentFileCount; i++) {
+		if (fRecentFileLeft[i] != leftPath
+			|| fRecentFileRight[i] != rightPath) {
+			continue;
+		}
+		for (int32 j = i; j + 1 < fRecentFileCount; j++) {
+			fRecentFileLeft[j] = fRecentFileLeft[j + 1];
+			fRecentFileRight[j] = fRecentFileRight[j + 1];
+		}
+		fRecentFileCount--;
+		break;
+	}
+
+	for (int32 i = std::min(fRecentFileCount, kRecentDiffLimit - 1); i > 0; i--) {
+		fRecentFileLeft[i] = fRecentFileLeft[i - 1];
+		fRecentFileRight[i] = fRecentFileRight[i - 1];
+	}
+	fRecentFileLeft[0] = leftPath;
+	fRecentFileRight[0] = rightPath;
+	if (fRecentFileCount < kRecentDiffLimit)
+		fRecentFileCount++;
+	_UpdateRecentLists();
+}
+
+
+void MergeWindow::_RecordRecentFolderDiff(const char* leftPath, const char* rightPath)
+{
+	for (int32 i = 0; i < fRecentFolderCount; i++) {
+		if (fRecentFolderLeft[i] != leftPath
+			|| fRecentFolderRight[i] != rightPath) {
+			continue;
+		}
+		for (int32 j = i; j + 1 < fRecentFolderCount; j++) {
+			fRecentFolderLeft[j] = fRecentFolderLeft[j + 1];
+			fRecentFolderRight[j] = fRecentFolderRight[j + 1];
+		}
+		fRecentFolderCount--;
+		break;
+	}
+
+	for (int32 i = std::min(fRecentFolderCount, kRecentDiffLimit - 1);
+			i > 0; i--) {
+		fRecentFolderLeft[i] = fRecentFolderLeft[i - 1];
+		fRecentFolderRight[i] = fRecentFolderRight[i - 1];
+	}
+	fRecentFolderLeft[0] = leftPath;
+	fRecentFolderRight[0] = rightPath;
+	if (fRecentFolderCount < kRecentDiffLimit)
+		fRecentFolderCount++;
+	_UpdateRecentLists();
+}
+
+
+void MergeWindow::_OpenRecentFile(int32 index)
+{
+	if (index < 0 || index >= fRecentFileCount) {
+		fprintf(stderr, "Invalid recent file comparison selection\n");
+		return;
+	}
+
+	BMessage message(NEW_FILE_COMPARISON);
+	status_t status = message.AddString("left_path",
+		fRecentFileLeft[index].String());
+	if (status == B_OK)
+		status = message.AddString("right_path",
+			fRecentFileRight[index].String());
+	if (status == B_OK)
+		status = PostMessage(&message, this);
+	if (status != B_OK) {
+		fprintf(stderr, "Unable to open recent file comparison: %d\n", status);
+	}
+}
+
+
+void MergeWindow::_OpenRecentFolder(int32 index)
+{
+	if (index < 0 || index >= fRecentFolderCount) {
+		fprintf(stderr, "Invalid recent folder comparison selection\n");
+		return;
+	}
+
+	BMessage message(NEW_FOLDER_COMPARISON);
+	status_t status = message.AddString("left_path",
+		fRecentFolderLeft[index].String());
+	if (status == B_OK)
+		status = message.AddString("right_path",
+			fRecentFolderRight[index].String());
+	if (status == B_OK)
+		status = PostMessage(&message, this);
+	if (status != B_OK) {
+		fprintf(stderr, "Unable to open recent folder comparison: %d\n", status);
 	}
 }
 

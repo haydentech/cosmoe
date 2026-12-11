@@ -1,4 +1,5 @@
 #include "mergefolder.h"
+#include "mergewindow.h"
 
 #include "IconOutlineListView.h"
 #include "IconTab.h"
@@ -7,6 +8,7 @@
 #include "VectorImageButton.h"
 
 #include <algorithm>
+#include <errno.h>
 #include <cstring>
 #include <new>
 #include <stdio.h>
@@ -243,11 +245,13 @@ private:
 
 
 struct DirectoryEntry {
-	DirectoryEntry(const entry_ref& reference, const char* entryName,
+	DirectoryEntry(const entry_ref& reference, const char* entryPath,
+		const char* entryName,
 		bool directory, bool symlink, bool regularFile, off_t fileSize,
 		dev_t device, ino_t node)
 		:
 		ref(reference),
+		path(entryPath),
 		name(entryName),
 		isDirectory(directory),
 		isSymlink(symlink),
@@ -259,6 +263,7 @@ struct DirectoryEntry {
 	}
 
 	entry_ref ref;
+	std::string path;
 	std::string name;
 	bool isDirectory;
 	bool isSymlink;
@@ -288,46 +293,45 @@ ReadDirectoryEntries(BDirectory* directory,
 		return B_OK;
 
 	while (true) {
-		BEntry entry;
-		status_t status = directory->GetNextEntry(&entry);
+		entry_ref ref;
+		status_t status = directory->GetNextRef(&ref);
 		if (status == B_ENTRY_NOT_FOUND)
 			break;
 		if (status != B_OK)
 			return status;
 
-		char name[B_FILE_NAME_LENGTH + 1];
-		status = entry.GetName(name);
+		BPath entryPath(&ref);
+		status = entryPath.InitCheck();
 		if (status != B_OK) {
-			fprintf(stderr, "Unable to get directory entry name: %d\n", status);
+			fprintf(stderr, "Unable to initialize directory entry '%s': %d\n",
+				ref.name, status);
 			continue;
 		}
 
-		entry_ref ref;
-		status = entry.GetRef(&ref);
-		if (status != B_OK) {
-			fprintf(stderr, "Unable to get directory entry ref: %d\n", status);
+		const char* name = entryPath.Leaf();
+		if (name == NULL) {
+			fprintf(stderr, "Unable to get directory entry name: %s\n",
+				ref.name);
 			continue;
 		}
 
 		struct stat entryStat;
-		status = entry.GetStat(&entryStat);
-		if (status != B_OK) {
+		if (lstat(entryPath.Path(), &entryStat) != 0) {
+			int error = errno;
 			fprintf(stderr, "Unable to stat directory entry '%s': %d\n",
-				name, status);
+				name, error);
 			continue;
 		}
 
 		const bool isSymlink = S_ISLNK(entryStat.st_mode);
 		bool isDirectory = S_ISDIR(entryStat.st_mode);
 		if (isSymlink) {
-			BEntry target(&ref, true);
 			struct stat targetStat;
-			if (target.InitCheck() == B_OK
-				&& target.GetStat(&targetStat) == B_OK) {
+			if (stat(entryPath.Path(), &targetStat) == 0) {
 				isDirectory = S_ISDIR(targetStat.st_mode);
 			}
 		}
-		entries.emplace_back(ref, name, isDirectory, isSymlink,
+		entries.emplace_back(ref, entryPath.Path(), name, isDirectory, isSymlink,
 			S_ISREG(entryStat.st_mode), entryStat.st_size, entryStat.st_dev,
 			entryStat.st_ino);
 	}
@@ -354,12 +358,12 @@ FilesDiffer(const DirectoryEntry& left, const DirectoryEntry& right,
 	if (left.device == right.device && left.node == right.node)
 		return B_OK;
 
-	BFile leftFile(&left.ref, B_READ_ONLY);
+	BFile leftFile(left.path.c_str(), B_READ_ONLY);
 	status_t status = leftFile.InitCheck();
 	if (status != B_OK)
 		return status;
 
-	BFile rightFile(&right.ref, B_READ_ONLY);
+	BFile rightFile(right.path.c_str(), B_READ_ONLY);
 	status = rightFile.InitCheck();
 	if (status != B_OK)
 		return status;
@@ -761,6 +765,25 @@ MergeFolderView::MessageReceived(BMessage* message)
 
 
 void
+MergeFolderView::LoadFolders(const char* leftPath, const char* rightPath)
+{
+	fFolderFields[0]->SetText(leftPath != NULL ? leftPath : "");
+	fFolderFields[1]->SetText(rightPath != NULL ? rightPath : "");
+
+	BLooper* looper = Looper();
+	if (looper == NULL) {
+		fprintf(stderr, "Cannot load folders before comparison is attached\n");
+		return;
+	}
+
+	status_t status = looper->PostMessage(LOAD_DIRECTORY, this);
+	if (status != B_OK) {
+		fprintf(stderr, "Unable to post folder comparison load: %d\n", status);
+	}
+}
+
+
+void
 MergeFolderView::_LoadComparison()
 {
 	BDirectory leftDirectory;
@@ -798,8 +821,22 @@ MergeFolderView::_LoadComparison()
 	fLists[1]->MakeEmpty();
 	status = AddComparedDirectoryContents(fLists[0], fLists[1], leftRoot,
 		rightRoot, BString(), 0, fFolderIcon, fFileIcon);
-	if (status != B_OK)
+	if (status != B_OK) {
 		fprintf(stderr, "Unable to compare folders: %d\n", status);
+		return;
+	}
+
+	BMessage recent(M_RECORD_RECENT_FOLDER_DIFF);
+	status = recent.AddString("left_path", leftPath);
+	if (status == B_OK)
+		status = recent.AddString("right_path", rightPath);
+	BMessenger target(Window());
+	if (status == B_OK)
+		status = target.SendMessage(&recent);
+	if (status != B_OK) {
+		fprintf(stderr, "Unable to record recent folder comparison: %d\n",
+			status);
+	}
 }
 
 
@@ -952,7 +989,7 @@ MergeFolderView::_HandleFileActivation(BMessage* message, bool leftSide)
 		return;
 	}
 
-	BMessage openMessage(M_NEW_FILE_COMPARISON);
+	BMessage openMessage(NEW_FILE_COMPARISON);
 	if (!paths[0].IsEmpty())
 		status = openMessage.AddString("left_path", paths[0]);
 	else

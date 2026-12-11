@@ -5,12 +5,11 @@
 
 
 MergeApplication::MergeApplication()
-	: BApplication ("application/x-vnd.Cosmoe-Showcase"),
+	: BApplication ("application/x-vnd.Cosmoe-Mergify"),
 	  fWindow(NULL)
 {
-	BRect rect;
+	BRect rect(20, 20, 780, 540);
 
-	rect.Set(30, 80, 770, 480);
 	fWindow = new MergeWindow(rect);
 	fWindow->Populate();
 	fWindow->Show();
