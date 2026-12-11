@@ -1316,7 +1316,7 @@ BNetworkAddress::operator<(const BNetworkAddress& other) const
 			if (LinkLevelAddressLength() < other.LinkLevelAddressLength())
 				return true;
 			if (LinkLevelAddressLength() > other.LinkLevelAddressLength())
-				return true;
+				return false;
 
 			// TODO: could compare index, and name, too
 			compare = memcmp(LinkLevelAddress(), other.LinkLevelAddress(),
