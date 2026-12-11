@@ -217,6 +217,8 @@ BNetworkAddress::Unset()
 status_t
 BNetworkAddress::SetTo(const char* host, uint16 port, uint32 flags)
 {
+	Unset();
+
 	BReference<const BNetworkAddressResolver> resolver
 		= BNetworkAddressResolver::Resolve(host, port, flags);
 	if (!resolver.IsSet())
@@ -244,6 +246,8 @@ BNetworkAddress::SetTo(const char* host, uint16 port, uint32 flags)
 status_t
 BNetworkAddress::SetTo(const char* host, const char* service, uint32 flags)
 {
+	Unset();
+
 	BReference<const BNetworkAddressResolver> resolver
 		= BNetworkAddressResolver::Resolve(host, service, flags);
 	if (!resolver.IsSet())
@@ -271,6 +275,8 @@ BNetworkAddress::SetTo(const char* host, const char* service, uint32 flags)
 status_t
 BNetworkAddress::SetTo(int family, const char* host, uint16 port, uint32 flags)
 {
+	Unset();
+
 	if (family == AF_LINK) {
 		if (port != 0)
 			return B_BAD_VALUE;
@@ -300,6 +306,8 @@ status_t
 BNetworkAddress::SetTo(int family, const char* host, const char* service,
 	uint32 flags)
 {
+	Unset();
+
 	if (family == AF_LINK) {
 		if (service != NULL)
 			return B_BAD_VALUE;
@@ -379,10 +387,10 @@ BNetworkAddress::SetTo(const sockaddr& address)
 void
 BNetworkAddress::SetTo(const sockaddr& address, size_t length)
 {
-	if (address.sa_family == AF_UNSPEC || length == 0) {
-		Unset();
+	Unset();
+
+	if (address.sa_family == AF_UNSPEC || length == 0)
 		return;
-	}
 
 	memcpy(&fAddress, &address, length);
 	set_addr_len(fAddress, length);
@@ -421,6 +429,8 @@ BNetworkAddress::SetTo(const sockaddr_dl& address)
 void
 BNetworkAddress::SetTo(in_addr_t inetAddress, uint16 port)
 {
+	Unset();
+
 	memset(&fAddress, 0, sizeof(sockaddr_storage));
 
 	fAddress.ss_family = AF_INET;
@@ -435,6 +445,8 @@ BNetworkAddress::SetTo(in_addr_t inetAddress, uint16 port)
 void
 BNetworkAddress::SetTo(const in6_addr& inet6Address, uint16 port)
 {
+	Unset();
+
 	memset(&fAddress, 0, sizeof(sockaddr_storage));
 
 	fAddress.ss_family = AF_INET6;
@@ -458,6 +470,8 @@ BNetworkAddress::SetTo(const BNetworkAddress& other)
 status_t
 BNetworkAddress::SetToBroadcast(int family, uint16 port)
 {
+	Unset();
+
 	if (family != AF_INET)
 		return fStatus = B_NOT_SUPPORTED;
 
@@ -469,6 +483,8 @@ BNetworkAddress::SetToBroadcast(int family, uint16 port)
 status_t
 BNetworkAddress::SetToLocal(int family, uint16 port)
 {
+	Unset();
+
 	// TODO: choose a local address from the network interfaces
 	return fStatus = B_NOT_SUPPORTED;
 }
@@ -489,6 +505,7 @@ BNetworkAddress::SetToLoopback(int family, uint16 port)
 			break;
 
 		default:
+			Unset();
 			return fStatus = B_NOT_SUPPORTED;
 	}
 
@@ -499,6 +516,8 @@ BNetworkAddress::SetToLoopback(int family, uint16 port)
 status_t
 BNetworkAddress::SetToMask(int family, uint32 prefixLength)
 {
+	Unset();
+
 	switch (family) {
 		case AF_INET:
 		{
@@ -567,7 +586,8 @@ BNetworkAddress::SetToWildcard(int family, uint16 port)
 			break;
 
 		default:
-			return B_NOT_SUPPORTED;
+			Unset();
+			return fStatus = B_NOT_SUPPORTED;
 	}
 
 	return fStatus;
@@ -620,6 +640,8 @@ BNetworkAddress::SetPort(uint16 port)
 void
 BNetworkAddress::SetToLinkLevel(const uint8* address, size_t length)
 {
+	Unset();
+
 	sockaddr_dl& link = (sockaddr_dl&)fAddress;
 	memset(&link, 0, sizeof(sockaddr_dl));
 
@@ -638,6 +660,8 @@ BNetworkAddress::SetToLinkLevel(const uint8* address, size_t length)
 void
 BNetworkAddress::SetToLinkLevel(const char* name)
 {
+	Unset();
+
 	sockaddr_dl& link = (sockaddr_dl&)fAddress;
 	memset(&link, 0, sizeof(sockaddr_dl));
 
@@ -661,6 +685,8 @@ BNetworkAddress::SetToLinkLevel(const char* name)
 void
 BNetworkAddress::SetToLinkLevel(uint32 index)
 {
+	Unset();
+
 	sockaddr_dl& link = (sockaddr_dl&)fAddress;
 	memset(&link, 0, sizeof(sockaddr_dl));
 
