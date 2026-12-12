@@ -22,4 +22,6 @@ MAC_STAGED_DIRECTORIES = ../../../data:cosmoe/data
 DEVEL_DIRECTORY := \
 	$(shell findpaths -r "makefile_engine" B_FIND_PATH_DEVELOP_DIRECTORY)
 
+SYSTEM_INCLUDE_PATHS += /boot/system/develop/headers/private/shared
+
 include $(DEVEL_DIRECTORY)/etc/makefile-engine
