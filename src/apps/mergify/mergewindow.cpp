@@ -1,5 +1,3 @@
-/*This is diswindow.cpp*/
-
 #include <Application.h>
 #include "mergewindow.h"
 #include "IconTab.h"

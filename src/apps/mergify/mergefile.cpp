@@ -37,6 +37,7 @@
 #include <Size.h>
 #include <SplitView.h>
 #include <String.h>
+#include <Region.h>
 #include <TextControl.h>
 #include <TextView.h>
 #include <Window.h>
