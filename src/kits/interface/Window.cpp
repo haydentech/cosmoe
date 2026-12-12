@@ -350,7 +350,8 @@ can_be_blocked(window_feel feel)
 bool
 modal_blocks(const BWindow* modal, const BWindow* window)
 {
-	if (modal == window || !modal->IsModal() || modal->IsHidden()
+	if (modal == window || !modal->IsModal() || modal->Feel() == kMenuWindowFeel
+		|| modal->IsHidden()
 		|| !can_be_blocked(window->Feel()))
 		return false;
 	if (window->IsModal()) {
