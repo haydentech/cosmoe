@@ -125,7 +125,9 @@ BStreamMessenger::Unset()
 	fPrivateData->fRunning = false;
 
 	if (fPrivateData->fReplyReader >= 0) {
+#ifndef _WIN32
 		send_signal(fPrivateData->fReplyReader, SIGCONT);
+#endif
 		wait_for_thread(fPrivateData->fReplyReader, NULL);
 		fPrivateData->fReplyReader = -1;
 	}

@@ -19,7 +19,6 @@ libnetapi_sources = files(
     'ProxySecureSocket.cpp',
     'SecureSocket.cpp',
     'Socket.cpp',
-    'SocketMessenger.cpp',
     #'notifications.cpp',
 )
 

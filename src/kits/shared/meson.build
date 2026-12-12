@@ -24,6 +24,7 @@ srcs_shared = [
     'RWLocker.cpp',
     'SettingsHandler.cpp',
 	'SettingsMessage.cpp',
+    'StreamMessenger.cpp',
 	'StringForRate.cpp',
 	'StripeView.cpp',
     'PromptWindow.cpp',

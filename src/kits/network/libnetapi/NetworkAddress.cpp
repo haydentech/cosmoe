@@ -984,11 +984,18 @@ BNetworkAddress::PrefixLength() const
 			sockaddr_in6& mask = (sockaddr_in6&)fAddress;
 
 			ssize_t result = 0;
-			for (size_t i = 0; i < B_COUNT_OF(mask.sin6_addr.s6_addr32); i++) {
-				uint32 bits = addr_bitcount(mask.sin6_addr.s6_addr32[i]);
-				if (bits == 0)
-					break;
-				result = (i * 32) + bits;
+			for (size_t i = 0; i < sizeof(mask.sin6_addr.s6_addr); i++) {
+				uint8 byte = mask.sin6_addr.s6_addr[i];
+				if (byte == 0xff) {
+					result += 8;
+					continue;
+				}
+				for (uint8 bit = 0; bit < 8; bit++) {
+					if ((byte & (0x80 >> bit)) != 0)
+						result++;
+					else
+						return result;
+				}
 			}
 
 			return result;
@@ -1274,8 +1281,13 @@ BNetworkAddress::Unflatten(type_code code, const void* buffer, ssize_t size)
 	memcpy(&fAddress, buffer, min_c(size, (ssize_t)sizeof(fAddress)));
 
 	// check if this can contain a valid address
-	if ((fAddress.ss_family != AF_UNSPEC && size < (ssize_t)sizeof(sockaddr))
-			|| fAddress.ss_len > sizeof(fAddress)) {
+	size_t addressLength = get_addr_len(fAddress);
+	if (size < 2
+		|| addressLength > sizeof(fAddress)
+		|| addressLength < 2
+		|| (fAddress.ss_family != AF_UNSPEC
+			&& (size < (ssize_t)sizeof(sockaddr)
+				|| size < (ssize_t)addressLength))) {
 		Unset();
 		return fStatus = B_BAD_VALUE;
 	}

@@ -320,9 +320,7 @@ BNetworkAddressResolver::Resolve(int family, const char* address,
 		CacheEntry* entry = sCacheMap.ItemAt(i);
 		if (entry->Matches(family, address, service, flags)) {
 			// This entry is now the MRU, move to end of list.
-			// TODO if the item is old (more than 1 minute), it should be
-			// dropped and a new request made.
-			sCacheMap.MoveItem(i, sCacheMap.CountItems());
+			sCacheMap.MoveItem(i, sCacheMap.CountItems() - 1);
 			return entry->fResolver;
 		}
 	}
