@@ -27,6 +27,7 @@
 #include <Message.h>
 #include <Messenger.h>
 #include <Path.h>
+#include <Resources.h>
 #include <ScrollView.h>
 #include <StringItem.h>
 #include <StringView.h>
@@ -42,11 +43,6 @@ const int SHOW_SAVE_PANEL = 'SHSP';
 const uint32 TOGGLE_IGNORE_WHITESPACE = 'IgWs';
 const uint32 OPEN_RECENT_FILE = 'OpRF';
 const uint32 OPEN_RECENT_FOLDER = 'OpRG';
-namespace {
-
-const uint32 CLOSE_SAVE_SELECTED = 'ClSv';
-const uint32 CLOSE_DISCARD = 'ClDs';
-const uint32 CLOSE_CONFIRMED = 'ClCf';
 
 #ifdef __HAIKU__
 
@@ -88,6 +84,12 @@ GetAppIcon(const char* iconName, icon_size which, BBitmap* icon)
 	return B_OK;
 }
 #endif
+
+namespace {
+
+const uint32 CLOSE_SAVE_SELECTED = 'ClSv';
+const uint32 CLOSE_DISCARD = 'ClDs';
+const uint32 CLOSE_CONFIRMED = 'ClCf';
 
 status_t
 GetRecentSettingsPath(BPath& path)

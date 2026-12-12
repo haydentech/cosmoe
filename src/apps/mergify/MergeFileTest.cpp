@@ -5,10 +5,12 @@
 
 #include <Alert.h>
 #include <Application.h>
+#include <Bitmap.h>
 #include <Button.h>
 #include <CheckBox.h>
 #include <Clipboard.h>
 #include <File.h>
+#include <IconUtils.h>
 #include <MenuBar.h>
 #include <MenuItem.h>
 #include <Message.h>
@@ -32,6 +34,10 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <vector>
+
+#ifdef __HAIKU__
+extern status_t GetAppIcon(const char* iconName, icon_size which, BBitmap* icon);
+#endif
 
 namespace {
 
@@ -1685,6 +1691,12 @@ main()
 		return 77;
 	BApplication app("application/x-vnd.Cosmoe-MergifyTest");
 	CHECK(app.InitCheck() == B_OK);
+#ifdef __HAIKU__
+	BBitmap icon(BRect(0, 0, 15, 15), 0, B_RGBA32);
+	CHECK(icon.InitCheck() == B_OK);
+	CHECK(GetAppIcon("file_icon", B_MINI_ICON, &icon) == B_OK);
+	CHECK(GetAppIcon("missing-test-icon", B_MINI_ICON, &icon) == B_ENTRY_NOT_FOUND);
+#endif
 	int result = RunTests();
 	if (result == 0)
 		result = RunNavigationTests();

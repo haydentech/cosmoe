@@ -14,7 +14,7 @@ SRCS = \
 	VectorImageButton.cpp
 
 RDEFS = Mergify.rdef
-LIBS = be tracker
+LIBS = be tracker shared $(STDCPPLIBS)
 APP_ICON = $(firstword $(RSRCS))
 MAC_BUILD_SUBDIR = cosmoe/src/apps/mergify
 MAC_STAGED_DIRECTORIES = ../../../data:cosmoe/data
@@ -23,5 +23,6 @@ DEVEL_DIRECTORY := \
 	$(shell findpaths -r "makefile_engine" B_FIND_PATH_DEVELOP_DIRECTORY)
 
 SYSTEM_INCLUDE_PATHS += /boot/system/develop/headers/private/shared
+SYSTEM_INCLUDE_PATHS += .
 
 include $(DEVEL_DIRECTORY)/etc/makefile-engine
