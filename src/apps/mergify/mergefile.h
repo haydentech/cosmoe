@@ -2,6 +2,7 @@
 #define MERGE_FILE_H
 
 #include <View.h>
+#include <String.h>
 
 #define M_RECORD_RECENT_FILE_DIFF 'RcFd'
 
@@ -19,11 +20,20 @@ public:
 	virtual				~MergeFileView();
 
 	virtual	void		AttachedToWindow();
+	virtual	void		DetachedFromWindow();
 	virtual	void		MessageReceived(BMessage* message);
 
 			void		LoadFiles(const char* leftPath,
 							const char* rightPath);
 			void		SetIgnoreWhitespace(bool ignoreWhitespace);
+			bool		ActivePaneModified() const;
+			const char*	ActiveFilePath() const;
+			status_t	SaveActiveFile();
+			bool		PaneModified(int32 side) const;
+			const char*	FilePath(int32 side) const;
+			status_t	SaveFile(int32 side);
+			bool		HasDifferences() const;
+			void		NavigateDifference(bool forward);
 
 private:
 	friend class DifferenceTextView;
@@ -34,6 +44,8 @@ private:
 	void				_RecomputeDiff();
 	void				_MergeChunk(int32 index, int32 sourceSide);
 	void				_InvalidateLinks();
+	void				_TextChanged();
+	void				_SetActiveTextView(DifferenceTextView* view);
 	void				_UpdateTabLabel();
 	void				_HandleFileSelection(BMessage* message, bool leftSide);
 
@@ -42,7 +54,10 @@ private:
 	BFilePanel*			fFilePanels[2];
 	DifferenceTextView*	fTextViews[2];
 	DifferenceLinksView* fLinksView;
+	BString				fLoadedPaths[2];
+	int32				fActiveSide;
 	bool				fDiffUpdatePending;
+	bool				fDiffNeedsUpdate;
 	bool				fIgnoreWhitespace;
 };
 

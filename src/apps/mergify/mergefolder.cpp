@@ -119,6 +119,11 @@ public:
 		return fIsDirectory;
 	}
 
+	bool IsDifferent() const
+	{
+		return fAppearance != NORMAL;
+	}
+
 private:
 	BString fRelativePath;
 	bool fIsDirectory;
@@ -172,6 +177,25 @@ public:
 		fSyncing = true;
 		bar->SetValue(std::max(minimum,
 			std::min(Bounds().top, maximum)));
+		fSyncing = false;
+	}
+
+	void SelectionChanged() override
+	{
+		BIconOutlineListView::SelectionChanged();
+		if (fOther == NULL || fSyncing || fOther->fSyncing)
+			return;
+		MergeOutlineItem* selected
+			= dynamic_cast<MergeOutlineItem*>(ItemAt(CurrentSelection()));
+		fSyncing = true;
+		if (selected == NULL)
+			fOther->DeselectAll();
+		else {
+			BListItem* peer = fOther->FindItem(selected->RelativePath());
+			int32 index = fOther->IndexOf(peer);
+			if (index >= 0)
+				fOther->Select(index);
+		}
 		fSyncing = false;
 	}
 
@@ -783,6 +807,77 @@ MergeFolderView::LoadFolders(const char* leftPath, const char* rightPath)
 }
 
 
+bool
+MergeFolderView::_IsChangedFile(int32 index) const
+{
+	MergeOutlineItem* left = dynamic_cast<MergeOutlineItem*>(
+		fLists[0]->FullListItemAt(index));
+	MergeOutlineItem* right = dynamic_cast<MergeOutlineItem*>(
+		fLists[1]->FullListItemAt(index));
+	return left != NULL && right != NULL
+		&& (!left->IsDirectoryEntry() || !right->IsDirectoryEntry())
+		&& (left->IsDifferent() || right->IsDifferent());
+}
+
+
+bool
+MergeFolderView::HasDifferences() const
+{
+	for (int32 i = 0; i < fLists[0]->FullListCountItems(); i++) {
+		if (_IsChangedFile(i))
+			return true;
+	}
+	return false;
+}
+
+
+void
+MergeFolderView::NavigateDifference(bool forward)
+{
+	BIconOutlineListView* list = fLists[0];
+	int32 count = list->FullListCountItems();
+	if (count == 0) {
+		fprintf(stderr, "Cannot navigate without folder differences\n");
+		return;
+	}
+	int32 selection = list->FullListCurrentSelection();
+	int32 index = selection < 0 ? 0
+		: (selection + (forward ? 1 : count - 1)) % count;
+	for (int32 visited = 0; visited < count; visited++) {
+		if (_IsChangedFile(index)) {
+			BListItem* item = list->FullListItemAt(index);
+			std::vector<BListItem*> ancestors;
+			for (BListItem* parent = list->Superitem(item); parent != NULL;
+				parent = list->Superitem(parent)) {
+				ancestors.push_back(parent);
+			}
+			for (auto it = ancestors.rbegin(); it != ancestors.rend(); ++it)
+				list->Expand(*it);
+			int32 visibleIndex = list->IndexOf(item);
+			if (visibleIndex < 0) {
+				fprintf(stderr, "Unable to reveal folder difference\n");
+				return;
+			}
+			list->Select(visibleIndex);
+			list->ScrollToSelection();
+			fLists[1]->ScrollToSelection();
+			return;
+		}
+		index = (index + (forward ? 1 : count - 1)) % count;
+	}
+	fprintf(stderr, "Cannot navigate without folder differences\n");
+}
+
+
+void
+MergeFolderView::_UpdateNavigationState()
+{
+	MergeWindow* window = dynamic_cast<MergeWindow*>(Window());
+	if (window != NULL)
+		window->UpdateNavigationState();
+}
+
+
 void
 MergeFolderView::_LoadComparison()
 {
@@ -821,6 +916,7 @@ MergeFolderView::_LoadComparison()
 	fLists[1]->MakeEmpty();
 	status = AddComparedDirectoryContents(fLists[0], fLists[1], leftRoot,
 		rightRoot, BString(), 0, fFolderIcon, fFileIcon);
+	_UpdateNavigationState();
 	if (status != B_OK) {
 		fprintf(stderr, "Unable to compare folders: %d\n", status);
 		return;

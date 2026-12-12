@@ -12,6 +12,7 @@
 class BBitmap;
 class BListView;
 class BMenuItem;
+class MergeFileView;
 
 #define NEW_FILE_COMPARISON 'NFiC'
 #define NEW_FOLDER_COMPARISON 'NFlC'
@@ -19,6 +20,7 @@ class BMenuItem;
 #define FIND_TEXT 'FndT'
 #define NEXT_CHANGE 'NChg'
 #define PREV_CHANGE 'PChg'
+#define SAVE_FILE 'SvFl'
 
 class MergeWindow : public BWindow
 {
@@ -29,11 +31,14 @@ virtual	bool			QuitRequested();
 virtual	void			MessageReceived(BMessage* message);
 
 		void			Populate();
+		void			UpdateSaveState();
+		void			UpdateNavigationState();
 private:
 		enum { kRecentDiffLimit = 5 };
 
 		void			SetupMenus();
 		void			SetupToolBar();
+		MergeFileView*	_ActiveFileView() const;
 		void			_LoadRecentDiffs();
 		void			_SaveRecentDiffs();
 		void			_UpdateRecentLists();
@@ -47,6 +52,7 @@ private:
 		BMenuBar*		mMenuBar;
 		BToolBar*		mToolBar;
 		BMenuItem*		fIgnoreWhitespaceItem = NULL;
+		BMenuItem*		fSaveItem = NULL;
 		bool			fIgnoreWhitespace = false;
 		BListView*		fRecentFileList = NULL;
 		BListView*		fRecentFolderList = NULL;

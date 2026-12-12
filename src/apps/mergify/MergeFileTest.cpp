@@ -1,16 +1,25 @@
 #include "mergefile.h"
 #include "mergefolder.h"
 #include "mergewindow.h"
+#include "IconTab.h"
 
+#include <Alert.h>
 #include <Application.h>
 #include <Button.h>
+#include <CheckBox.h>
 #include <Clipboard.h>
+#include <File.h>
+#include <MenuBar.h>
+#include <MenuItem.h>
 #include <Message.h>
 #include <MessageFilter.h>
 #include <OS.h>
+#include <OutlineListView.h>
 #include <ScrollBar.h>
 #include <SplitView.h>
+#include <StringItem.h>
 #include <TabView.h>
+#include <TextControl.h>
 #include <TextView.h>
 #include <Window.h>
 
@@ -18,8 +27,11 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fcntl.h>
 #include <string>
+#include <sys/stat.h>
 #include <unistd.h>
+#include <vector>
 
 namespace {
 
@@ -27,16 +39,22 @@ const uint32 kBarrier = 'test';
 
 class Barrier : public BHandler {
 public:
-	Barrier() : BHandler("test barrier"), fSem(create_sem(0, "test barrier")) {}
+	Barrier()
+		: BHandler("test barrier"), fSem(create_sem(0, "test barrier")),
+		fMouseDowns(0) {}
 	~Barrier() { delete_sem(fSem); }
 
 	void MessageReceived(BMessage* message) override
 	{
 		if (message->what == kBarrier)
 			release_sem(fSem);
+		else if (message->what == B_MOUSE_DOWN)
+			fMouseDowns++;
 		else
 			BHandler::MessageReceived(message);
 	}
+
+	int32 MouseDowns() const { return fMouseDowns; }
 
 	bool Wait(BWindow* window)
 	{
@@ -46,6 +64,7 @@ public:
 
 private:
 	sem_id fSem;
+	int32 fMouseDowns;
 };
 
 class ScrollMonitor : public BMessageFilter {
@@ -254,11 +273,443 @@ public:
 
 	bool Reload(const char* path)
 	{
+		return LoadPair(path, "");
+	}
+
+	bool LoadPair(const char* left, const char* right)
+	{
 		if (!fWindow->Lock())
 			return false;
-		fCompare->LoadFiles(path, "");
+		fCompare->LoadFiles(left, right);
 		fWindow->Unlock();
 		return fBarrier.Wait(fWindow) && fBarrier.Wait(fWindow);
+	}
+
+	bool SaveState(bool enabled, bool dirty)
+	{
+		if (!fWindow->Lock())
+			return false;
+		BTabView* tabs = dynamic_cast<BTabView*>(fWindow->FindView("tab_view"));
+		BMenuBar* menu = dynamic_cast<BMenuBar*>(fWindow->FindView("Menubar"));
+		BToolBar* toolbar = dynamic_cast<BToolBar*>(
+			fWindow->FindView("mergify_toolbar"));
+		BMenuItem* item = menu != NULL ? menu->FindItem(SAVE_FILE) : NULL;
+		BButton* button = toolbar != NULL ? toolbar->FindButton(SAVE_FILE) : NULL;
+		BTab* comparison = NULL;
+		if (tabs != NULL) {
+			for (int32 i = 0; i < tabs->CountTabs(); i++) {
+				if (tabs->ViewForTab(i) == fCompare)
+					comparison = tabs->TabAt(i);
+			}
+		}
+		const char* label = comparison != NULL ? comparison->Label() : NULL;
+		size_t length = label != NULL ? std::strlen(label) : 0;
+		bool matches = item != NULL && button != NULL && length > 0
+			&& item->IsEnabled() == enabled && button->IsEnabled() == enabled
+			&& button->IconBitmap(B_INACTIVE_ICON_BITMAP) != NULL
+			&& (label[length - 1] == '*') == dirty;
+		if (!matches) {
+			std::fprintf(stderr, "Save state: expected %d/%d, menu %d, "
+				"toolbar %d, label '%s'\n", enabled, dirty,
+				item != NULL && item->IsEnabled(),
+				button != NULL && button->IsEnabled(), label != NULL ? label : "");
+		}
+		fWindow->Unlock();
+		return matches;
+	}
+
+	bool SelectTab(int32 index)
+	{
+		if (!fWindow->Lock())
+			return false;
+		BTabView* tabs = dynamic_cast<BTabView*>(fWindow->FindView("tab_view"));
+		if (tabs != NULL)
+			tabs->Select(index);
+		bool selected = tabs != NULL && tabs->Selection() == index;
+		fWindow->Unlock();
+		return selected && fBarrier.Wait(fWindow);
+	}
+
+	bool NavigationState(bool find, bool differences)
+	{
+		if (!fWindow->Lock())
+			return false;
+		BToolBar* toolbar = dynamic_cast<BToolBar*>(
+			fWindow->FindView("mergify_toolbar"));
+		BButton* findButton = toolbar != NULL ? toolbar->FindButton(FIND_TEXT) : NULL;
+		BButton* next = toolbar != NULL ? toolbar->FindButton(NEXT_CHANGE) : NULL;
+		BButton* previous = toolbar != NULL ? toolbar->FindButton(PREV_CHANGE) : NULL;
+		bool matches = findButton != NULL && next != NULL && previous != NULL
+			&& findButton->IsEnabled() == find
+			&& next->IsEnabled() == differences
+			&& previous->IsEnabled() == differences;
+		if (!matches) {
+			std::fprintf(stderr, "Navigation state: expected %d/%d, got %d/%d/%d\n",
+				find, differences, findButton != NULL && findButton->IsEnabled(),
+				next != NULL && next->IsEnabled(),
+				previous != NULL && previous->IsEnabled());
+		}
+		fWindow->Unlock();
+		return matches;
+	}
+
+	bool Navigate(uint32 command)
+	{
+		if (!fWindow->Lock())
+			return false;
+		BToolBar* toolbar = dynamic_cast<BToolBar*>(
+			fWindow->FindView("mergify_toolbar"));
+		BButton* button = toolbar != NULL ? toolbar->FindButton(command) : NULL;
+		status_t status = button != NULL && button->IsEnabled()
+			? button->Invoke() : B_BAD_VALUE;
+		fWindow->Unlock();
+		return status == B_OK && fBarrier.Wait(fWindow);
+	}
+
+	bool InputWithTooltip()
+	{
+		if (!fWindow->Lock())
+			return false;
+		BToolBar* toolbar = dynamic_cast<BToolBar*>(
+			fWindow->FindView("mergify_toolbar"));
+		BButton* button = toolbar != NULL ? toolbar->FindButton(NEXT_CHANGE) : NULL;
+		BToolTip* tip = button != NULL ? button->ToolTip() : NULL;
+		bool found = tip != NULL;
+		if (found)
+			button->ShowToolTip(tip);
+		bool shown = false;
+		for (int32 i = 0; BWindow* window = be_app->WindowAt(i); i++) {
+			if (window->Title() != NULL
+				&& std::strcmp(window->Title(), "tool tip") == 0
+				&& !window->IsHidden()) {
+				shown = true;
+				break;
+			}
+		}
+		int32 before = fBarrier.MouseDowns();
+		fWindow->Unlock();
+		status_t status = fWindow->PostMessage(B_MOUSE_DOWN, &fBarrier);
+		bool delivered = status == B_OK && fBarrier.Wait(fWindow);
+		if (!fWindow->Lock())
+			return false;
+		delivered = delivered && fBarrier.MouseDowns() == before + 1;
+		if (button != NULL)
+			button->HideToolTip();
+		fWindow->Unlock();
+		return found && shown && delivered;
+	}
+
+	bool DirectNavigation(uint32 command)
+	{
+		return fWindow->PostMessage(command) == B_OK && fBarrier.Wait(fWindow);
+	}
+
+	bool ToggleWhitespace()
+	{
+		return fWindow->PostMessage('IgWs') == B_OK
+			&& fBarrier.Wait(fWindow) && fBarrier.Wait(fWindow);
+	}
+
+	bool SetCaret(int side, int32 offset)
+	{
+		if (!fWindow->Lock())
+			return false;
+		BTextView* view = Text(side);
+		if (view != NULL) {
+			view->MakeFocus();
+			view->Select(offset, offset);
+		}
+		fWindow->Unlock();
+		return view != NULL;
+	}
+
+	bool CaretAt(int side, int32 expected)
+	{
+		if (!fWindow->Lock())
+			return false;
+		BTextView* view = Text(side);
+		int32 start = -1;
+		int32 end = -1;
+		if (view != NULL)
+			view->GetSelection(&start, &end);
+		bool matches = view != NULL && fWindow->CurrentFocus() == view
+			&& start == expected && end == expected
+			&& view->PointAt(expected).y >= view->Bounds().top
+			&& view->PointAt(expected).y <= view->Bounds().bottom;
+		if (!matches)
+			std::fprintf(stderr, "Caret expected %d, got %d/%d on side %d\n",
+				expected, start, end, side);
+		fWindow->Unlock();
+		return matches;
+	}
+
+	bool CaretCentered(int side, int32 offset)
+	{
+		if (!fWindow->Lock())
+			return false;
+		BTextView* view = Text(side);
+		float lineHeight = 0;
+		float lineTop = view != NULL ? view->PointAt(offset, &lineHeight).y : 0;
+		float center = view != NULL
+			? (view->Bounds().top + view->Bounds().bottom) / 2 : 0;
+		bool matches = view != NULL
+			&& std::fabs(lineTop + lineHeight / 2 - center) <= 2.0f;
+		if (!matches)
+			std::fprintf(stderr, "Expected centered caret: %.1f vs %.1f\n",
+				lineTop + lineHeight / 2, center);
+		fWindow->Unlock();
+		return matches;
+	}
+
+	MergeFolderView* NewFolder()
+	{
+		if (fWindow->PostMessage(NEW_FOLDER_COMPARISON) != B_OK
+			|| !fBarrier.Wait(fWindow) || !fWindow->Lock()) {
+			return NULL;
+		}
+		BTabView* tabs = dynamic_cast<BTabView*>(fWindow->FindView("tab_view"));
+		MergeFolderView* folder = tabs != NULL
+			? dynamic_cast<MergeFolderView*>(tabs->ViewForTab(tabs->Selection()))
+			: NULL;
+		fWindow->Unlock();
+		return folder;
+	}
+
+	bool LoadFolders(MergeFolderView* folder, const char* left, const char* right)
+	{
+		if (folder == NULL || !fWindow->Lock())
+			return false;
+		folder->LoadFolders(left, right);
+		fWindow->Unlock();
+		return fBarrier.Wait(fWindow) && fBarrier.Wait(fWindow);
+	}
+
+	bool FolderSelection(MergeFolderView* folder, const char* expected)
+	{
+		if (!fWindow->Lock())
+			return false;
+		bool matches = true;
+		for (int side = 0; side < 2; side++) {
+			BOutlineListView* list = dynamic_cast<BOutlineListView*>(
+				folder->FindView(side == 0 ? "left_content" : "right_content"));
+			BStringItem* item = list != NULL
+				? dynamic_cast<BStringItem*>(list->ItemAt(list->CurrentSelection()))
+				: NULL;
+			matches &= item != NULL && std::strcmp(item->Text(), expected) == 0;
+		}
+		fWindow->Unlock();
+		return matches;
+	}
+
+	bool SelectFolderItem(MergeFolderView* folder, int side, const char* name,
+		bool collapse = false)
+	{
+		if (!fWindow->Lock())
+			return false;
+		BOutlineListView* list = dynamic_cast<BOutlineListView*>(
+			folder->FindView(side == 0 ? "left_content" : "right_content"));
+		BStringItem* item = NULL;
+		if (list != NULL) {
+			for (int32 i = 0; i < list->FullListCountItems(); i++) {
+				BStringItem* candidate
+					= dynamic_cast<BStringItem*>(list->FullListItemAt(i));
+				if (candidate != NULL && std::strcmp(candidate->Text(), name) == 0) {
+					item = candidate;
+					break;
+				}
+			}
+		}
+		int32 index = item != NULL ? list->IndexOf(item) : -1;
+		if (index >= 0) {
+			if (collapse)
+				list->Collapse(item);
+			else
+				list->Select(index);
+		}
+		fWindow->Unlock();
+		return index >= 0 && fBarrier.Wait(fWindow);
+	}
+
+	bool Save(bool toolbarAction)
+	{
+		if (!fWindow->Lock())
+			return false;
+		BToolBar* toolbar = dynamic_cast<BToolBar*>(
+			fWindow->FindView("mergify_toolbar"));
+		BMenuBar* menu = dynamic_cast<BMenuBar*>(fWindow->FindView("Menubar"));
+		BButton* button = toolbar != NULL ? toolbar->FindButton(SAVE_FILE) : NULL;
+		BMenuItem* item = menu != NULL ? menu->FindItem(SAVE_FILE) : NULL;
+		status_t status = B_ERROR;
+		if (toolbarAction && button != NULL && button->IsEnabled()) {
+			button->MakeFocus();
+			status = button->Invoke();
+		} else if (!toolbarAction && item != NULL && item->IsEnabled())
+			status = static_cast<BInvoker*>(item)->Invoke();
+		fWindow->Unlock();
+		return status == B_OK && fBarrier.Wait(fWindow) && fBarrier.Wait(fWindow);
+	}
+
+	bool ChangePathField(int side, const char* path)
+	{
+		if (!fWindow->Lock())
+			return false;
+		BTextControl* field = dynamic_cast<BTextControl*>(fCompare->FindView(
+			side == 0 ? "left_file_field" : "right_file_field"));
+		if (field != NULL)
+			field->SetText(path);
+		fWindow->Unlock();
+		return field != NULL;
+	}
+
+	bool ReplaceText(int side, const char* contents)
+	{
+		if (!fWindow->Lock())
+			return false;
+		BTextView* view = Text(side);
+		if (view != NULL) {
+			view->MakeFocus();
+			view->SetText(contents);
+		}
+		fWindow->Unlock();
+		return view != NULL && fBarrier.Wait(fWindow);
+	}
+
+	bool SaveFails()
+	{
+		if (!fWindow->Lock())
+			return false;
+		bool failed = fCompare->SaveActiveFile() != B_OK;
+		fWindow->Unlock();
+		return failed;
+	}
+
+	bool RequestClose(bool click = false)
+	{
+		if (!fWindow->Lock())
+			return false;
+		BTabView* tabs = dynamic_cast<BTabView*>(fWindow->FindView("tab_view"));
+		int32 index = -1;
+		if (tabs != NULL) {
+			for (int32 i = 0; i < tabs->CountTabs(); i++) {
+				if (tabs->ViewForTab(i) == fCompare)
+					index = i;
+			}
+		}
+		status_t status = B_BAD_VALUE;
+		if (index >= 0 && click) {
+			BRect frame = tabs->TabFrame(index);
+			BPoint position(frame.right - 10.0f,
+				(frame.top + frame.bottom) / 2.0f + 2.0f);
+			BMessage down(B_MOUSE_DOWN);
+			down.AddPoint("be:view_where", position);
+			down.AddInt32("buttons", B_PRIMARY_MOUSE_BUTTON);
+			BMessage up(B_MOUSE_UP);
+			up.AddPoint("be:view_where", position);
+			status = fWindow->PostMessage(&down, tabs);
+			if (status == B_OK)
+				status = fWindow->PostMessage(&up, tabs);
+		} else if (index >= 0) {
+			BMessage message(B_REQUEST_CLOSE_TAB);
+			status = message.AddPointer("tab", tabs->TabAt(index));
+			if (status == B_OK)
+				status = message.AddPointer("tab_view", tabs);
+			if (status == B_OK)
+				status = message.AddInt32("index", index);
+			if (status == B_OK)
+				status = fWindow->PostMessage(&message);
+		}
+		fWindow->Unlock();
+		return status == B_OK && fBarrier.Wait(fWindow) && fBarrier.Wait(fWindow);
+	}
+
+	bool NewComparison()
+	{
+		if (fWindow->PostMessage(NEW_FILE_COMPARISON) != B_OK
+			|| !fBarrier.Wait(fWindow) || !fWindow->Lock()) {
+			return false;
+		}
+		BTabView* tabs = dynamic_cast<BTabView*>(fWindow->FindView("tab_view"));
+		fCompare = tabs != NULL
+			? dynamic_cast<MergeFileView*>(tabs->ViewForTab(tabs->Selection()))
+			: NULL;
+		fWindow->Unlock();
+		return fCompare != NULL;
+	}
+
+	bool ComparisonOpen(bool expected)
+	{
+		for (int attempt = 0; attempt < 100; attempt++) {
+			if (!fBarrier.Wait(fWindow) || !fWindow->Lock())
+				return false;
+			BTabView* tabs = dynamic_cast<BTabView*>(fWindow->FindView("tab_view"));
+			bool found = false;
+			if (tabs != NULL) {
+				for (int32 i = 0; i < tabs->CountTabs(); i++)
+					found |= tabs->ViewForTab(i) == fCompare;
+			}
+			fWindow->Unlock();
+			if (found == expected)
+				return true;
+			snooze(10000);
+		}
+		return false;
+	}
+
+	bool RespondToClose(const char* action, bool leftOffered, bool rightOffered,
+		bool saveLeft = true, bool saveRight = true,
+		const char* leftLabel = NULL, const char* rightLabel = NULL)
+	{
+		BWindow* dialog = WaitForWindow("Save changes?");
+		if (dialog == NULL || !dialog->Lock())
+			return false;
+		BCheckBox* left = dynamic_cast<BCheckBox*>(dialog->FindView("save_left"));
+		BCheckBox* right = dynamic_cast<BCheckBox*>(dialog->FindView("save_right"));
+		BButton* button = dynamic_cast<BButton*>(dialog->FindView(action));
+		bool matches = dialog->Feel() == B_MODAL_SUBSET_WINDOW_FEEL
+			&& (left != NULL) == leftOffered && (right != NULL) == rightOffered
+			&& (left == NULL || left->Value() == B_CONTROL_ON)
+			&& (right == NULL || right->Value() == B_CONTROL_ON)
+			&& (leftLabel == NULL || (left != NULL
+				&& std::strcmp(left->Label(), leftLabel) == 0))
+			&& (rightLabel == NULL || (right != NULL
+				&& std::strcmp(right->Label(), rightLabel) == 0));
+		if (left != NULL)
+			left->SetValue(saveLeft ? B_CONTROL_ON : B_CONTROL_OFF);
+		if (right != NULL)
+			right->SetValue(saveRight ? B_CONTROL_ON : B_CONTROL_OFF);
+		status_t status = button != NULL ? button->Invoke() : B_BAD_VALUE;
+		dialog->Unlock();
+		return matches && status == B_OK;
+	}
+
+	bool DismissSaveError()
+	{
+		BWindow* window = WaitForWindow("Save failed");
+		if (window == NULL || !window->Lock())
+			return false;
+		BAlert* alert = dynamic_cast<BAlert*>(window);
+		BButton* button = alert != NULL ? alert->ButtonAt(0) : NULL;
+		status_t status = button != NULL ? button->Invoke() : B_BAD_VALUE;
+		window->Unlock();
+		return status == B_OK && fBarrier.Wait(fWindow);
+	}
+
+	bool DialogClosed()
+	{
+		for (int attempt = 0; attempt < 100; attempt++) {
+			bool found = false;
+			for (int32 i = 0; i < be_app->CountWindows(); i++) {
+				BWindow* window = be_app->WindowAt(i);
+				if (window != NULL && std::strcmp(window->Title(),
+						"Save changes?") == 0) {
+					found = true;
+				}
+			}
+			if (!found)
+				return true;
+			snooze(10000);
+		}
+		return false;
 	}
 
 	bool GetGeometry(Geometry& geometry)
@@ -584,6 +1035,22 @@ public:
 	}
 
 private:
+	BWindow* WaitForWindow(const char* title)
+	{
+		for (int attempt = 0; attempt < 100; attempt++) {
+			for (int32 i = 0; i < be_app->CountWindows(); i++) {
+				BWindow* window = be_app->WindowAt(i);
+				if (window != NULL && window != fWindow && !window->IsHidden()
+					&& std::strcmp(window->Title(), title) == 0) {
+					return window;
+				}
+			}
+			snooze(10000);
+		}
+		std::fprintf(stderr, "Window not found: %s\n", title);
+		return NULL;
+	}
+
 	BTextView* Text(int side)
 	{
 		return dynamic_cast<BTextView*>(fCompare->FindView(side == 0
@@ -611,6 +1078,96 @@ ClipboardSnapshot(std::string& snapshot)
 	be_clipboard->Unlock();
 	return success;
 }
+
+class TemporaryFile {
+public:
+	TemporaryFile(const char* contents)
+	{
+		std::strcpy(fPath, "/tmp/mergify-save-test-XXXXXX");
+		int fd = mkstemp(fPath);
+		size_t length = std::strlen(contents);
+		fCreated = fd >= 0;
+		fReady = fd >= 0 && write(fd, contents, length) == (ssize_t)length;
+		if (fd >= 0)
+			close(fd);
+	}
+
+	~TemporaryFile()
+	{
+		if (fCreated)
+			unlink(fPath);
+	}
+
+	const char* Path() const { return fPath; }
+	bool Ready() const { return fReady; }
+
+	bool Equals(const char* expected) const
+	{
+		BFile file(fPath, B_READ_ONLY);
+		if (file.InitCheck() != B_OK)
+			return false;
+		char buffer[256];
+		ssize_t bytes = file.Read(buffer, sizeof(buffer));
+		return bytes >= 0 && (size_t)bytes == std::strlen(expected)
+			&& std::memcmp(buffer, expected, bytes) == 0;
+	}
+
+private:
+	char fPath[64];
+	bool fCreated;
+	bool fReady;
+};
+
+class TemporaryFolder {
+public:
+	TemporaryFolder()
+	{
+		std::strcpy(fPath, "/tmp/mergify-navigation-XXXXXX");
+		fReady = mkdtemp(fPath) != NULL;
+	}
+
+	~TemporaryFolder()
+	{
+		for (auto it = fFiles.rbegin(); it != fFiles.rend(); ++it)
+			unlink(it->c_str());
+		for (auto it = fDirectories.rbegin(); it != fDirectories.rend(); ++it)
+			rmdir(it->c_str());
+		if (fReady)
+			rmdir(fPath);
+	}
+
+	bool Ready() const { return fReady; }
+	const char* Path() const { return fPath; }
+
+	bool AddDirectory(const char* name)
+	{
+		std::string path = std::string(fPath) + "/" + name;
+		if (!fReady || mkdir(path.c_str(), 0700) != 0)
+			return false;
+		fDirectories.push_back(path);
+		return true;
+	}
+
+	bool AddFile(const char* name, const char* text)
+	{
+		if (!fReady)
+			return false;
+		std::string path = std::string(fPath) + "/" + name;
+		int fd = open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0600);
+		if (fd < 0)
+			return false;
+		fFiles.push_back(path);
+		size_t length = std::strlen(text);
+		bool success = write(fd, text, length) == (ssize_t)length;
+		return close(fd) == 0 && success;
+	}
+
+private:
+	char fPath[64];
+	bool fReady;
+	std::vector<std::string> fFiles;
+	std::vector<std::string> fDirectories;
+};
 
 } // namespace
 
@@ -817,8 +1374,307 @@ RunTests()
 	CHECK(test.Focus(0));
 	CHECK(test.Undo());
 	CHECK(test.Expect("loaded\n", ""));
+
+	TemporaryFile leftFile("left original\n");
+	TemporaryFile rightFile("right original\n");
+	CHECK(leftFile.Ready() && rightFile.Ready());
+	CHECK(test.LoadPair(leftFile.Path(), rightFile.Path()));
+	CHECK(test.Focus(0));
+	CHECK(test.SaveState(false, false));
+	CHECK(test.Click(0, 0));
+	CHECK(test.SaveState(true, true));
+	CHECK(test.Undo());
+	CHECK(test.SaveState(false, false));
+	CHECK(test.Focus(0));
+	CHECK(test.Type(0, "x"));
+	CHECK(test.SaveState(true, true));
+	CHECK(test.Undo());
+	CHECK(test.SaveState(false, false));
+	CHECK(test.Undo());
+	CHECK(test.SaveState(true, true));
+	CHECK(test.Type(1, "y"));
+	CHECK(test.SaveState(true, true));
+	CHECK(test.SelectTab(0));
+	CHECK(test.SaveState(false, true));
+	CHECK(test.SelectTab(3));
+	CHECK(test.SaveState(false, true));
+	CHECK(test.SelectTab(2));
+	CHECK(test.SaveState(false, true));
+	CHECK(test.SelectTab(1));
+	CHECK(test.Focus(0));
+	CHECK(test.SaveState(true, true));
+	CHECK(test.ChangePathField(0, rightFile.Path()));
+	CHECK(test.Save(true));
+	CHECK(leftFile.Equals("left original\nx"));
+	CHECK(rightFile.Equals("right original\n"));
+	CHECK(test.SaveState(false, true));
+	CHECK(test.Focus(1));
+	CHECK(test.SaveState(true, true));
+	CHECK(test.Save(false));
+	CHECK(rightFile.Equals("right original\ny"));
+	CHECK(test.SaveState(false, false));
+	CHECK(test.ReplaceText(1, ""));
+	CHECK(test.SaveState(true, true));
+	CHECK(test.Save(true));
+	CHECK(rightFile.Equals(""));
+	CHECK(test.SaveState(false, false));
+	CHECK(test.Focus(0));
+	CHECK(test.Undo());
+	CHECK(test.SaveState(true, true));
+	CHECK(test.Save(false));
+	CHECK(leftFile.Equals("left original\n"));
+	CHECK(test.SaveState(false, false));
+	CHECK(test.LoadPair(leftFile.Path(), ""));
+	CHECK(test.Type(1, "no path"));
+	CHECK(test.SaveState(true, true));
+	CHECK(test.SaveFails());
+	CHECK(test.SaveState(true, true));
+	CHECK(test.Focus(0));
+	CHECK(test.Type(0, "missing"));
+	CHECK(unlink(leftFile.Path()) == 0);
+	CHECK(test.SaveFails());
+	CHECK(test.SaveState(true, true));
 	CHECK(ClipboardSnapshot(clipboardAfter));
 	CHECK(clipboardBefore == clipboardAfter);
+	return 0;
+}
+
+static int
+RunNavigationTests()
+{
+	Test test;
+	CHECK(test.SelectTab(0));
+	CHECK(test.NavigationState(false, false));
+	CHECK(test.SelectTab(1));
+	CHECK(test.NavigationState(true, false));
+
+	std::string left = "same\nleft1\n";
+	std::string right = "same\nright1\n";
+	for (int i = 0; i < 100; i++) {
+		std::string line = "shared " + std::to_string(i) + "\n";
+		left += line;
+		right += line;
+	}
+	int32 second = left.size();
+	left += "left2\nend\n";
+	right += "right2\nend\n";
+	CHECK(test.SetTexts(left.c_str(), right.c_str()));
+	CHECK(test.NavigationState(true, true));
+	CHECK(test.InputWithTooltip());
+	CHECK(test.Navigate(NEXT_CHANGE));
+	CHECK(test.CaretAt(0, 5));
+	CHECK(test.Navigate(NEXT_CHANGE));
+	CHECK(test.CaretAt(0, second));
+	CHECK(test.Navigate(NEXT_CHANGE));
+	CHECK(test.CaretAt(0, 5));
+	CHECK(test.Navigate(PREV_CHANGE));
+	CHECK(test.CaretAt(0, second));
+
+	left.clear();
+	right.clear();
+	for (int i = 0; i < 80; i++) {
+		std::string line = "before " + std::to_string(i) + "\n";
+		left += line;
+		right += line;
+	}
+	int32 middle = left.size();
+	left += "left difference\n";
+	right += "right difference\n";
+	for (int i = 0; i < 80; i++) {
+		std::string line = "after " + std::to_string(i) + "\n";
+		left += line;
+		right += line;
+	}
+	CHECK(test.SetTexts(left.c_str(), right.c_str()));
+	CHECK(test.SetCaret(0, 0));
+	CHECK(test.Navigate(NEXT_CHANGE));
+	CHECK(test.CaretAt(0, middle));
+	CHECK(test.CaretCentered(0, middle));
+	CHECK(test.SetCaret(1, 0));
+	CHECK(test.Navigate(NEXT_CHANGE));
+	CHECK(test.CaretAt(1, middle));
+	CHECK(test.CaretCentered(1, middle));
+
+	CHECK(test.SetTexts("a\nb\nc\n", "a\nextra\nb\nextra2\nc\n"));
+	CHECK(test.SetCaret(0, 0));
+	CHECK(test.Navigate(NEXT_CHANGE));
+	CHECK(test.CaretAt(0, 2));
+	CHECK(test.Navigate(NEXT_CHANGE));
+	CHECK(test.CaretAt(0, 4));
+	CHECK(test.Navigate(PREV_CHANGE));
+	CHECK(test.CaretAt(0, 2));
+	CHECK(test.SetCaret(1, 0));
+	CHECK(test.Navigate(NEXT_CHANGE));
+	CHECK(test.CaretAt(1, 2));
+	CHECK(test.Navigate(NEXT_CHANGE));
+	CHECK(test.CaretAt(1, 10));
+
+	CHECK(test.SetTexts("identical\n", "identical\n"));
+	CHECK(test.NavigationState(true, false));
+	CHECK(test.DirectNavigation(NEXT_CHANGE));
+	CHECK(test.DirectNavigation(PREV_CHANGE));
+	CHECK(test.SetTexts("a b\n", "a  b\n"));
+	CHECK(test.NavigationState(true, true));
+	CHECK(test.SelectTab(0));
+	CHECK(test.ToggleWhitespace());
+	CHECK(test.SelectTab(1));
+	CHECK(test.NavigationState(true, false));
+	CHECK(test.ToggleWhitespace());
+	CHECK(test.NavigationState(true, true));
+
+	TemporaryFolder leftFolder;
+	TemporaryFolder rightFolder;
+	CHECK(leftFolder.Ready() && rightFolder.Ready());
+	CHECK(leftFolder.AddDirectory("dir") && rightFolder.AddDirectory("dir"));
+	CHECK(leftFolder.AddDirectory("empty"));
+	CHECK(leftFolder.AddFile("alpha", "left") && rightFolder.AddFile("alpha", "right"));
+	CHECK(leftFolder.AddFile("dir/beta", "old")
+		&& rightFolder.AddFile("dir/beta", "new"));
+	CHECK(leftFolder.AddFile("equal", "same")
+		&& rightFolder.AddFile("equal", "same"));
+	CHECK(rightFolder.AddFile("zeta", "added"));
+	MergeFolderView* folder = test.NewFolder();
+	CHECK(folder != NULL);
+	CHECK(test.NavigationState(true, false));
+	CHECK(test.LoadFolders(folder, leftFolder.Path(), rightFolder.Path()));
+	CHECK(test.NavigationState(true, true));
+	CHECK(test.SelectFolderItem(folder, 1, "dir", true));
+	CHECK(test.Navigate(PREV_CHANGE));
+	CHECK(test.FolderSelection(folder, "alpha"));
+	CHECK(test.Navigate(NEXT_CHANGE));
+	CHECK(test.FolderSelection(folder, "beta"));
+	CHECK(test.Navigate(NEXT_CHANGE));
+	CHECK(test.FolderSelection(folder, "zeta"));
+	CHECK(test.Navigate(NEXT_CHANGE));
+	CHECK(test.FolderSelection(folder, "alpha"));
+	CHECK(test.Navigate(PREV_CHANGE));
+	CHECK(test.FolderSelection(folder, "zeta"));
+	CHECK(test.SelectFolderItem(folder, 1, "equal"));
+	CHECK(test.FolderSelection(folder, "equal"));
+	CHECK(test.Navigate(NEXT_CHANGE));
+	CHECK(test.FolderSelection(folder, "zeta"));
+	CHECK(test.LoadFolders(folder, leftFolder.Path(), leftFolder.Path()));
+	CHECK(test.NavigationState(true, false));
+	CHECK(test.DirectNavigation(NEXT_CHANGE));
+	CHECK(test.DirectNavigation(PREV_CHANGE));
+	CHECK(test.SelectTab(0));
+	CHECK(test.NavigationState(false, false));
+	return 0;
+}
+
+static int
+RunCloseTests()
+{
+	Test test;
+	{
+		CHECK(test.RequestClose(true));
+		CHECK(test.ComparisonOpen(false));
+		CHECK(test.DialogClosed());
+	}
+
+	{
+		TemporaryFile left("left\n");
+		TemporaryFile right("right\n");
+		CHECK(left.Ready() && right.Ready());
+		CHECK(test.NewComparison());
+		CHECK(test.LoadPair(left.Path(), right.Path()));
+		CHECK(test.Type(0, "L"));
+		CHECK(test.Type(1, "R"));
+		CHECK(test.RequestClose(true));
+		CHECK(test.Type(0, "blocked"));
+		CHECK(test.Expect("left\nL", "right\nR"));
+		CHECK(test.RespondToClose("close_cancel", true, true, true, true,
+			left.Path(), right.Path()));
+		CHECK(test.DialogClosed());
+		CHECK(test.ComparisonOpen(true));
+		CHECK(test.Expect("left\nL", "right\nR"));
+		CHECK(left.Equals("left\n") && right.Equals("right\n"));
+		CHECK(test.RequestClose());
+		CHECK(test.RespondToClose("close_save", true, true, true, false));
+		CHECK(test.ComparisonOpen(false));
+		CHECK(test.DialogClosed());
+		CHECK(left.Equals("left\nL") && right.Equals("right\n"));
+	}
+
+	{
+		TemporaryFile left("left\n");
+		TemporaryFile right("right\n");
+		CHECK(left.Ready() && right.Ready());
+		CHECK(test.NewComparison());
+		CHECK(test.LoadPair(left.Path(), right.Path()));
+		CHECK(test.Type(0, "L"));
+		CHECK(test.Type(1, "R"));
+		CHECK(test.SelectTab(0));
+		CHECK(test.RequestClose());
+		CHECK(test.RespondToClose("close_save", true, true));
+		CHECK(test.ComparisonOpen(false));
+		CHECK(test.DialogClosed());
+		CHECK(left.Equals("left\nL") && right.Equals("right\nR"));
+	}
+
+	{
+		TemporaryFile left("left\n");
+		TemporaryFile right("right\n");
+		CHECK(left.Ready() && right.Ready());
+		CHECK(test.NewComparison());
+		CHECK(test.LoadPair(left.Path(), right.Path()));
+		CHECK(test.Type(0, "L"));
+		CHECK(test.Type(1, "R"));
+		CHECK(unlink(right.Path()) == 0);
+		CHECK(test.SelectTab(0));
+		CHECK(test.RequestClose());
+		CHECK(test.RespondToClose("close_save", true, true));
+		CHECK(test.DismissSaveError());
+		CHECK(test.DialogClosed());
+		CHECK(test.ComparisonOpen(true));
+		CHECK(left.Equals("left\nL"));
+		CHECK(test.SelectTab(1));
+		CHECK(test.SaveState(true, true));
+		CHECK(test.RequestClose());
+		CHECK(test.RespondToClose("close_discard", false, true));
+		CHECK(test.ComparisonOpen(false));
+		CHECK(test.DialogClosed());
+	}
+
+	{
+		TemporaryFile file("same\n");
+		CHECK(file.Ready());
+		CHECK(test.NewComparison());
+		CHECK(test.LoadPair(file.Path(), file.Path()));
+		CHECK(test.Type(0, "L"));
+		CHECK(test.Type(1, "R"));
+		CHECK(test.RequestClose());
+		CHECK(test.RespondToClose("close_save", true, true));
+		CHECK(test.DismissSaveError());
+		CHECK(test.DialogClosed());
+		CHECK(test.ComparisonOpen(true));
+		CHECK(file.Equals("same\n"));
+		CHECK(test.RequestClose());
+		CHECK(test.RespondToClose("close_discard", true, true));
+		CHECK(test.ComparisonOpen(false));
+		CHECK(test.DialogClosed());
+		CHECK(file.Equals("same\n"));
+	}
+
+	{
+		TemporaryFile file("left\n");
+		CHECK(file.Ready());
+		CHECK(test.NewComparison());
+		CHECK(test.LoadPair(file.Path(), ""));
+		CHECK(test.Type(1, "no path"));
+		CHECK(test.RequestClose());
+		CHECK(test.RespondToClose("close_save", false, true));
+		CHECK(test.DismissSaveError());
+		CHECK(test.DialogClosed());
+		CHECK(test.ComparisonOpen(true));
+		CHECK(test.SaveState(true, true));
+		CHECK(test.RequestClose());
+		CHECK(test.RespondToClose("close_discard", false, true));
+		CHECK(test.ComparisonOpen(false));
+		CHECK(test.DialogClosed());
+		CHECK(file.Equals("left\n"));
+	}
+
 	return 0;
 }
 
@@ -830,6 +1686,10 @@ main()
 	BApplication app("application/x-vnd.Cosmoe-MergifyTest");
 	CHECK(app.InitCheck() == B_OK);
 	int result = RunTests();
+	if (result == 0)
+		result = RunNavigationTests();
+	if (result == 0)
+		result = RunCloseTests();
 	CHECK(app.PostMessage(B_QUIT_REQUESTED) == B_OK);
 	app.Run();
 	return result;

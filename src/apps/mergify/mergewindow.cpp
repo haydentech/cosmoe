@@ -9,13 +9,17 @@
 #include "VectorImageButton.h"
 
 #include <AppFileInfo.h>
+#include <Alert.h>
 #include <Bitmap.h>
 #include <Box.h>
+#include <Button.h>
+#include <CheckBox.h>
 #include <File.h>
 #include <FindDirectory.h>
 #include <GroupLayout.h>
 #include <GroupView.h>
 #include <ControlLook.h>
+#include <Entry.h>
 #include <IconUtils.h>
 #include <LayoutBuilder.h>
 #include <ListView.h>
@@ -23,6 +27,7 @@
 #include <Menu.h>
 #include <MenuItem.h>
 #include <Message.h>
+#include <Messenger.h>
 #include <Path.h>
 #include <ScrollView.h>
 #include <StringItem.h>
@@ -40,6 +45,10 @@ const uint32 TOGGLE_IGNORE_WHITESPACE = 'IgWs';
 const uint32 OPEN_RECENT_FILE = 'OpRF';
 const uint32 OPEN_RECENT_FOLDER = 'OpRG';
 namespace {
+
+const uint32 CLOSE_SAVE_SELECTED = 'ClSv';
+const uint32 CLOSE_DISCARD = 'ClDs';
+const uint32 CLOSE_CONFIRMED = 'ClCf';
 
 status_t
 GetRecentSettingsPath(BPath& path)
@@ -79,6 +88,130 @@ CreateIconTab(const char* label, const char* iconName, bool closeable)
 	return tab;
 }
 
+class MergeTabView : public BIconTabView {
+public:
+	MergeTabView(BRect frame)
+		:
+		BIconTabView(frame, "tab_view", B_WIDTH_FROM_LABEL)
+	{
+	}
+
+	void Select(int32 index) override
+	{
+		BIconTabView::Select(index);
+		MergeWindow* window = dynamic_cast<MergeWindow*>(Window());
+		if (window != NULL)
+			window->UpdateSaveState();
+		if (window != NULL)
+			window->UpdateNavigationState();
+	}
+};
+
+void
+ShowSaveError(const char* path, status_t status)
+{
+	char text[256];
+	if (path[0] == '\0') {
+		snprintf(text, sizeof(text), "This pane has no loaded file path. "
+			"Its buffer remains modified.");
+	} else {
+		snprintf(text, sizeof(text), "Unable to save the file (error %d). "
+			"The file may be incomplete; the buffer remains modified.", status);
+	}
+	(new BAlert("Save failed", text, "OK", NULL, NULL,
+		B_WIDTH_AS_USUAL, B_WARNING_ALERT))->Go();
+}
+
+
+class CloseConfirmation : public BWindow {
+public:
+	CloseConfirmation(MergeWindow* owner, BTab* tab, MergeFileView* fileView)
+		:
+		BWindow(BRect(0, 0, 480, 200), "Save changes?",
+			B_TITLED_WINDOW_LOOK, B_MODAL_SUBSET_WINDOW_FEEL,
+			B_NOT_RESIZABLE | B_NOT_ZOOMABLE | B_CLOSE_ON_ESCAPE
+				| B_AUTO_UPDATE_SIZE_LIMITS),
+		fOwner(owner),
+		fTab(tab)
+	{
+		BGroupView* choices = new BGroupView(B_VERTICAL, B_USE_SMALL_SPACING);
+		for (int32 side = 0; side < 2; side++) {
+			fChoices[side] = NULL;
+			if (!fileView->PaneModified(side))
+				continue;
+			const char* path = fileView->FilePath(side);
+			const char* label = path[0] != '\0' ? path
+				: (side == 0 ? "Left pane (no loaded file)"
+					: "Right pane (no loaded file)");
+			fChoices[side] = new BCheckBox(side == 0 ? "save_left" : "save_right",
+				label, NULL);
+			fChoices[side]->SetValue(B_CONTROL_ON);
+			choices->GroupLayout()->AddView(fChoices[side]);
+		}
+
+		BButton* discard = new BButton("close_discard", "Close without Saving",
+			new BMessage(CLOSE_DISCARD));
+		BButton* cancel = new BButton("close_cancel", "Cancel",
+			new BMessage(B_QUIT_REQUESTED));
+		BButton* save = new BButton("close_save", "Save",
+			new BMessage(CLOSE_SAVE_SELECTED));
+		BLayoutBuilder::Group<>(this, B_VERTICAL, B_USE_DEFAULT_SPACING)
+			.SetInsets(B_USE_WINDOW_SPACING, B_USE_WINDOW_SPACING,
+				B_USE_WINDOW_SPACING, B_USE_WINDOW_SPACING)
+			.Add(new BStringView(NULL, "Save changes to documents before closing?"))
+			.Add(new BStringView(NULL,
+				"If you don't save, changes will be permanently lost."))
+			.Add(choices)
+			.AddGroup(B_HORIZONTAL, B_USE_DEFAULT_SPACING)
+				.Add(discard)
+				.AddGlue()
+				.Add(cancel)
+				.Add(save)
+			.End();
+		SetDefaultButton(save);
+		ResizeToPreferred();
+		CenterIn(owner->Frame());
+		MoveOnScreen();
+	}
+
+	void MessageReceived(BMessage* message) override
+	{
+		if (message->what != CLOSE_SAVE_SELECTED
+			&& message->what != CLOSE_DISCARD) {
+			BWindow::MessageReceived(message);
+			return;
+		}
+
+		BMessage result(CLOSE_CONFIRMED);
+		status_t status = result.AddPointer("tab", fTab);
+		for (int32 side = 0; side < 2 && status == B_OK; side++) {
+			bool save = message->what == CLOSE_SAVE_SELECTED
+				&& fChoices[side] != NULL
+				&& fChoices[side]->Value() == B_CONTROL_ON;
+			status = result.AddBool(side == 0 ? "save_left" : "save_right", save);
+			if (status == B_OK) {
+				status = result.AddBool(side == 0 ? "offered_left" : "offered_right",
+					fChoices[side] != NULL);
+			}
+		}
+		if (status == B_OK)
+			status = fOwner.SendMessage(&result);
+		if (status != B_OK) {
+			fprintf(stderr, "Unable to confirm tab close: %d\n", status);
+			(new BAlert("Close failed", "Unable to close the tab. "
+				"Your changes remain open.", "OK", NULL, NULL,
+				B_WIDTH_AS_USUAL, B_WARNING_ALERT))->Go();
+			return;
+		}
+		PostMessage(B_QUIT_REQUESTED);
+	}
+
+private:
+	BMessenger fOwner;
+	BTab* fTab;
+	BCheckBox* fChoices[2];
+};
+
 } // namespace
 
 
@@ -104,8 +237,7 @@ void MergeWindow::Populate()
 	SetupMenus();
 	SetupToolBar();
 
-	BIconTabView* tabView = new BIconTabView(Bounds(), "tab_view",
-		B_WIDTH_FROM_LABEL);
+	BIconTabView* tabView = new MergeTabView(Bounds());
 
 	tabView->SetBorder(B_PLAIN_BORDER);
 
@@ -180,7 +312,11 @@ void MergeWindow::SetupMenus()
 	fileMenu->AddItem(new BMenuItem("New Folder Comparison" B_UTF8_ELLIPSIS, new BMessage(NEW_FOLDER_COMPARISON), 'N', B_SHIFT_KEY));
 	fileMenu->AddSeparatorItem();
 	fileMenu->AddItem(new BMenuItem("Open" B_UTF8_ELLIPSIS, new BMessage(SHOW_FILE_PANEL), 'O'));
-	fileMenu->AddItem(new BMenuItem("Save As" B_UTF8_ELLIPSIS, new BMessage(SHOW_SAVE_PANEL), 'S'));
+	fSaveItem = new BMenuItem("Save", new BMessage(SAVE_FILE), 'S');
+	fSaveItem->SetEnabled(false);
+	fileMenu->AddItem(fSaveItem);
+	fileMenu->AddItem(new BMenuItem("Save As" B_UTF8_ELLIPSIS,
+		new BMessage(SHOW_SAVE_PANEL), 'S', B_SHIFT_KEY));
 	fileMenu->AddSeparatorItem();
 	fileMenu->AddItem(new BMenuItem("Quit", new BMessage(B_QUIT_REQUESTED), 'Q'));
 	mMenuBar->AddItem( fileMenu );
@@ -222,11 +358,57 @@ void MergeWindow::SetupToolBar()
 	addAction("document_icon", "New File Comparison", NEW_FILE_COMPARISON);
 	addAction("folder_icon", "New Folder Comparison", NEW_FOLDER_COMPARISON);
 	mToolBar->AddSeparator();
+	addAction("save_icon", "Save", SAVE_FILE);
+	mToolBar->SetActionEnabled(SAVE_FILE, false);
+	mToolBar->AddSeparator();
 	addAction("find_icon", "Find", FIND_TEXT);
-	addAction("back_icon", "Back", NEXT_CHANGE);
-	addAction("fwd_icon", "Forward", PREV_CHANGE);
+	mToolBar->SetActionEnabled(FIND_TEXT, false);
+	addAction("back_icon", "Previous difference", PREV_CHANGE);
+	mToolBar->SetActionEnabled(PREV_CHANGE, false);
+	addAction("fwd_icon", "Next difference", NEXT_CHANGE);
+	mToolBar->SetActionEnabled(NEXT_CHANGE, false);
 	mToolBar->AddGlue();
 }
+
+MergeFileView*
+MergeWindow::_ActiveFileView() const
+{
+	BTabView* tabs = dynamic_cast<BTabView*>(FindView("tab_view"));
+	return tabs != NULL
+		? dynamic_cast<MergeFileView*>(tabs->ViewForTab(tabs->Selection()))
+		: NULL;
+}
+
+
+void
+MergeWindow::UpdateSaveState()
+{
+	MergeFileView* fileView = _ActiveFileView();
+	bool enabled = fileView != NULL && fileView->ActivePaneModified();
+	if (fSaveItem != NULL)
+		fSaveItem->SetEnabled(enabled);
+	if (mToolBar != NULL)
+		mToolBar->SetActionEnabled(SAVE_FILE, enabled);
+}
+
+
+void
+MergeWindow::UpdateNavigationState()
+{
+	BTabView* tabs = dynamic_cast<BTabView*>(FindView("tab_view"));
+	BView* view = tabs != NULL ? tabs->ViewForTab(tabs->Selection()) : NULL;
+	MergeFileView* fileView = dynamic_cast<MergeFileView*>(view);
+	MergeFolderView* folderView = dynamic_cast<MergeFolderView*>(view);
+	bool comparison = fileView != NULL || folderView != NULL;
+	bool differences = fileView != NULL ? fileView->HasDifferences()
+		: folderView != NULL && folderView->HasDifferences();
+	if (mToolBar != NULL) {
+		mToolBar->SetActionEnabled(FIND_TEXT, comparison);
+		mToolBar->SetActionEnabled(NEXT_CHANGE, differences);
+		mToolBar->SetActionEnabled(PREV_CHANGE, differences);
+	}
+}
+
 
 void MergeWindow::MessageReceived(BMessage* message)
 {
@@ -239,6 +421,41 @@ void MergeWindow::MessageReceived(BMessage* message)
 				textView->MessageReceived(message);
 			else
 				BWindow::MessageReceived(message);
+			break;
+		}
+
+		case SAVE_FILE:
+		{
+			MergeFileView* fileView = _ActiveFileView();
+			if (fileView == NULL || !fileView->ActivePaneModified()) {
+				fprintf(stderr, "Cannot save without a modified active pane\n");
+				break;
+			}
+			status_t status = fileView->SaveActiveFile();
+			if (status != B_OK)
+				ShowSaveError(fileView->ActiveFilePath(), status);
+			break;
+		}
+
+		case FIND_TEXT:
+			(new BAlert("Find", "Find is not implemented yet.", "OK"))->Go();
+			break;
+
+		case NEXT_CHANGE:
+		case PREV_CHANGE:
+		{
+			BTabView* tabs = dynamic_cast<BTabView*>(FindView("tab_view"));
+			BView* view = tabs != NULL
+				? tabs->ViewForTab(tabs->Selection()) : NULL;
+			MergeFileView* fileView = dynamic_cast<MergeFileView*>(view);
+			MergeFolderView* folderView = dynamic_cast<MergeFolderView*>(view);
+			bool forward = message->what == NEXT_CHANGE;
+			if (fileView != NULL && fileView->HasDifferences())
+				fileView->NavigateDifference(forward);
+			else if (folderView != NULL && folderView->HasDifferences())
+				folderView->NavigateDifference(forward);
+			else
+				fprintf(stderr, "No differences available to navigate\n");
 			break;
 		}
 
@@ -349,26 +566,120 @@ void MergeWindow::MessageReceived(BMessage* message)
 		}
 
 		case B_REQUEST_CLOSE_TAB:
+		case CLOSE_CONFIRMED:
 		{
-			void* requestedTabView;
 			void* requestedTab;
-			int32 index;
 			BIconTabView* tabView
 				= dynamic_cast<BIconTabView*>(FindView("tab_view"));
 			if (tabView == NULL
-				|| message->FindPointer("tab_view", &requestedTabView) != B_OK
-				|| requestedTabView != tabView
-				|| message->FindPointer("tab", &requestedTab) != B_OK
-				|| message->FindInt32("index", &index) != B_OK
-				|| index < 0 || index >= tabView->CountTabs()
-				|| tabView->TabAt(index) != requestedTab) {
+				|| message->FindPointer("tab", &requestedTab) != B_OK) {
 				fprintf(stderr, "Ignoring invalid tab close request\n");
 				break;
+			}
+			int32 index = -1;
+			if (message->what == B_REQUEST_CLOSE_TAB) {
+				void* requestedTabView;
+				if (message->FindPointer("tab_view", &requestedTabView) != B_OK
+					|| requestedTabView != tabView
+					|| message->FindInt32("index", &index) != B_OK
+					|| index < 0 || index >= tabView->CountTabs()
+					|| tabView->TabAt(index) != requestedTab) {
+					fprintf(stderr, "Ignoring invalid tab close request\n");
+					break;
+				}
+			} else {
+				for (int32 i = 0; i < tabView->CountTabs(); i++) {
+					if (tabView->TabAt(i) == requestedTab) {
+						index = i;
+						break;
+					}
+				}
+				if (index < 0) {
+					fprintf(stderr, "Ignoring confirmation for a closed tab\n");
+					break;
+				}
 			}
 
 			IconTab* tab = dynamic_cast<IconTab*>(tabView->TabAt(index));
 			if (tab == NULL || !tab->IsCloseable()) {
 				fprintf(stderr, "Ignoring request to close a non-closeable tab\n");
+				break;
+			}
+
+			MergeFileView* fileView
+				= dynamic_cast<MergeFileView*>(tabView->ViewForTab(index));
+			if (fileView != NULL && message->what == CLOSE_CONFIRMED) {
+				bool save[2];
+				bool offered[2];
+				if (message->FindBool("save_left", &save[0]) != B_OK
+					|| message->FindBool("save_right", &save[1]) != B_OK
+					|| message->FindBool("offered_left", &offered[0]) != B_OK
+					|| message->FindBool("offered_right", &offered[1]) != B_OK) {
+					fprintf(stderr, "Ignoring invalid tab close confirmation\n");
+					break;
+				}
+				bool needsConfirmation = false;
+				for (int32 side = 0; side < 2; side++) {
+					if (fileView->PaneModified(side) && !offered[side])
+						needsConfirmation = true;
+				}
+				if (needsConfirmation) {
+					BMessage retry(B_REQUEST_CLOSE_TAB);
+					status_t status = retry.AddPointer("tab_view", tabView);
+					if (status == B_OK)
+						status = retry.AddPointer("tab", tab);
+					if (status == B_OK)
+						status = retry.AddInt32("index", index);
+					if (status == B_OK)
+						status = PostMessage(&retry);
+					if (status != B_OK)
+						fprintf(stderr, "Unable to confirm tab close: %d\n", status);
+					break;
+				}
+				if (save[0] && save[1] && fileView->PaneModified(0)
+					&& fileView->PaneModified(1)
+					&& fileView->FilePath(0)[0] != '\0'
+					&& fileView->FilePath(1)[0] != '\0') {
+					BEntry left(fileView->FilePath(0), true);
+					BEntry right(fileView->FilePath(1), true);
+					node_ref leftNode;
+					node_ref rightNode;
+					if (left.GetNodeRef(&leftNode) == B_OK
+						&& right.GetNodeRef(&rightNode) == B_OK
+						&& leftNode == rightNode) {
+						(new BAlert("Save failed", "Both panes refer to the same "
+							"file. Choose one pane to save.", "OK", NULL, NULL,
+							B_WIDTH_AS_USUAL, B_WARNING_ALERT))->Go();
+						break;
+					}
+				}
+				bool failed = false;
+				for (int32 side = 0; side < 2; side++) {
+					if (!save[side] || !fileView->PaneModified(side))
+						continue;
+					status_t status = fileView->SaveFile(side);
+					if (status != B_OK) {
+						ShowSaveError(fileView->FilePath(side), status);
+						failed = true;
+						break;
+					}
+				}
+				if (failed)
+					break;
+			} else if (fileView != NULL
+				&& (fileView->PaneModified(0) || fileView->PaneModified(1))) {
+				CloseConfirmation* dialog = new CloseConfirmation(this, tab,
+					fileView);
+				status_t status = dialog->AddToSubset(this);
+				if (status != B_OK) {
+					fprintf(stderr, "Unable to open close confirmation: %d\n", status);
+					delete dialog;
+					(new BAlert("Close failed", "Unable to open the close "
+						"confirmation. Your changes remain open.", "OK", NULL,
+						NULL, B_WIDTH_AS_USUAL, B_WARNING_ALERT))->Go();
+					break;
+				}
+				dialog->Show();
 				break;
 			}
 
@@ -378,6 +689,8 @@ void MergeWindow::MessageReceived(BMessage* message)
 				break;
 			}
 			delete removedTab;
+			UpdateSaveState();
+			UpdateNavigationState();
 			break;
 		}
 

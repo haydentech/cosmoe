@@ -21,8 +21,12 @@ public:
 	virtual	void		MessageReceived(BMessage* message);
 			void		LoadFolders(const char* leftPath,
 							const char* rightPath);
+			bool		HasDifferences() const;
+			void		NavigateDifference(bool forward);
 
 private:
+	bool				_IsChangedFile(int32 index) const;
+	void				_UpdateNavigationState();
 	void				_LoadComparison();
 	void				_UpdateTabLabel();
 	void				_HandleFolderSelection(BMessage* message,

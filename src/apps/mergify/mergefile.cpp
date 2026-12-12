@@ -3,6 +3,7 @@
 #include "IconTab.h"
 #include "IconTabView.h"
 #include "VectorImageButton.h"
+#include "mergewindow.h"
 
 #include <algorithm>
 #include <ctype.h>
@@ -536,6 +537,7 @@ public:
 		fApplyingMerge(false),
 		fHasMergeUndo(false),
 		fMergeOffset(0),
+		fModified(false),
 		fSyncing(false)
 	{
 		MakeEditable(true);
@@ -563,7 +565,24 @@ public:
 		SetDoesUndo(false);
 		BTextView::SetText(text, length);
 		SetDoesUndo(true);
+		fSavedText.assign(Text(), TextLength());
+		fModified = false;
 		fSuppressChanges = false;
+	}
+
+	bool IsModified() const { return fModified; }
+
+	void MarkSaved()
+	{
+		fSavedText.assign(Text(), TextLength());
+		fModified = false;
+	}
+
+	void MakeFocus(bool focus = true) override
+	{
+		BTextView::MakeFocus(focus);
+		if (focus && IsFocus() && fOwner != NULL)
+			fOwner->_SetActiveTextView(this);
 	}
 
 	void Merge(int32 start, int32 end, const std::string& text)
@@ -727,8 +746,10 @@ protected:
 		if (!fApplyingMerge)
 			fHasMergeUndo = false;
 		BTextView::InsertText(text, length, offset, runs);
-		if (!fSuppressChanges && fOwner != NULL)
+		if (!fSuppressChanges && fOwner != NULL) {
+			_UpdateModified();
 			fOwner->_RequestDiffUpdate();
+		}
 	}
 
 	void DeleteText(int32 fromOffset, int32 toOffset) override
@@ -736,11 +757,24 @@ protected:
 		if (!fApplyingMerge)
 			fHasMergeUndo = false;
 		BTextView::DeleteText(fromOffset, toOffset);
-		if (!fSuppressChanges && fOwner != NULL)
+		if (!fSuppressChanges && fOwner != NULL) {
+			_UpdateModified();
 			fOwner->_RequestDiffUpdate();
+		}
 	}
 
 private:
+	void _UpdateModified()
+	{
+		bool modified = fSavedText.size() != (size_t)TextLength()
+			|| fSavedText.compare(0, fSavedText.size(), Text(),
+				TextLength()) != 0;
+		if (modified != fModified) {
+			fModified = modified;
+			fOwner->_TextChanged();
+		}
+	}
+
 	MergeFileView* fOwner;
 	DifferenceTextView* fOther;
 	std::vector<LineRange> fDifferenceRanges;
@@ -750,6 +784,8 @@ private:
 	bool fHasMergeUndo;
 	int32 fMergeOffset;
 	std::string fMergeText;
+	std::string fSavedText;
+	bool fModified;
 	bool fSyncing;
 };
 
@@ -1105,7 +1141,9 @@ MergeFileView::MergeFileView(const char* name)
 	fFilePanels{NULL, NULL},
 	fTextViews{NULL, NULL},
 	fLinksView(NULL),
+	fActiveSide(-1),
 	fDiffUpdatePending(false),
+	fDiffNeedsUpdate(false),
 	fIgnoreWhitespace(false)
 {
 	SetResizingMode(B_FOLLOW_ALL);
@@ -1210,6 +1248,7 @@ void
 MergeFileView::AttachedToWindow()
 {
 	BView::AttachedToWindow();
+	_UpdateTabLabel();
 	BMessenger target(this);
 	for (int32 side = 0; side < 2; side++) {
 		if (fFilePanels[side] != NULL)
@@ -1222,6 +1261,19 @@ MergeFileView::AttachedToWindow()
 			}
 		}
 	}
+	if (fDiffNeedsUpdate)
+		_RequestDiffUpdate();
+}
+
+
+void
+MergeFileView::DetachedFromWindow()
+{
+	if (fDiffUpdatePending) {
+		fDiffUpdatePending = false;
+		fDiffNeedsUpdate = true;
+	}
+	BView::DetachedFromWindow();
 }
 
 
@@ -1293,11 +1345,136 @@ MergeFileView::SetIgnoreWhitespace(bool ignoreWhitespace)
 	_RequestDiffUpdate();
 }
 
+bool
+MergeFileView::HasDifferences() const
+{
+	return !fDiffUpdatePending && !fDiffNeedsUpdate && fLinksView != NULL
+		&& !fLinksView->Chunks().empty();
+}
+
+
+void
+MergeFileView::NavigateDifference(bool forward)
+{
+	if (!HasDifferences()) {
+		fprintf(stderr, "Cannot navigate without file differences\n");
+		return;
+	}
+	const std::vector<DifferenceChunk>& chunks = fLinksView->Chunks();
+	int32 side = fActiveSide >= 0 ? fActiveSide : 0;
+	int32 index = 0;
+	if (fActiveSide >= 0) {
+		int32 start;
+		int32 end;
+		fTextViews[side]->GetSelection(&start, &end);
+		int32 position = forward ? end : start;
+		if (forward) {
+			for (size_t i = 0; i < chunks.size(); i++) {
+				if (chunks[i].bytes[side].start > position) {
+					index = (int32)i;
+					break;
+				}
+			}
+		} else {
+			index = (int32)chunks.size() - 1;
+			for (int32 i = (int32)chunks.size() - 1; i >= 0; i--) {
+				if (chunks[i].bytes[side].start < position) {
+					index = i;
+					break;
+				}
+			}
+		}
+	}
+	DifferenceTextView* view = fTextViews[side];
+	int32 offset = chunks[index].bytes[side].start;
+	view->MakeFocus();
+	view->Select(offset, offset);
+	view->ScrollToSelection();
+	float lineHeight = 0.0f;
+	BPoint point = view->PointAt(offset, &lineHeight);
+	view->ScrollTo(BPoint(view->Bounds().left,
+		point.y + lineHeight / 2.0f - (view->Bounds().Height() + 1.0f) / 2.0f));
+}
+
+bool
+MergeFileView::ActivePaneModified() const
+{
+	return PaneModified(fActiveSide);
+}
+
+
+const char*
+MergeFileView::ActiveFilePath() const
+{
+	return FilePath(fActiveSide);
+}
+
+
+status_t
+MergeFileView::SaveActiveFile()
+{
+	return SaveFile(fActiveSide);
+}
+
+
+bool
+MergeFileView::PaneModified(int32 side) const
+{
+	return side >= 0 && side < 2 && fTextViews[side]->IsModified();
+}
+
+
+const char*
+MergeFileView::FilePath(int32 side) const
+{
+	return side >= 0 && side < 2 ? fLoadedPaths[side].String() : "";
+}
+
+
+status_t
+MergeFileView::SaveFile(int32 side)
+{
+	if (!PaneModified(side))
+		return B_BAD_VALUE;
+
+	const char* path = FilePath(side);
+	if (path[0] == '\0') {
+		fprintf(stderr, "Cannot save a pane without a loaded file path\n");
+		return B_ENTRY_NOT_FOUND;
+	}
+
+	BFile file(path, B_WRITE_ONLY);
+	status_t status = file.InitCheck();
+	DifferenceTextView* text = fTextViews[side];
+	int32 length = text->TextLength();
+	int32 offset = 0;
+	while (status == B_OK && offset < length) {
+		ssize_t written = file.Write(text->Text() + offset, length - offset);
+		if (written <= 0)
+			status = written < 0 ? (status_t)written : B_IO_ERROR;
+		else
+			offset += written;
+	}
+	if (status == B_OK)
+		status = file.SetSize(length);
+	if (status == B_OK)
+		status = file.Sync();
+	if (status != B_OK) {
+		fprintf(stderr, "Unable to save file '%s': %d\n", path, status);
+		return status;
+	}
+
+	text->MarkSaved();
+	_TextChanged();
+	return B_OK;
+}
+
 
 void
 MergeFileView::_LoadComparison()
 {
 	BString contents[2];
+	BString loadedPaths[2];
 	bool hasPath = false;
 	for (int32 side = 0; side < 2; side++) {
 		const char* path = fFileFields[side]->Text();
@@ -1305,7 +1482,15 @@ MergeFileView::_LoadComparison()
 			continue;
 
 		hasPath = true;
-		status_t status = LoadFileContents(path, &contents[side]);
+		BPath loadedPath;
+		status_t status = loadedPath.SetTo(path);
+		if (status != B_OK) {
+			fprintf(stderr, "Unable to resolve comparison path '%s': %d\n",
+				path, status);
+			return;
+		}
+		loadedPaths[side] = loadedPath.Path();
+		status = LoadFileContents(loadedPaths[side].String(), &contents[side]);
 		if (status != B_OK)
 			return;
 	}
@@ -1315,11 +1500,12 @@ MergeFileView::_LoadComparison()
 	}
 
 	for (int32 side = 0; side < 2; side++) {
+		fLoadedPaths[side] = loadedPaths[side];
 		fTextViews[side]->SetContents(contents[side].String(),
 			contents[side].Length());
 		fTextViews[side]->ScrollTo(B_ORIGIN);
 	}
-	_UpdateTabLabel();
+	_TextChanged();
 	_RequestDiffUpdate();
 
 	BMessage recent(M_RECORD_RECENT_FILE_DIFF);
@@ -1335,25 +1521,55 @@ MergeFileView::_LoadComparison()
 	}
 }
 
+void
+MergeFileView::_TextChanged()
+{
+	MergeWindow* window = dynamic_cast<MergeWindow*>(Window());
+	if (window != NULL) {
+		_UpdateTabLabel();
+		window->UpdateSaveState();
+	}
+}
+
+
+void
+MergeFileView::_SetActiveTextView(DifferenceTextView* view)
+{
+	for (int32 side = 0; side < 2; side++) {
+		if (fTextViews[side] == view) {
+			fActiveSide = side;
+			MergeWindow* window = dynamic_cast<MergeWindow*>(Window());
+			if (window != NULL)
+				window->UpdateSaveState();
+			return;
+		}
+	}
+}
+
 
 void
 MergeFileView::_RequestDiffUpdate()
 {
 	if (fLinksView != NULL)
 		fLinksView->SetChunks({});
+	MergeWindow* window = dynamic_cast<MergeWindow*>(Window());
+	if (window != NULL)
+		window->UpdateNavigationState();
 	if (fDiffUpdatePending)
 		return;
 
 	BLooper* looper = Looper();
 	if (looper == NULL) {
-		fprintf(stderr, "Cannot recompute file differences before attachment\n");
+		fDiffNeedsUpdate = true;
 		return;
 	}
 
+	fDiffNeedsUpdate = false;
 	fDiffUpdatePending = true;
 	status_t status = looper->PostMessage(RECOMPUTE_DIFF, this);
 	if (status != B_OK) {
 		fDiffUpdatePending = false;
+		fDiffNeedsUpdate = true;
 		fprintf(stderr, "Unable to post file difference update: %d\n", status);
 	}
 }
@@ -1370,6 +1586,9 @@ MergeFileView::_RecomputeDiff()
 	fTextViews[1]->SetDifferenceData(result.rightDifferences,
 		result.rightToLeft);
 	fLinksView->SetChunks(result.chunks);
+	MergeWindow* window = dynamic_cast<MergeWindow*>(Window());
+	if (window != NULL)
+		window->UpdateNavigationState();
 }
 
 
@@ -1421,7 +1640,7 @@ MergeFileView::_MergeChunk(int32 index, int32 sourceSide)
 void
 MergeFileView::_UpdateTabLabel()
 {
-	const char* paths[2] = {fFileFields[0]->Text(), fFileFields[1]->Text()};
+	const char* paths[2] = {fLoadedPaths[0].String(), fLoadedPaths[1].String()};
 	BPath pathObjects[2];
 	const char* leaves[2] = {"", ""};
 	for (int32 side = 0; side < 2; side++) {
@@ -1459,7 +1678,9 @@ MergeFileView::_UpdateTabLabel()
 
 		// TODO: should be improved to have the names of the parent directories first, like:
 		// [cosmoe : haiku] ByteOrder.h
-		BString label(leaves[0]);
+		BString label(leaves[0][0] != '\0' ? leaves[0] : "File Comparison");
+		if (fTextViews[0]->IsModified() || fTextViews[1]->IsModified())
+			label << "*";
 		tab->SetLabel(label.String());
 		return;
 	}
