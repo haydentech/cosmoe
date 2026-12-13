@@ -25,6 +25,11 @@
 #include <TextView.h>
 #include <Window.h>
 
+#ifdef _WIN32
+#include <direct.h>
+#include <io.h>
+#endif
+
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -1124,12 +1129,46 @@ private:
 	bool fReady;
 };
 
+#ifdef _WIN32
+// MinGW has no mkdtemp() and its mkdir() takes no mode. Make the folder with
+// mkstemp() first, which gives a unique name, then replace the file with a
+// directory.
+static bool
+MakeTemporaryDirectory(char* path)
+{
+	int fd = mkstemp(path);
+	if (fd < 0)
+		return false;
+	close(fd);
+	unlink(path);
+	return _mkdir(path) == 0;
+}
+
+static bool
+MakeDirectory(const char* path)
+{
+	return _mkdir(path) == 0;
+}
+#else
+static bool
+MakeTemporaryDirectory(char* path)
+{
+	return mkdtemp(path) != NULL;
+}
+
+static bool
+MakeDirectory(const char* path)
+{
+	return mkdir(path, 0700) == 0;
+}
+#endif
+
 class TemporaryFolder {
 public:
 	TemporaryFolder()
 	{
 		std::strcpy(fPath, "/tmp/mergify-navigation-XXXXXX");
-		fReady = mkdtemp(fPath) != NULL;
+		fReady = MakeTemporaryDirectory(fPath);
 	}
 
 	~TemporaryFolder()
@@ -1148,7 +1187,7 @@ public:
 	bool AddDirectory(const char* name)
 	{
 		std::string path = std::string(fPath) + "/" + name;
-		if (!fReady || mkdir(path.c_str(), 0700) != 0)
+		if (!fReady || !MakeDirectory(path.c_str()))
 			return false;
 		fDirectories.push_back(path);
 		return true;
