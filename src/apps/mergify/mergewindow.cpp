@@ -131,9 +131,9 @@ CreateIconTab(const char* label, const char* iconName, bool closeable)
 
 class MergeTabView : public BIconTabView {
 public:
-	MergeTabView(BRect frame)
+	MergeTabView()
 		:
-		BIconTabView(frame, "tab_view", B_WIDTH_FROM_LABEL)
+		BIconTabView("tab_view", B_WIDTH_FROM_LABEL)
 	{
 	}
 
@@ -278,7 +278,7 @@ void MergeWindow::Populate()
 	SetupMenus();
 	SetupToolBar();
 
-	BIconTabView* tabView = new MergeTabView(Bounds());
+	BIconTabView* tabView = new MergeTabView();
 
 	tabView->SetBorder(B_PLAIN_BORDER);
 
