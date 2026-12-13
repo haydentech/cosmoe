@@ -26,6 +26,7 @@ public:
 			void		LoadFiles(const char* leftPath,
 							const char* rightPath);
 			void		SetIgnoreWhitespace(bool ignoreWhitespace);
+			void		SetShowWhitespace(bool showWhitespace);
 			bool		ActivePaneModified() const;
 			const char*	ActiveFilePath() const;
 			status_t	SaveActiveFile();
@@ -59,6 +60,7 @@ private:
 	bool				fDiffUpdatePending;
 	bool				fDiffNeedsUpdate;
 	bool				fIgnoreWhitespace;
+	bool				fShowWhitespace;
 };
 
 #endif

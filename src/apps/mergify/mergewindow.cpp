@@ -41,6 +41,7 @@ const int SHOW_FILE_PANEL = 'SHFP';
 const int SHOW_SAVE_PANEL = 'SHSP';
 
 const uint32 TOGGLE_IGNORE_WHITESPACE = 'IgWs';
+const uint32 TOGGLE_SHOW_WHITESPACE = 'SwWs';
 const uint32 OPEN_RECENT_FILE = 'OpRF';
 const uint32 OPEN_RECENT_FOLDER = 'OpRG';
 
@@ -374,6 +375,9 @@ void MergeWindow::SetupMenus()
 	fIgnoreWhitespaceItem = new BMenuItem("Ignore White Space",
 		new BMessage(TOGGLE_IGNORE_WHITESPACE));
 	optionsMenu->AddItem(fIgnoreWhitespaceItem);
+	fShowWhitespaceItem = new BMenuItem("Show Whitespace",
+		new BMessage(TOGGLE_SHOW_WHITESPACE));
+	optionsMenu->AddItem(fShowWhitespaceItem);
 	mMenuBar->AddItem(optionsMenu);
 
 	mMenuBar->SetTargetForItems(this);
@@ -456,6 +460,10 @@ void MergeWindow::MessageReceived(BMessage* message)
 	switch(message->what)
 	{
 		case B_UNDO:
+		case B_CUT:
+		case B_COPY:
+		case B_PASTE:
+		case B_SELECT_ALL:
 		{
 			BTextView* textView = dynamic_cast<BTextView*>(CurrentFocus());
 			if (textView != NULL)
@@ -513,6 +521,7 @@ void MergeWindow::MessageReceived(BMessage* message)
 			tabView->AddTab(fileView,
 				CreateIconTab("File Comparison", "document_icon", true));
 			fileView->SetIgnoreWhitespace(fIgnoreWhitespace);
+			fileView->SetShowWhitespace(fShowWhitespace);
 			tabView->Select(tabView->CountTabs() - 1);
 			const char* leftPath = "";
 			const char* rightPath = "";
@@ -602,6 +611,27 @@ void MergeWindow::MessageReceived(BMessage* message)
 					= dynamic_cast<MergeFileView*>(tabView->ViewForTab(i));
 				if (fileView != NULL)
 					fileView->SetIgnoreWhitespace(fIgnoreWhitespace);
+			}
+			break;
+		}
+
+		case TOGGLE_SHOW_WHITESPACE:
+		{
+			fShowWhitespace = !fShowWhitespace;
+			fShowWhitespaceItem->SetMarked(fShowWhitespace);
+
+			BIconTabView* tabView
+				= dynamic_cast<BIconTabView*>(FindView("tab_view"));
+			if (tabView == NULL) {
+				fprintf(stderr, "Unable to find tab view for display options\n");
+				break;
+			}
+
+			for (int32 i = 0; i < tabView->CountTabs(); i++) {
+				MergeFileView* fileView
+					= dynamic_cast<MergeFileView*>(tabView->ViewForTab(i));
+				if (fileView != NULL)
+					fileView->SetShowWhitespace(fShowWhitespace);
 			}
 			break;
 		}

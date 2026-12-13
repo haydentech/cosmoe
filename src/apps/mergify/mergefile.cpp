@@ -67,15 +67,36 @@ struct LineRange {
 	int32 end;
 };
 
+enum ChunkKind {
+	kChangedChunk,
+	kInsertedChunk
+};
+
+
+// Colors as used by Meld: changed lines are blue, inserted lines are green,
+// and changed characters use a stronger blue.
+const rgb_color kChangedLineColor = {188, 221, 255, 255};
+const rgb_color kChangedCharacterColor = {139, 193, 255, 255};
+const rgb_color kInsertedLineColor = {208, 255, 164, 255};
+const rgb_color kWhitespaceColor = {130, 130, 130, 255};
+const rgb_color kChangedBorderColor = {120, 170, 230, 255};
+const rgb_color kInsertedBorderColor = {128, 195, 90, 255};
+
+
 struct DifferenceChunk {
 	LineRange lines[2];
 	LineRange bytes[2];
+	ChunkKind kind;
 };
 
 
 struct DiffResult {
 	std::vector<LineRange> leftDifferences;
 	std::vector<LineRange> rightDifferences;
+	std::vector<LineRange> leftInsertions;
+	std::vector<LineRange> rightInsertions;
+	std::vector<LineRange> leftCharacterDifferences;
+	std::vector<LineRange> rightCharacterDifferences;
 	std::vector<DifferenceChunk> chunks;
 	std::vector<float> leftToRight;
 	std::vector<float> rightToLeft;
@@ -137,6 +158,187 @@ LinesEqual(const TextLine& left, const TextLine& right,
 		leftIndex++;
 		rightIndex++;
 	}
+}
+
+
+int64
+LineSimilarity(const TextLine& left, const TextLine& right)
+{
+	int32 prefix = 0;
+	while (prefix < left.length && prefix < right.length
+		&& left.text[prefix] == right.text[prefix]) {
+		prefix++;
+	}
+	int32 suffix = 0;
+	while (suffix < left.length - prefix && suffix < right.length - prefix
+		&& left.text[left.length - suffix - 1]
+			== right.text[right.length - suffix - 1]) {
+		suffix++;
+	}
+	return (int64)prefix + suffix;
+}
+
+
+void
+AppendCharacterRange(std::vector<LineRange>& ranges, const TextLine& line,
+	int32 start, int32 end)
+{
+	start = std::max(0, std::min(start, line.length));
+	end = std::max(start, std::min(end, line.length));
+	if (start == end)
+		return;
+
+	int32 absoluteStart = line.offset + start;
+	int32 absoluteEnd = line.offset + end;
+	if (!ranges.empty() && ranges.back().end == absoluteStart) {
+		ranges.back().end = absoluteEnd;
+		return;
+	}
+	ranges.push_back({absoluteStart, absoluteEnd});
+}
+
+
+// Myers difference on the bytes of two lines. The returned matches use
+// line-local offsets.
+bool
+FindCharacterMatches(const char* left, int32 leftLength, const char* right,
+	int32 rightLength, std::vector<std::pair<int32, int32>>& matches)
+{
+	if (leftLength == 0 || rightLength == 0)
+		return true;
+
+	// Keep the trace small; very long differing lines get one highlight.
+	int64 maxDistance64 = (int64)leftLength + rightLength;
+	if (maxDistance64 > 1024)
+		return false;
+	int32 maxDistance = (int32)maxDistance64;
+
+	std::vector<std::vector<int32>> trace;
+	int32 finalDistance = -1;
+	for (int32 distance = 0; distance <= maxDistance; distance++) {
+		std::vector<int32> current(distance + 1);
+		bool found = false;
+		for (int32 i = 0; i <= distance; i++) {
+			int32 diagonal = -distance + 2 * i;
+			int32 x;
+			if (distance == 0) {
+				x = 0;
+			} else {
+				const std::vector<int32>& previous = trace.back();
+				auto previousX = [&previous, distance](int32 previousDiagonal) {
+					return previous[(previousDiagonal + distance - 1) / 2];
+				};
+
+				if (diagonal == -distance) {
+					x = previousX(diagonal + 1);
+				} else if (diagonal == distance) {
+					x = previousX(diagonal - 1) + 1;
+				} else if (previousX(diagonal - 1)
+					< previousX(diagonal + 1)) {
+					x = previousX(diagonal + 1);
+				} else {
+					x = previousX(diagonal - 1) + 1;
+				}
+			}
+
+			int32 y = x - diagonal;
+			while (x < leftLength && y < rightLength && left[x] == right[y]) {
+				x++;
+				y++;
+			}
+			current[i] = x;
+			if (x >= leftLength && y >= rightLength) {
+				found = true;
+				break;
+			}
+		}
+
+		trace.push_back(std::move(current));
+		if (found) {
+			finalDistance = distance;
+			break;
+		}
+	}
+
+	if (finalDistance < 0)
+		return false;
+
+	int32 x = leftLength;
+	int32 y = rightLength;
+	std::vector<std::pair<int32, int32>> reversedMatches;
+	for (int32 distance = finalDistance; distance > 0; distance--) {
+		int32 diagonal = x - y;
+		const std::vector<int32>& previous = trace[distance - 1];
+		auto previousX = [&previous, distance](int32 previousDiagonal) {
+			return previous[(previousDiagonal + distance - 1) / 2];
+		};
+
+		int32 previousDiagonal;
+		if (diagonal == -distance
+			|| (diagonal != distance
+				&& previousX(diagonal - 1) < previousX(diagonal + 1))) {
+			previousDiagonal = diagonal + 1;
+		} else {
+			previousDiagonal = diagonal - 1;
+		}
+
+		int32 previousLeft = previousX(previousDiagonal);
+		int32 previousRight = previousLeft - previousDiagonal;
+		while (x > previousLeft && y > previousRight) {
+			reversedMatches.emplace_back(x - 1, y - 1);
+			x--;
+			y--;
+		}
+		if (x == previousLeft)
+			y--;
+		else
+			x--;
+	}
+
+	matches.assign(reversedMatches.rbegin(), reversedMatches.rend());
+	return true;
+}
+
+
+void
+FindCharacterDifferences(const TextLine& left, const TextLine& right,
+	std::vector<LineRange>& leftRanges, std::vector<LineRange>& rightRanges)
+{
+	int32 prefix = 0;
+	while (prefix < left.length && prefix < right.length
+		&& left.text[prefix] == right.text[prefix]) {
+		prefix++;
+	}
+	int32 suffix = 0;
+	while (suffix < left.length - prefix && suffix < right.length - prefix
+		&& left.text[left.length - suffix - 1]
+			== right.text[right.length - suffix - 1]) {
+		suffix++;
+	}
+
+	int32 leftMiddleEnd = left.length - suffix;
+	int32 rightMiddleEnd = right.length - suffix;
+	std::vector<std::pair<int32, int32>> matches;
+	if (!FindCharacterMatches(left.text + prefix, leftMiddleEnd - prefix,
+			right.text + prefix, rightMiddleEnd - prefix, matches)) {
+		AppendCharacterRange(leftRanges, left, prefix, leftMiddleEnd);
+		AppendCharacterRange(rightRanges, right, prefix, rightMiddleEnd);
+		return;
+	}
+
+	int32 leftCursor = 0;
+	int32 rightCursor = 0;
+	for (const std::pair<int32, int32>& match : matches) {
+		AppendCharacterRange(leftRanges, left, prefix + leftCursor,
+			prefix + match.first);
+		AppendCharacterRange(rightRanges, right, prefix + rightCursor,
+			prefix + match.second);
+		leftCursor = match.first + 1;
+		rightCursor = match.second + 1;
+	}
+	AppendCharacterRange(leftRanges, left, prefix + leftCursor, leftMiddleEnd);
+	AppendCharacterRange(rightRanges, right, prefix + rightCursor,
+		rightMiddleEnd);
 }
 
 
@@ -426,16 +628,84 @@ ComputeLineDiff(const char* leftText, int32 leftLength,
 			int32 length) {
 			return index < (int32)lines.size() ? lines[index].offset : length;
 		};
+		bool inserted = leftCursor == leftEnd || rightCursor == rightEnd;
 		DifferenceChunk chunk = {
 			{{leftCursor, leftEnd}, {rightCursor, rightEnd}},
 			{{offset(left, leftCursor, leftLength), offset(left, leftEnd, leftLength)},
-				{offset(right, rightCursor, rightLength), offset(right, rightEnd, rightLength)}}
+				{offset(right, rightCursor, rightLength), offset(right, rightEnd, rightLength)}},
+			inserted ? kInsertedChunk : kChangedChunk
 		};
 		result.chunks.push_back(chunk);
+		std::vector<LineRange>& leftLines = inserted
+			? result.leftInsertions : result.leftDifferences;
+		std::vector<LineRange>& rightLines = inserted
+			? result.rightInsertions : result.rightDifferences;
 		if (leftCursor < leftEnd)
-			result.leftDifferences.push_back(chunk.lines[0]);
+			leftLines.push_back(chunk.lines[0]);
 		if (rightCursor < rightEnd)
-			result.rightDifferences.push_back(chunk.lines[1]);
+			rightLines.push_back(chunk.lines[1]);
+
+		// An inserted block has nothing to compare on the other side.
+		if (inserted)
+			return;
+
+		// Pair the lines that still have characters in common. Only paired
+		// lines get character differences; the others are added or removed
+		// as a whole.
+		int32 chunkLeft = leftEnd - leftCursor;
+		int32 chunkRight = rightEnd - rightCursor;
+		std::vector<int32> leftPair(chunkLeft, -1);
+		std::vector<int32> rightPair(chunkRight, -1);
+		int32 leftIndex = 0;
+		int32 rightIndex = 0;
+		while (leftIndex < chunkLeft && rightIndex < chunkRight) {
+			const TextLine& leftLine = left[leftCursor + leftIndex];
+			const TextLine& rightLine = right[rightCursor + rightIndex];
+			if (LineSimilarity(leftLine, rightLine) > 0) {
+				leftPair[leftIndex] = rightIndex;
+				rightPair[rightIndex] = leftIndex;
+				leftIndex++;
+				rightIndex++;
+				continue;
+			}
+
+			// Skip the line that does not match the other side.
+			int64 skipLeft = leftIndex + 1 < chunkLeft
+				? LineSimilarity(left[leftCursor + leftIndex + 1], rightLine)
+				: -1;
+			int64 skipRight = rightIndex + 1 < chunkRight
+				? LineSimilarity(leftLine, right[rightCursor + rightIndex + 1])
+				: -1;
+			if (skipLeft >= skipRight && leftIndex + 1 < chunkLeft)
+				leftIndex++;
+			else
+				rightIndex++;
+		}
+
+		for (int32 i = 0; i < chunkLeft; i++) {
+			const TextLine& line = left[leftCursor + i];
+			if (leftPair[i] < 0) {
+				AppendCharacterRange(result.leftCharacterDifferences, line, 0,
+					line.length);
+				continue;
+			}
+			const TextLine& other = right[rightCursor + leftPair[i]];
+			if (line.length == other.length
+				&& (line.length == 0
+					|| memcmp(line.text, other.text, line.length) == 0)) {
+				continue;
+			}
+			FindCharacterDifferences(line, other,
+				result.leftCharacterDifferences,
+				result.rightCharacterDifferences);
+		}
+		for (int32 i = 0; i < chunkRight; i++) {
+			if (rightPair[i] >= 0)
+				continue;
+			const TextLine& line = right[rightCursor + i];
+			AppendCharacterRange(result.rightCharacterDifferences, line, 0,
+				line.length);
+		}
 	};
 	for (const std::pair<int32, int32>& match : matches) {
 		addChunk(match.first, match.second);
@@ -534,6 +804,7 @@ public:
 			B_WILL_DRAW | B_PULSE_NEEDED | B_SCROLL_VIEW_AWARE),
 		fOwner(owner),
 		fOther(NULL),
+		fShowWhitespace(false),
 		fSuppressChanges(false),
 		fApplyingMerge(false),
 		fHasMergeUndo(false),
@@ -626,10 +897,23 @@ public:
 		fApplyingMerge = false;
 	}
 
-	void SetDifferenceData(const std::vector<LineRange>& ranges,
+	void SetShowWhitespace(bool showWhitespace)
+	{
+		if (fShowWhitespace == showWhitespace)
+			return;
+
+		fShowWhitespace = showWhitespace;
+		Invalidate();
+	}
+
+	void SetDifferenceData(const std::vector<LineRange>& changedLines,
+		const std::vector<LineRange>& insertedLines,
+		const std::vector<LineRange>& characterRanges,
 		const std::vector<float>& lineMap)
 	{
-		fDifferenceRanges = ranges;
+		fDifferenceRanges = changedLines;
+		fInsertedRanges = insertedLines;
+		fCharacterRanges = characterRanges;
 		fLineToPeer = lineMap;
 		Invalidate();
 	}
@@ -715,29 +999,50 @@ public:
 	{
 		BTextView::Draw(updateRect);
 
-		rgb_color differenceColor = {255, 242, 180, 255};
-		for (const LineRange& range : fDifferenceRanges) {
-			int32 firstLine = std::max(0, range.start);
-			int32 endLine = std::min(CountLines(), range.end);
-			for (int32 line = firstLine; line < endLine; line++) {
-				float height = LineHeight(line);
-				if (height <= 0.0f)
-					continue;
-				float top = PointAt(OffsetAt(line)).y;
-				BRect lineFrame(Bounds().left, top, Bounds().right,
-					top + height - 1.0f);
-				BRect drawFrame = lineFrame & updateRect;
-				if (!drawFrame.IsValid())
-					continue;
+		_DrawLineBackgrounds(fDifferenceRanges, kChangedLineColor, updateRect);
+		_DrawLineBackgrounds(fInsertedRanges, kInsertedLineColor, updateRect);
 
-				BRegion clip(drawFrame);
-				ConstrainClippingRegion(&clip);
-				SetViewColor(differenceColor);
-				BTextView::Draw(drawFrame);
-				SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
-				ConstrainClippingRegion(NULL);
+		// Paint the differing characters with a stronger shade and draw their
+		// glyphs again on top. BTextView re-clips itself while it draws, so
+		// the region cannot be used as a drawing clip here.
+		rgb_color characterColor = kChangedCharacterColor;
+		BRegion visible(updateRect & Bounds());
+		int32 selectionStart, selectionEnd;
+		GetSelection(&selectionStart, &selectionEnd);
+
+		// Leave the caret column unpainted; the fill would hide it.
+		BRect caretRect;
+		bool hasCaret = IsFocus() && selectionStart == selectionEnd;
+		if (hasCaret) {
+			float height = 0.0f;
+			BPoint point = PointAt(selectionStart, &height);
+			caretRect.Set(point.x, point.y, point.x, point.y + height - 1.0f);
+		}
+
+		for (const LineRange& range : fCharacterRanges) {
+			BRegion region;
+			GetTextRegion(range.start, range.end, &region);
+			region.IntersectWith(&visible);
+			if (hasCaret)
+				region.Exclude(caretRect);
+			if (region.CountRects() == 0)
+				continue;
+
+			SetHighColor(characterColor);
+			FillRegion(&region, B_SOLID_HIGH);
+			_DrawCharacterText(range.start, range.end);
+
+			// The fill removed the inverted selection; put it back.
+			bool active = Window() != NULL && Window()->IsActive();
+			if (active && selectionStart < selectionEnd
+				&& selectionStart < range.end && selectionEnd > range.start) {
+				Highlight(std::max(selectionStart, range.start),
+					std::min(selectionEnd, range.end));
 			}
 		}
+
+		if (fShowWhitespace)
+			_DrawWhitespace();
 	}
 
 protected:
@@ -765,6 +1070,156 @@ protected:
 	}
 
 private:
+	void _DrawLineBackgrounds(const std::vector<LineRange>& ranges,
+		rgb_color color, BRect updateRect)
+	{
+		for (const LineRange& range : ranges) {
+			int32 firstLine = std::max(0, range.start);
+			int32 endLine = std::min(CountLines(), range.end);
+			for (int32 line = firstLine; line < endLine; line++) {
+				float height = LineHeight(line);
+				if (height <= 0.0f)
+					continue;
+				float top = PointAt(OffsetAt(line)).y;
+				BRect lineFrame(Bounds().left, top, Bounds().right,
+					top + height - 1.0f);
+				BRect drawFrame = lineFrame & updateRect;
+				if (!drawFrame.IsValid())
+					continue;
+
+				BRegion clip(drawFrame);
+				ConstrainClippingRegion(&clip);
+				SetViewColor(color);
+				BTextView::Draw(drawFrame);
+				SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
+				ConstrainClippingRegion(NULL);
+			}
+		}
+	}
+
+	// Draw the text of a character difference again, on top of the darker
+	// highlight. Tab stops are handled by drawing each segment separately.
+	void _DrawCharacterText(int32 start, int32 end)
+	{
+		const char* text = Text();
+		int32 length = TextLength();
+		end = std::min(end, length);
+		if (start >= end)
+			return;
+
+		BFont font;
+		rgb_color color;
+		GetFontAndColor(start, &font, &color);
+		font_height metrics;
+		font.GetHeight(&metrics);
+
+		SetFont(&font);
+		SetHighColor(color);
+		SetDrawingMode(B_OP_OVER);
+
+		int32 position = start;
+		while (position < end) {
+			if (text[position] == '\t') {
+				position++;
+				continue;
+			}
+
+			int32 segmentEnd = position;
+			while (segmentEnd < end && text[segmentEnd] != '\t')
+				segmentEnd++;
+			// Keep whole UTF-8 characters, so the drawn text stays valid.
+			while (segmentEnd < length
+				&& ((unsigned char)text[segmentEnd] & 0xC0) == 0x80) {
+				segmentEnd++;
+			}
+
+			int32 segmentStart = position;
+			while (segmentStart > 0
+				&& ((unsigned char)text[segmentStart] & 0xC0) == 0x80) {
+				segmentStart--;
+			}
+
+			int32 count = segmentEnd - segmentStart;
+			if (count > 0) {
+				BPoint point = PointAt(segmentStart);
+				MovePenTo(point.x, point.y + metrics.ascent + 1.0f);
+				DrawString(text + segmentStart, count);
+			}
+			position = segmentEnd;
+		}
+
+		SetDrawingMode(B_OP_COPY);
+	}
+
+	// Mark spaces with a dot, tabs and line ends with an arrow, like Meld does.
+	void _DrawWhitespace()
+	{
+		const char* text = Text();
+		int32 length = TextLength();
+		int32 lineCount = CountLines();
+		if (length == 0 || lineCount == 0)
+			return;
+
+		BFont font;
+		GetFont(&font);
+		font_height metrics;
+		font.GetHeight(&metrics);
+
+		int32 firstLine = std::max(0, LineAt(BPoint(0, Bounds().top)));
+		int32 lastLine = std::min(lineCount - 1,
+			LineAt(BPoint(0, Bounds().bottom)));
+
+		SetHighColor(kWhitespaceColor);
+		for (int32 line = firstLine; line <= lastLine; line++) {
+			int32 start = OffsetAt(line);
+			int32 end = line + 1 < lineCount ? OffsetAt(line + 1) : length;
+			if (end <= start)
+				continue;
+
+			float height = LineHeight(line);
+			if (height <= 0.0f)
+				continue;
+			float top = PointAt(start).y;
+			float y = floorf(top + metrics.ascent);
+			float lineEnd = PointAt(start).x + LineWidth(line);
+
+			for (int32 offset = start; offset < end; offset++) {
+				char c = text[offset];
+				if (c != ' ' && c != '\t')
+					continue;
+
+				float left = PointAt(offset).x;
+				float right = offset + 1 < end ? PointAt(offset + 1).x
+					: lineEnd;
+				if (right <= left)
+					continue;
+
+				if (c == ' ') {
+					float x = floorf((left + right) / 2.0f);
+					FillRect(BRect(x, y, x + 1.0f, y + 1.0f));
+					continue;
+				}
+
+				// Tab: a line up to the next tab stop, with an arrow tip.
+				StrokeLine(BPoint(left + 1.0f, y), BPoint(right - 1.0f, y));
+				StrokeLine(BPoint(right - 3.0f, y - 2.0f),
+					BPoint(right - 1.0f, y));
+				StrokeLine(BPoint(right - 3.0f, y + 2.0f),
+					BPoint(right - 1.0f, y));
+			}
+
+			if (text[end - 1] == '\n') {
+				// Line end: an arrow that points back to the text.
+				float x = lineEnd + 2.0f;
+				StrokeLine(BPoint(x, y), BPoint(x + 7.0f, y));
+				StrokeLine(BPoint(x, y), BPoint(x + 2.0f, y - 2.0f));
+				StrokeLine(BPoint(x, y), BPoint(x + 2.0f, y + 2.0f));
+				StrokeLine(BPoint(x + 7.0f, y - 3.0f),
+					BPoint(x + 7.0f, y + 1.0f));
+			}
+		}
+	}
+
 	void _UpdateModified()
 	{
 		bool modified = fSavedText.size() != (size_t)TextLength()
@@ -778,7 +1233,10 @@ private:
 
 	MergeFileView* fOwner;
 	DifferenceTextView* fOther;
+	bool fShowWhitespace;
 	std::vector<LineRange> fDifferenceRanges;
+	std::vector<LineRange> fInsertedRanges;
+	std::vector<LineRange> fCharacterRanges;
 	std::vector<float> fLineToPeer;
 	bool fSuppressChanges;
 	bool fApplyingMerge;
@@ -865,10 +1323,11 @@ public:
 			shape.BezierTo(BPoint(middle, bottom[1]), BPoint(middle, bottom[0]),
 				BPoint(left, bottom[0]));
 			shape.Close();
+			bool inserted = fChunks[i].kind == kInsertedChunk;
 			MovePenTo(B_ORIGIN);
-			SetHighColor(255, 242, 180);
+			SetHighColor(inserted ? kInsertedLineColor : kChangedLineColor);
 			FillShape(&shape);
-			SetHighColor(207, 164, 64);
+			SetHighColor(inserted ? kInsertedBorderColor : kChangedBorderColor);
 			StrokeShape(&shape);
 		}
 		for (size_t i = 0; i < fChunks.size(); i++) {
@@ -1145,7 +1604,8 @@ MergeFileView::MergeFileView(const char* name)
 	fActiveSide(-1),
 	fDiffUpdatePending(false),
 	fDiffNeedsUpdate(false),
-	fIgnoreWhitespace(false)
+	fIgnoreWhitespace(false),
+	fShowWhitespace(false)
 {
 	SetResizingMode(B_FOLLOW_ALL);
 	SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
@@ -1344,6 +1804,18 @@ MergeFileView::SetIgnoreWhitespace(bool ignoreWhitespace)
 
 	fIgnoreWhitespace = ignoreWhitespace;
 	_RequestDiffUpdate();
+}
+
+
+void
+MergeFileView::SetShowWhitespace(bool showWhitespace)
+{
+	if (fShowWhitespace == showWhitespace)
+		return;
+
+	fShowWhitespace = showWhitespace;
+	fTextViews[0]->SetShowWhitespace(showWhitespace);
+	fTextViews[1]->SetShowWhitespace(showWhitespace);
 }
 
 bool
@@ -1583,8 +2055,10 @@ MergeFileView::_RecomputeDiff()
 		fTextViews[0]->TextLength(), fTextViews[1]->Text(),
 		fTextViews[1]->TextLength(), fIgnoreWhitespace);
 	fTextViews[0]->SetDifferenceData(result.leftDifferences,
+		result.leftInsertions, result.leftCharacterDifferences,
 		result.leftToRight);
 	fTextViews[1]->SetDifferenceData(result.rightDifferences,
+		result.rightInsertions, result.rightCharacterDifferences,
 		result.rightToLeft);
 	fLinksView->SetChunks(result.chunks);
 	MergeWindow* window = dynamic_cast<MergeWindow*>(Window());
