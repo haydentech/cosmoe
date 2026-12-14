@@ -42,6 +42,7 @@ const int SHOW_SAVE_PANEL = 'SHSP';
 
 const uint32 TOGGLE_IGNORE_WHITESPACE = 'IgWs';
 const uint32 TOGGLE_SHOW_WHITESPACE = 'SwWs';
+const uint32 TOGGLE_SHOW_LINE_NUMBERS = 'SwLn';
 const uint32 OPEN_RECENT_FILE = 'OpRF';
 const uint32 OPEN_RECENT_FOLDER = 'OpRG';
 
@@ -378,6 +379,9 @@ void MergeWindow::SetupMenus()
 	fShowWhitespaceItem = new BMenuItem("Show Whitespace",
 		new BMessage(TOGGLE_SHOW_WHITESPACE));
 	optionsMenu->AddItem(fShowWhitespaceItem);
+	fShowLineNumbersItem = new BMenuItem("Show Line Numbers",
+		new BMessage(TOGGLE_SHOW_LINE_NUMBERS));
+	optionsMenu->AddItem(fShowLineNumbersItem);
 	mMenuBar->AddItem(optionsMenu);
 
 	mMenuBar->SetTargetForItems(this);
@@ -542,6 +546,7 @@ void MergeWindow::MessageReceived(BMessage* message)
 				CreateIconTab("File Comparison", "document_icon", true));
 			fileView->SetIgnoreWhitespace(fIgnoreWhitespace);
 			fileView->SetShowWhitespace(fShowWhitespace);
+			fileView->SetShowLineNumbers(fShowLineNumbers);
 			tabView->Select(tabView->CountTabs() - 1);
 			const char* leftPath = "";
 			const char* rightPath = "";
@@ -652,6 +657,27 @@ void MergeWindow::MessageReceived(BMessage* message)
 					= dynamic_cast<MergeFileView*>(tabView->ViewForTab(i));
 				if (fileView != NULL)
 					fileView->SetShowWhitespace(fShowWhitespace);
+			}
+			break;
+		}
+
+		case TOGGLE_SHOW_LINE_NUMBERS:
+		{
+			fShowLineNumbers = !fShowLineNumbers;
+			fShowLineNumbersItem->SetMarked(fShowLineNumbers);
+
+			BIconTabView* tabView
+				= dynamic_cast<BIconTabView*>(FindView("tab_view"));
+			if (tabView == NULL) {
+				fprintf(stderr, "Unable to find tab view for display options\n");
+				break;
+			}
+
+			for (int32 i = 0; i < tabView->CountTabs(); i++) {
+				MergeFileView* fileView
+					= dynamic_cast<MergeFileView*>(tabView->ViewForTab(i));
+				if (fileView != NULL)
+					fileView->SetShowLineNumbers(fShowLineNumbers);
 			}
 			break;
 		}

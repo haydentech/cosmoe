@@ -54,9 +54,11 @@ private:
 		BToolBar*		mToolBar;
 		BMenuItem*		fIgnoreWhitespaceItem = NULL;
 		BMenuItem*		fShowWhitespaceItem = NULL;
+		BMenuItem*		fShowLineNumbersItem = NULL;
 		BMenuItem*		fSaveItem = NULL;
 		bool			fIgnoreWhitespace = false;
 		bool			fShowWhitespace = false;
+		bool			fShowLineNumbers = false;
 		BListView*		fRecentFileList = NULL;
 		BListView*		fRecentFolderList = NULL;
 		BString			fRecentFileLeft[kRecentDiffLimit];

@@ -79,6 +79,7 @@ const rgb_color kChangedLineColor = {188, 221, 255, 255};
 const rgb_color kChangedCharacterColor = {139, 193, 255, 255};
 const rgb_color kInsertedLineColor = {208, 255, 164, 255};
 const rgb_color kWhitespaceColor = {180, 180, 180, 255};
+const rgb_color kLineNumberColor = {128, 128, 128, 255};
 const rgb_color kChangedBorderColor = {120, 170, 230, 255};
 const rgb_color kInsertedBorderColor = {128, 195, 90, 255};
 
@@ -805,6 +806,8 @@ public:
 		fOwner(owner),
 		fOther(NULL),
 		fShowWhitespace(false),
+		fShowLineNumbers(false),
+		fLineNumberWidth(0.0f),
 		fSuppressChanges(false),
 		fApplyingMerge(false),
 		fHasMergeUndo(false),
@@ -840,6 +843,7 @@ public:
 		fSavedText.assign(Text(), TextLength());
 		fModified = false;
 		fSuppressChanges = false;
+		_UpdateLineNumberWidth();
 	}
 
 	bool IsModified() const { return fModified; }
@@ -931,6 +935,19 @@ public:
 			return;
 
 		fShowWhitespace = showWhitespace;
+		Invalidate();
+	}
+
+	// The line numbers are drawn in a gutter to the left of the text. The
+	// text itself is shifted right with a left inset, so the numbers are
+	// never part of the buffer.
+	void SetShowLineNumbers(bool showLineNumbers)
+	{
+		if (fShowLineNumbers == showLineNumbers)
+			return;
+
+		fShowLineNumbers = showLineNumbers;
+		_UpdateLineNumberWidth();
 		Invalidate();
 	}
 
@@ -1071,6 +1088,9 @@ public:
 
 		if (fShowWhitespace)
 			_DrawWhitespace();
+
+		if (fShowLineNumbers)
+			_DrawLineNumbers(updateRect);
 	}
 
 protected:
@@ -1080,6 +1100,7 @@ protected:
 		if (!fApplyingMerge)
 			fHasMergeUndo = false;
 		BTextView::InsertText(text, length, offset, runs);
+		_UpdateLineNumberWidth();
 		if (!fSuppressChanges && fOwner != NULL) {
 			_UpdateModified();
 			fOwner->_RequestDiffUpdate();
@@ -1091,6 +1112,7 @@ protected:
 		if (!fApplyingMerge)
 			fHasMergeUndo = false;
 		BTextView::DeleteText(fromOffset, toOffset);
+		_UpdateLineNumberWidth();
 		if (!fSuppressChanges && fOwner != NULL) {
 			_UpdateModified();
 			fOwner->_RequestDiffUpdate();
@@ -1273,9 +1295,147 @@ private:
 		}
 	}
 
+	// Count the digits of the line count, with room for two digits.
+	int32 _LineNumberDigits() const
+	{
+		int32 digits = 1;
+		for (int32 lines = CountLines(); lines >= 10; lines /= 10)
+			digits++;
+		return std::max(2, digits);
+	}
+
+	// Shift the text right by the width of the gutter. SetTextRect() is used
+	// here instead of SetInsets(), because SetInsets() invalidates the layout
+	// and the layout then grows the view to the size of the whole text.
+	void _SetTextInset(float inset)
+	{
+		BRect textRect(Bounds());
+		textRect.left = Bounds().left + inset;
+		SetTextRect(textRect);
+	}
+
+	// Keep the gutter wide enough for the line count and shift the text right
+	// by the same amount with a left inset.
+	void _UpdateLineNumberWidth()
+	{
+		if (!fShowLineNumbers) {
+			if (fLineNumberWidth == 0.0f)
+				return;
+			fLineNumberWidth = 0.0f;
+			_SetTextInset(0.0f);
+			return;
+		}
+
+		char sample[16];
+		int32 digits = std::min(_LineNumberDigits(),
+			(int32)sizeof(sample) - 1);
+		for (int32 i = 0; i < digits; i++)
+			sample[i] = '8';
+		sample[digits] = '\0';
+
+		BFont font;
+		GetFont(&font);
+		float width = ceilf(font.StringWidth(sample)) + 10.0f;
+		if (width < 24.0f)
+			width = 24.0f;
+		fLineNumberWidth = width;
+		// SetTextRect() does nothing when the text rect is unchanged.
+		_SetTextInset(width);
+	}
+
+	// The background of a line in the gutter. The merge chunk colors win over
+	// the plain view color, in the same order as _DrawLineBackgrounds.
+	rgb_color _LineBackgroundColor(int32 line) const
+	{
+		for (const LineRange& range : fInsertedRanges) {
+			if (line >= range.start && line < range.end)
+				return kInsertedLineColor;
+		}
+		for (const LineRange& range : fDifferenceRanges) {
+			if (line >= range.start && line < range.end)
+				return kChangedLineColor;
+		}
+		return ViewColor();
+	}
+
+	// Draw the line numbers along the left edge. The text is clipped at the
+	// inset, so the numbers never touch the buffer or its selection.
+	void _DrawLineNumbers(BRect updateRect)
+	{
+		if (fLineNumberWidth <= 0.0f || CountLines() <= 0)
+			return;
+
+		BRect gutter(Bounds().left, Bounds().top,
+			Bounds().left + fLineNumberWidth - 1.0f, Bounds().bottom);
+		BRect dirty = gutter & updateRect;
+		if (!dirty.IsValid())
+			return;
+
+		BRegion clip(dirty);
+		ConstrainClippingRegion(&clip);
+
+		BFont font;
+		GetFont(&font);
+		font_height metrics;
+		font.GetHeight(&metrics);
+		SetFont(&font);
+
+		int32 firstLine = std::max(0, LineAt(BPoint(0.0f, dirty.top)));
+		int32 lastLine = std::min(CountLines() - 1,
+			LineAt(BPoint(0.0f, dirty.bottom)));
+
+		SetHighColor(ViewColor());
+		FillRect(dirty);
+
+		// Keep the line background of a merge chunk in the number area too.
+		rgb_color viewColor = ViewColor();
+		for (int32 line = firstLine; line <= lastLine; line++) {
+			rgb_color color = _LineBackgroundColor(line);
+			if (color == viewColor)
+				continue;
+			float rowHeight = LineHeight(line);
+			if (rowHeight <= 0.0f)
+				continue;
+			float rowTop = PointAt(OffsetAt(line)).y;
+			BRect row = BRect(gutter.left, rowTop, gutter.right,
+				rowTop + rowHeight - 1.0f) & dirty;
+			if (!row.IsValid())
+				continue;
+			SetHighColor(color);
+			FillRect(row);
+		}
+
+		SetHighColor(tint_color(viewColor, B_DARKEN_1_TINT));
+		StrokeLine(BPoint(gutter.right, dirty.top),
+			BPoint(gutter.right, dirty.bottom));
+
+		SetHighColor(kLineNumberColor);
+		SetDrawingMode(B_OP_OVER);
+		for (int32 line = firstLine; line <= lastLine; line++) {
+			float height = LineHeight(line);
+			if (height <= 0.0f)
+				continue;
+			float top = PointAt(OffsetAt(line)).y;
+			if (top + height <= dirty.top || top > dirty.bottom)
+				continue;
+
+			char number[16];
+			snprintf(number, sizeof(number), "%d", (int)(line + 1));
+			float x = gutter.right - 4.0f
+				- ceilf(font.StringWidth(number));
+			MovePenTo(x, floorf(top + metrics.ascent + 1.0f));
+			DrawString(number);
+		}
+
+		SetDrawingMode(B_OP_COPY);
+		ConstrainClippingRegion(NULL);
+	}
+
 	MergeFileView* fOwner;
 	DifferenceTextView* fOther;
 	bool fShowWhitespace;
+	bool fShowLineNumbers;
+	float fLineNumberWidth;
 	std::vector<LineRange> fDifferenceRanges;
 	std::vector<LineRange> fInsertedRanges;
 	std::vector<LineRange> fCharacterRanges;
@@ -1647,7 +1807,8 @@ MergeFileView::MergeFileView(const char* name)
 	fDiffUpdatePending(false),
 	fDiffNeedsUpdate(false),
 	fIgnoreWhitespace(false),
-	fShowWhitespace(false)
+	fShowWhitespace(false),
+	fShowLineNumbers(false)
 {
 	SetResizingMode(B_FOLLOW_ALL);
 	SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
@@ -1858,6 +2019,18 @@ MergeFileView::SetShowWhitespace(bool showWhitespace)
 	fShowWhitespace = showWhitespace;
 	fTextViews[0]->SetShowWhitespace(showWhitespace);
 	fTextViews[1]->SetShowWhitespace(showWhitespace);
+}
+
+
+void
+MergeFileView::SetShowLineNumbers(bool showLineNumbers)
+{
+	if (fShowLineNumbers == showLineNumbers)
+		return;
+
+	fShowLineNumbers = showLineNumbers;
+	fTextViews[0]->SetShowLineNumbers(showLineNumbers);
+	fTextViews[1]->SetShowLineNumbers(showLineNumbers);
 }
 
 bool

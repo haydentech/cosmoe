@@ -27,6 +27,7 @@ public:
 							const char* rightPath);
 			void		SetIgnoreWhitespace(bool ignoreWhitespace);
 			void		SetShowWhitespace(bool showWhitespace);
+			void		SetShowLineNumbers(bool showLineNumbers);
 			bool		ActivePaneModified() const;
 			const char*	ActiveFilePath() const;
 			status_t	SaveActiveFile();
@@ -62,6 +63,7 @@ private:
 	bool				fDiffNeedsUpdate;
 	bool				fIgnoreWhitespace;
 	bool				fShowWhitespace;
+	bool				fShowLineNumbers;
 };
 
 #endif
