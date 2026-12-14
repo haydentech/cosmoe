@@ -78,7 +78,7 @@ enum ChunkKind {
 const rgb_color kChangedLineColor = {188, 221, 255, 255};
 const rgb_color kChangedCharacterColor = {139, 193, 255, 255};
 const rgb_color kInsertedLineColor = {208, 255, 164, 255};
-const rgb_color kWhitespaceColor = {130, 130, 130, 255};
+const rgb_color kWhitespaceColor = {180, 180, 180, 255};
 const rgb_color kChangedBorderColor = {120, 170, 230, 255};
 const rgb_color kInsertedBorderColor = {128, 195, 90, 255};
 
@@ -844,6 +844,34 @@ public:
 
 	bool IsModified() const { return fModified; }
 
+	// Exchange text, saved state, selection and scroll position with another
+	// pane, without touching the files on disk.
+	void SwapContentsWith(DifferenceTextView* other)
+	{
+		if (other == NULL || other == this)
+			return;
+
+		std::string otherText(other->Text(), other->TextLength());
+		std::string otherSaved(other->fSavedText);
+		bool otherModified = other->fModified;
+		BPoint otherScroll(other->Bounds().LeftTop());
+		int32 otherStart;
+		int32 otherEnd;
+		other->GetSelection(&otherStart, &otherEnd);
+
+		std::string text(Text(), TextLength());
+		std::string saved(fSavedText);
+		bool modified = fModified;
+		BPoint scroll(Bounds().LeftTop());
+		int32 start;
+		int32 end;
+		GetSelection(&start, &end);
+
+		_RestoreContents(otherText, otherSaved, otherModified, otherScroll,
+			otherStart, otherEnd);
+		other->_RestoreContents(text, saved, modified, scroll, start, end);
+	}
+
 	void MarkSaved()
 	{
 		fSavedText.assign(Text(), TextLength());
@@ -1181,6 +1209,7 @@ private:
 				continue;
 			float top = PointAt(start).y;
 			float y = floorf(top + metrics.ascent);
+			float yCenter = floorf(top + height / 2.0f);
 			float lineEnd = PointAt(start).x + LineWidth(line);
 
 			for (int32 offset = start; offset < end; offset++) {
@@ -1194,18 +1223,17 @@ private:
 				if (right <= left)
 					continue;
 
+				// Space: a small dot in the middle of the line.
 				if (c == ' ') {
 					float x = floorf((left + right) / 2.0f);
-					FillRect(BRect(x, y, x + 1.0f, y + 1.0f));
+					FillRect(BRect(x, yCenter - 1.0f, x + 1.0f, yCenter));
 					continue;
 				}
 
 				// Tab: a line up to the next tab stop, with an arrow tip.
 				StrokeLine(BPoint(left + 1.0f, y), BPoint(right - 1.0f, y));
-				StrokeLine(BPoint(right - 3.0f, y - 2.0f),
-					BPoint(right - 1.0f, y));
-				StrokeLine(BPoint(right - 3.0f, y + 2.0f),
-					BPoint(right - 1.0f, y));
+				StrokeLine(BPoint(right - 3.0f, y - 2.0f), BPoint(right - 1.0f, y));
+				StrokeLine(BPoint(right - 3.0f, y + 2.0f), BPoint(right - 1.0f, y));
 			}
 
 			if (text[end - 1] == '\n') {
@@ -1214,10 +1242,24 @@ private:
 				StrokeLine(BPoint(x, y), BPoint(x + 7.0f, y));
 				StrokeLine(BPoint(x, y), BPoint(x + 2.0f, y - 2.0f));
 				StrokeLine(BPoint(x, y), BPoint(x + 2.0f, y + 2.0f));
-				StrokeLine(BPoint(x + 7.0f, y - 3.0f),
-					BPoint(x + 7.0f, y + 1.0f));
+				StrokeLine(BPoint(x + 7.0f, y - 3.0f), BPoint(x + 7.0f, y));
 			}
 		}
+	}
+
+	void _RestoreContents(const std::string& text, const std::string& saved,
+		bool modified, BPoint scroll, int32 start, int32 end)
+	{
+		SetContents(text.data(), (int32)text.size());
+		fSavedText = saved;
+		fModified = modified;
+
+		int32 length = TextLength();
+		start = std::max(0, std::min(start, length));
+		end = std::max(start, std::min(end, length));
+		Select(start, end);
+		ScrollTo(scroll);
+		Invalidate();
 	}
 
 	void _UpdateModified()
@@ -1316,12 +1358,12 @@ public:
 			float right = Bounds().right;
 			float middle = (left + right) / 2.0f;
 			BShape shape;
-			shape.MoveTo(BPoint(left, top[0]));
+			shape.MoveTo(BPoint(left - 1.0f, top[0]));
 			shape.BezierTo(BPoint(middle, top[0]), BPoint(middle, top[1]),
-				BPoint(right, top[1]));
-			shape.LineTo(BPoint(right, bottom[1]));
+				BPoint(right + 1.0f, top[1]));
+			shape.LineTo(BPoint(right + 1.0f, bottom[1]));
 			shape.BezierTo(BPoint(middle, bottom[1]), BPoint(middle, bottom[0]),
-				BPoint(left, bottom[0]));
+				BPoint(left - 1.0f, bottom[0]));
 			shape.Close();
 			bool inserted = fChunks[i].kind == kInsertedChunk;
 			MovePenTo(B_ORIGIN);
@@ -1940,6 +1982,24 @@ MergeFileView::SaveFile(int32 side)
 	text->MarkSaved();
 	_TextChanged();
 	return B_OK;
+}
+
+
+void
+MergeFileView::SwapPanes()
+{
+	BString leftPath(fFileFields[0]->Text());
+	fFileFields[0]->SetText(fFileFields[1]->Text());
+	fFileFields[1]->SetText(leftPath.String());
+
+	BString path(fLoadedPaths[0]);
+	fLoadedPaths[0] = fLoadedPaths[1];
+	fLoadedPaths[1] = path;
+
+	fTextViews[0]->SwapContentsWith(fTextViews[1]);
+
+	_TextChanged();
+	_RequestDiffUpdate();
 }
 
 

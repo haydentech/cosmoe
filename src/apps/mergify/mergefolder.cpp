@@ -129,6 +129,11 @@ public:
 		return fAppearance != NORMAL;
 	}
 
+	Appearance AppearanceKind() const
+	{
+		return fAppearance;
+	}
+
 private:
 	BString fRelativePath;
 	bool fIsDirectory;
@@ -578,6 +583,89 @@ AddComparedDirectoryContents(BIconOutlineListView* leftList,
 }
 
 
+struct FolderItemSnapshot {
+	BString text;
+	BString relativePath;
+	bool isDirectory;
+	MergeOutlineItem::Appearance appearance;
+	int32 outlineLevel;
+	bool expanded;
+	bool selected;
+};
+
+
+void
+SnapshotFolderItems(BIconOutlineListView* list,
+	std::vector<FolderItemSnapshot>& items)
+{
+	if (list == NULL)
+		return;
+
+	int32 selection = list->FullListCurrentSelection();
+	for (int32 i = 0; i < list->FullListCountItems(); i++) {
+		MergeOutlineItem* item = dynamic_cast<MergeOutlineItem*>(
+			list->FullListItemAt(i));
+		if (item == NULL)
+			continue;
+
+		FolderItemSnapshot snapshot;
+		snapshot.text = item->Text();
+		snapshot.relativePath = item->RelativePath();
+		snapshot.isDirectory = item->IsDirectoryEntry();
+		snapshot.appearance = item->AppearanceKind();
+		snapshot.outlineLevel = item->OutlineLevel();
+		snapshot.expanded = item->IsExpanded();
+		snapshot.selected = i == selection;
+		items.push_back(snapshot);
+	}
+}
+
+
+void
+RestoreFolderItems(BIconOutlineListView* list,
+	const std::vector<FolderItemSnapshot>& items, const BBitmap* folderIcon,
+	const BBitmap* fileIcon)
+{
+	if (list == NULL)
+		return;
+
+	list->MakeEmpty();
+	std::vector<MergeOutlineItem*> added;
+	std::vector<const FolderItemSnapshot*> addedSnapshots;
+	for (const FolderItemSnapshot& snapshot : items) {
+		const BBitmap* icon = snapshot.isDirectory ? folderIcon : fileIcon;
+		MergeOutlineItem* item = new(std::nothrow) MergeOutlineItem(
+			snapshot.text.String(), icon, snapshot.relativePath,
+			snapshot.isDirectory, snapshot.appearance, snapshot.outlineLevel);
+		if (item == NULL) {
+			fprintf(stderr, "Unable to allocate folder comparison item\n");
+			break;
+		}
+		if (!list->AddItem(item)) {
+			fprintf(stderr, "Unable to add folder comparison item\n");
+			delete item;
+			break;
+		}
+		added.push_back(item);
+		addedSnapshots.push_back(&snapshot);
+	}
+
+	for (size_t i = 0; i < added.size(); i++) {
+		if (addedSnapshots[i]->expanded)
+			list->Expand(added[i]);
+		else
+			list->Collapse(added[i]);
+	}
+	for (size_t i = 0; i < added.size(); i++) {
+		if (!addedSnapshots[i]->selected)
+			continue;
+		int32 index = list->IndexOf(added[i]);
+		if (index >= 0)
+			list->Select(index);
+	}
+}
+
+
 } // namespace
 
 
@@ -871,6 +959,29 @@ MergeFolderView::NavigateDifference(bool forward)
 		index = (index + (forward ? 1 : count - 1)) % count;
 	}
 	fprintf(stderr, "Cannot navigate without folder differences\n");
+}
+
+
+void
+MergeFolderView::SwapPanes()
+{
+	std::vector<FolderItemSnapshot> leftItems;
+	std::vector<FolderItemSnapshot> rightItems;
+	SnapshotFolderItems(fLists[0], leftItems);
+	SnapshotFolderItems(fLists[1], rightItems);
+
+	BString leftPath(fFolderFields[0]->Text());
+	fFolderFields[0]->SetText(fFolderFields[1]->Text());
+	fFolderFields[1]->SetText(leftPath.String());
+
+	// Move the in-memory comparison results so the folders are not read again.
+	fLists[0]->DeselectAll();
+	fLists[1]->DeselectAll();
+	RestoreFolderItems(fLists[0], rightItems, fFolderIcon, fFileIcon);
+	RestoreFolderItems(fLists[1], leftItems, fFolderIcon, fFileIcon);
+
+	_UpdateTabLabel();
+	_UpdateNavigationState();
 }
 
 

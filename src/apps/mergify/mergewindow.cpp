@@ -299,7 +299,7 @@ void MergeWindow::Populate()
 		BListView** listOut) -> BView* {
 		BBox* box = new BBox(boxName);
 		box->SetLabel(title);
-		box->SetExplicitMinSize(BSize(500, 120));
+		box->SetExplicitMinSize(BSize(640, 128));
 		box->SetExplicitPreferredSize(BSize(720, 260));
 
 		BListView* list = new BListView(listName);
@@ -372,7 +372,7 @@ void MergeWindow::SetupMenus()
 	mMenuBar->AddItem( editMenu );
 
 	BMenu* optionsMenu = new BMenu("Options");
-	fIgnoreWhitespaceItem = new BMenuItem("Ignore White Space",
+	fIgnoreWhitespaceItem = new BMenuItem("Ignore Whitespace",
 		new BMessage(TOGGLE_IGNORE_WHITESPACE));
 	optionsMenu->AddItem(fIgnoreWhitespaceItem);
 	fShowWhitespaceItem = new BMenuItem("Show Whitespace",
@@ -412,6 +412,9 @@ void MergeWindow::SetupToolBar()
 	mToolBar->SetActionEnabled(PREV_CHANGE, false);
 	addAction("fwd_icon", "Next difference", NEXT_CHANGE);
 	mToolBar->SetActionEnabled(NEXT_CHANGE, false);
+	mToolBar->AddSeparator();
+	addAction("flip_icon", "Swap Panes", SWAP_PANES);
+	mToolBar->SetActionEnabled(SWAP_PANES, false);
 	mToolBar->AddGlue();
 }
 
@@ -451,6 +454,7 @@ MergeWindow::UpdateNavigationState()
 		mToolBar->SetActionEnabled(FIND_TEXT, comparison);
 		mToolBar->SetActionEnabled(NEXT_CHANGE, differences);
 		mToolBar->SetActionEnabled(PREV_CHANGE, differences);
+		mToolBar->SetActionEnabled(SWAP_PANES, comparison);
 	}
 }
 
@@ -489,6 +493,22 @@ void MergeWindow::MessageReceived(BMessage* message)
 		case FIND_TEXT:
 			(new BAlert("Find", "Find is not implemented yet.", "OK"))->Go();
 			break;
+
+		case SWAP_PANES:
+		{
+			BTabView* tabs = dynamic_cast<BTabView*>(FindView("tab_view"));
+			BView* view = tabs != NULL
+				? tabs->ViewForTab(tabs->Selection()) : NULL;
+			MergeFileView* fileView = dynamic_cast<MergeFileView*>(view);
+			MergeFolderView* folderView = dynamic_cast<MergeFolderView*>(view);
+			if (fileView != NULL)
+				fileView->SwapPanes();
+			else if (folderView != NULL)
+				folderView->SwapPanes();
+			else
+				fprintf(stderr, "Cannot swap panes without a comparison tab\n");
+			break;
+		}
 
 		case NEXT_CHANGE:
 		case PREV_CHANGE:

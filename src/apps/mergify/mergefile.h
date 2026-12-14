@@ -35,6 +35,7 @@ public:
 			status_t	SaveFile(int32 side);
 			bool		HasDifferences() const;
 			void		NavigateDifference(bool forward);
+			void		SwapPanes();
 
 private:
 	friend class DifferenceTextView;

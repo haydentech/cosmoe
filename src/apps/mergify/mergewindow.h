@@ -21,6 +21,7 @@ class MergeFileView;
 #define NEXT_CHANGE 'NChg'
 #define PREV_CHANGE 'PChg'
 #define SAVE_FILE 'SvFl'
+#define SWAP_PANES 'SwPn'
 
 class MergeWindow : public BWindow
 {

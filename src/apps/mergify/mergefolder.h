@@ -23,6 +23,7 @@ public:
 							const char* rightPath);
 			bool		HasDifferences() const;
 			void		NavigateDifference(bool forward);
+			void		SwapPanes();
 
 private:
 	bool				_IsChangedFile(int32 index) const;
