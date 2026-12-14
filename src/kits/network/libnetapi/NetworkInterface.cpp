@@ -3,96 +3,233 @@
  * Distributed under the terms of the MIT License.
  */
 
+
 #include <NetworkInterface.h>
 
 #include <errno.h>
-#include <net/if.h>
-//#include <sys/sockio.h>
+#include <stdio.h>
+#include <string.h>
+
+#ifdef _WIN32
+#	include <winsock2.h>
+#	include <iphlpapi.h>
+#else
+#	include <ifaddrs.h>
+#	include <net/if.h>
+#	include <sys/ioctl.h>
+#	include <unistd.h>
+#endif
+
+#ifdef __linux__
+#	include <limits.h>
+#	include <net/if_arp.h>
+#endif
+
+#include <vector>
 
 #include <AutoDeleter.h>
-#include <Messenger.h>
-#include <NetServer.h>
+#include <NetworkDevice.h>
 #include <NetworkRoute.h>
 
 
-static int
-family_from_interface_address(const BNetworkInterfaceAddress& address)
+/*!	Cosmoe uses the network stack of the host kernel, not the Haiku stack. The
+	BSD ioctls that Haiku uses for interface addresses (ifaliasreq and
+	B_SOCKET_GET_ALIAS) and for route changes (ifr_route) do not exist here.
+	Addresses are therefore read with getifaddrs(), and Linux statistics come
+	from sysfs. Calls that would change the configuration of the host need
+	rtnetlink (RTM_NEWADDR, RTM_NEWROUTE); until that is ported they return
+	B_NOT_SUPPORTED.
+*/
+
+
+namespace {
+
+const uint32 kMaxCounterValue = 0xffffffff;
+
+
+/*! One address of an interface, with the data BSD reports for it. */
+struct InterfaceAddressInfo {
+	BNetworkAddress	address;
+	BNetworkAddress	mask;
+	BNetworkAddress	broadcast;
+	uint32			flags;
+};
+
+
+/*! Frees the list that getifaddrs() filled in. */
+struct IfAddrsDeleter {
+	ifaddrs*	list;
+
+	~IfAddrsDeleter()
+	{
+		if (list != NULL)
+			freeifaddrs(list);
+	}
+};
+
+
+/*! Collects the IPv4 and IPv6 addresses of one interface, in the order the
+	kernel reports them.
+*/
+status_t
+collect_addresses(const char* name, std::vector<InterfaceAddressInfo>& addresses)
 {
-	if (address.Address().Family() != AF_UNSPEC)
-		return address.Address().Family();
-	if (address.Mask().Family() != AF_UNSPEC)
-		return address.Mask().Family();
-	if (address.Destination().Family() != AF_UNSPEC)
-		return address.Destination().Family();
+	if (name == NULL || name[0] == '\0')
+		return B_BAD_VALUE;
 
-	return AF_INET;
-}
-
-
-static status_t
-do_ifaliasreq(const char* name, int32 option, BNetworkInterfaceAddress& address,
-	bool readBack = false)
-{
-	int family = AF_INET;
-	if (!readBack)
-		family = family_from_interface_address(address);
-
-	FileDescriptorCloser socket(::socket(family, SOCK_DGRAM, 0));
-	if (!socket.IsSet())
+	ifaddrs* list = NULL;
+	if (getifaddrs(&list) != 0)
 		return errno;
 
-	ifaliasreq request;
-	strlcpy(request.ifra_name, name, IF_NAMESIZE);
-	request.ifra_index = address.Index();
-	request.ifra_flags = address.Flags();
+	IfAddrsDeleter deleter = { list };
 
-	memcpy(&request.ifra_addr, &address.Address().SockAddr(),
-		address.Address().Length());
-	memcpy(&request.ifra_mask, &address.Mask().SockAddr(),
-		address.Mask().Length());
-	memcpy(&request.ifra_broadaddr, &address.Broadcast().SockAddr(),
-		address.Broadcast().Length());
+	for (ifaddrs* current = list; current != NULL; current = current->ifa_next) {
+		if (current->ifa_name == NULL || strcmp(current->ifa_name, name) != 0
+			|| current->ifa_addr == NULL) {
+			continue;
+		}
 
-	if (ioctl(socket.Get(), option, &request, sizeof(struct ifaliasreq)) < 0)
-		return errno;
+		// Link-level entries are no interface addresses
+		int family = current->ifa_addr->sa_family;
+		if (family != AF_INET && family != AF_INET6)
+			continue;
 
-	if (readBack) {
-		address.SetFlags(request.ifra_flags);
-		address.Address().SetTo(request.ifra_addr);
-		address.Mask().SetTo(request.ifra_mask);
-		address.Broadcast().SetTo(request.ifra_broadaddr);
+		InterfaceAddressInfo info;
+		info.address.SetTo(*current->ifa_addr);
+
+		if (current->ifa_netmask != NULL)
+			info.mask.SetTo(*current->ifa_netmask);
+
+		if ((current->ifa_flags & IFF_POINTOPOINT) != 0) {
+			if (current->ifa_dstaddr != NULL)
+				info.broadcast.SetTo(*current->ifa_dstaddr);
+		} else if ((current->ifa_flags & IFF_BROADCAST) != 0) {
+			if (current->ifa_broadaddr != NULL)
+				info.broadcast.SetTo(*current->ifa_broadaddr);
+		}
+
+		info.flags = current->ifa_flags;
+
+		addresses.push_back(info);
 	}
 
 	return B_OK;
 }
 
 
-static status_t
-do_ifaliasreq(const char* name, int32 option,
-	const BNetworkInterfaceAddress& address)
+void
+prepare_request(ifreq& request, const char* name)
 {
-	return do_ifaliasreq(name, option,
-		const_cast<BNetworkInterfaceAddress&>(address));
+	memset(&request, 0, sizeof(request));
+	strlcpy(request.ifr_name, name, IF_NAMESIZE);
 }
 
 
-template<typename T> status_t
-do_request(int family, T& request, const char* name, int option)
+status_t
+perform_ioctl(ifreq& request, int option, int family = AF_INET)
 {
 	FileDescriptorCloser socket(::socket(family, SOCK_DGRAM, 0));
 	if (!socket.IsSet())
 		return errno;
 
-	strlcpy(((struct ifreq&)request).ifr_name, name, IF_NAMESIZE);
-
-	if (ioctl(socket.Get(), option, &request, sizeof(T)) < 0)
+	if (ioctl(socket.Get(), option, &request, sizeof(request)) < 0)
 		return errno;
 
 	return B_OK;
 }
 
 
-// #pragma mark -
+status_t
+do_request(ifreq& request, const char* name, int option, int family = AF_INET)
+{
+	prepare_request(request, name);
+	return perform_ioctl(request, option, family);
+}
+
+
+#ifdef __linux__
+
+/*! Reads one counter of an interface from sysfs. */
+status_t
+read_counter(const char* name, const char* counter, uint64& value)
+{
+	char path[PATH_MAX];
+	int length = snprintf(path, sizeof(path), "/sys/class/net/%s/statistics/%s",
+		name, counter);
+	if (length < 0 || (size_t)length >= sizeof(path))
+		return B_NAME_TOO_LONG;
+
+	FILE* file = fopen(path, "r");
+	if (file == NULL)
+		return errno;
+
+	unsigned long long number = 0;
+	int result = fscanf(file, "%llu", &number);
+	fclose(file);
+
+	if (result != 1)
+		return B_ERROR;
+
+	value = number;
+	return B_OK;
+}
+
+
+/*! Fills in the interface statistics from the sysfs counters. */
+status_t
+read_statistics(const char* name, ifreq_stats& stats)
+{
+	// if_nametoindex() rejects a name that holds a slash, so the name is safe
+	// to use as one path component.
+	if (name == NULL || name[0] == '\0' || if_nametoindex(name) == 0)
+		return B_BAD_VALUE;
+
+	memset(&stats, 0, sizeof(stats));
+
+	uint64 value;
+	status_t status;
+
+#define STORE_COUNTER(target, counterName)							\
+	do {															\
+		status = read_counter(name, counterName, value);			\
+		if (status != B_OK)											\
+			return status;											\
+		if (value > kMaxCounterValue)								\
+			target = kMaxCounterValue;								\
+		else														\
+			target = (uint32)value;									\
+	} while (0)
+
+	STORE_COUNTER(stats.receive.packets, "rx_packets");
+	STORE_COUNTER(stats.receive.errors, "rx_errors");
+	STORE_COUNTER(stats.receive.multicast_packets, "multicast");
+	STORE_COUNTER(stats.receive.dropped, "rx_dropped");
+	STORE_COUNTER(stats.send.packets, "tx_packets");
+	STORE_COUNTER(stats.send.errors, "tx_errors");
+	STORE_COUNTER(stats.send.dropped, "tx_dropped");
+	STORE_COUNTER(stats.collisions, "collisions");
+
+#undef STORE_COUNTER
+
+	status = read_counter(name, "rx_bytes", value);
+	if (status != B_OK)
+		return status;
+	stats.receive.bytes = value;
+
+	status = read_counter(name, "tx_bytes", value);
+	if (status != B_OK)
+		return status;
+	stats.send.bytes = value;
+
+	return B_OK;
+}
+
+#endif	// __linux__
+
+}	// namespace
+
+
+//	#pragma mark - BNetworkInterfaceAddress
 
 
 BNetworkInterfaceAddress::BNetworkInterfaceAddress()
@@ -111,8 +248,25 @@ BNetworkInterfaceAddress::~BNetworkInterfaceAddress()
 status_t
 BNetworkInterfaceAddress::SetTo(const BNetworkInterface& interface, int32 index)
 {
+	if (index < 0)
+		return B_BAD_INDEX;
+
+	std::vector<InterfaceAddressInfo> addresses;
+	status_t status = collect_addresses(interface.Name(), addresses);
+	if (status != B_OK)
+		return status;
+
+	if ((size_t)index >= addresses.size())
+		return B_BAD_INDEX;
+
+	const InterfaceAddressInfo& info = addresses[index];
 	fIndex = index;
-	return do_ifaliasreq(interface.Name(), B_SOCKET_GET_ALIAS, *this, true);
+	fAddress = info.address;
+	fMask = info.mask;
+	fBroadcast = info.broadcast;
+	fFlags = info.flags;
+
+	return B_OK;
 }
 
 
@@ -151,7 +305,7 @@ BNetworkInterfaceAddress::SetFlags(uint32 flags)
 }
 
 
-// #pragma mark -
+//	#pragma mark - BNetworkInterface
 
 
 BNetworkInterface::BNetworkInterface()
@@ -187,21 +341,23 @@ BNetworkInterface::Unset()
 void
 BNetworkInterface::SetTo(const char* name)
 {
-	strlcpy(fName, name, IF_NAMESIZE);
+	if (name == NULL)
+		Unset();
+	else
+		strlcpy(fName, name, IF_NAMESIZE);
 }
 
 
 status_t
 BNetworkInterface::SetTo(uint32 index)
 {
-	ifreq request;
-	request.ifr_index = index;
+	char name[IF_NAMESIZE];
+	if (if_indextoname(index, name) == NULL) {
+		Unset();
+		return errno;
+	}
 
-	status_t status = do_request(AF_INET, request, "", SIOCGIFNAME);
-	if (status != B_OK)
-		return status;
-
-	strlcpy(fName, request.ifr_name, IF_NAMESIZE);
+	SetTo(name);
 	return B_OK;
 }
 
@@ -209,8 +365,7 @@ BNetworkInterface::SetTo(uint32 index)
 bool
 BNetworkInterface::Exists() const
 {
-	ifreq request;
-	return do_request(AF_INET, request, Name(), SIOCGIFINDEX) == B_OK;
+	return fName[0] != '\0' && if_nametoindex(fName) != 0;
 }
 
 
@@ -224,11 +379,7 @@ BNetworkInterface::Name() const
 uint32
 BNetworkInterface::Index() const
 {
-	ifreq request;
-	if (do_request(AF_INET, request, Name(), SIOCGIFINDEX) != B_OK)
-		return 0;
-
-	return request.ifr_index;
+	return if_nametoindex(fName);
 }
 
 
@@ -236,7 +387,7 @@ uint32
 BNetworkInterface::Flags() const
 {
 	ifreq request;
-	if (do_request(AF_INET, request, Name(), SIOCGIFFLAGS) != B_OK)
+	if (do_request(request, Name(), SIOCGIFFLAGS) != B_OK)
 		return 0;
 
 	return request.ifr_flags;
@@ -247,7 +398,7 @@ uint32
 BNetworkInterface::MTU() const
 {
 	ifreq request;
-	if (do_request(AF_INET, request, Name(), SIOCGIFMTU) != B_OK)
+	if (do_request(request, Name(), SIOCGIFMTU) != B_OK)
 		return 0;
 
 	return request.ifr_mtu;
@@ -257,11 +408,15 @@ BNetworkInterface::MTU() const
 int32
 BNetworkInterface::Media() const
 {
-	ifreq request;
-	if (do_request(AF_INET, request, Name(), SIOCGIFMEDIA) != B_OK)
-		return -1;
-
-	return request.ifr_media;
+#ifdef __linux__
+	// Haiku reports the media through SIOCGIFMEDIA. Linux has none; BNetworkDevice
+	// reads the speed and duplex from sysfs instead.
+	return BNetworkDevice(fName).Media();
+#else
+	// Haiku reports the media through SIOCGIFMEDIA. The host has no such ioctl;
+	// ethtool is needed instead.
+	return -1;
+#endif
 }
 
 
@@ -269,7 +424,7 @@ uint32
 BNetworkInterface::Metric() const
 {
 	ifreq request;
-	if (do_request(AF_INET, request, Name(), SIOCGIFMETRIC) != B_OK)
+	if (do_request(request, Name(), SIOCGIFMETRIC) != B_OK)
 		return 0;
 
 	return request.ifr_metric;
@@ -279,31 +434,28 @@ BNetworkInterface::Metric() const
 uint32
 BNetworkInterface::Type() const
 {
-	ifreq request;
-	if (do_request(AF_INET, request, Name(), SIOCGIFTYPE) != B_OK)
-		return 0;
-
-	return request.ifr_type;
+	// Haiku returns IFT_* values. Linux reports ARPHRD_* values, and Cosmoe
+	// has no mapping between the two yet.
+	return 0;
 }
 
 
-// status_t
-// BNetworkInterface::GetStats(ifreq_stats& stats)
-// {
-// 	ifreq request;
-// 	status_t status = do_request(AF_INET, request, Name(), SIOCGIFSTATS);
-// 	if (status != B_OK)
-// 		return status;
-
-// 	memcpy(&stats, &request.ifr_stats, sizeof(ifreq_stats));
-// 	return B_OK;
-// }
+status_t
+BNetworkInterface::GetStats(ifreq_stats& stats)
+{
+#ifdef __linux__
+	return read_statistics(Name(), stats);
+#else
+	return B_NOT_SUPPORTED;
+#endif
+}
 
 
 bool
 BNetworkInterface::HasLink() const
 {
-	return (Flags() & IFF_LINK) != 0;
+	// IFF_RUNNING is the host's name for a link that carries traffic
+	return (Flags() & IFF_RUNNING) != 0;
 }
 
 
@@ -311,8 +463,10 @@ status_t
 BNetworkInterface::SetFlags(uint32 flags)
 {
 	ifreq request;
+	prepare_request(request, Name());
 	request.ifr_flags = flags;
-	return do_request(AF_INET, request, Name(), SIOCSIFFLAGS);
+
+	return perform_ioctl(request, SIOCSIFFLAGS);
 }
 
 
@@ -320,17 +474,18 @@ status_t
 BNetworkInterface::SetMTU(uint32 mtu)
 {
 	ifreq request;
+	prepare_request(request, Name());
 	request.ifr_mtu = mtu;
-	return do_request(AF_INET, request, Name(), SIOCSIFMTU);
+
+	return perform_ioctl(request, SIOCSIFMTU);
 }
 
 
 status_t
-BNetworkInterface::SetMedia(int32 media)
+BNetworkInterface::SetMedia(int32 /*media*/)
 {
-	ifreq request;
-	request.ifr_media = media;
-	return do_request(AF_INET, request, Name(), SIOCSIFMEDIA);
+	// See Media(): Linux sets the media through ethtool, not through an ioctl
+	return B_NOT_SUPPORTED;
 }
 
 
@@ -338,19 +493,21 @@ status_t
 BNetworkInterface::SetMetric(uint32 metric)
 {
 	ifreq request;
+	prepare_request(request, Name());
 	request.ifr_metric = metric;
-	return do_request(AF_INET, request, Name(), SIOCSIFMETRIC);
+
+	return perform_ioctl(request, SIOCSIFMETRIC);
 }
 
 
 int32
 BNetworkInterface::CountAddresses() const
 {
-	ifreq request;
-	if (do_request(AF_INET, request, Name(), B_SOCKET_COUNT_ALIASES) != B_OK)
+	std::vector<InterfaceAddressInfo> addresses;
+	if (collect_addresses(Name(), addresses) != B_OK)
 		return 0;
 
-	return request.ifr_count;
+	return (int32)addresses.size();
 }
 
 
@@ -364,177 +521,138 @@ BNetworkInterface::GetAddressAt(int32 index, BNetworkInterfaceAddress& address)
 int32
 BNetworkInterface::FindAddress(const BNetworkAddress& address)
 {
-	FileDescriptorCloser socket(::socket(address.Family(), SOCK_DGRAM, 0));
-	if (!socket.IsSet())
+	std::vector<InterfaceAddressInfo> addresses;
+	if (collect_addresses(Name(), addresses) != B_OK)
 		return -1;
 
-	ifaliasreq request;
-	memset(&request, 0, sizeof(ifaliasreq));
-
-	strlcpy(request.ifra_name, Name(), IF_NAMESIZE);
-	request.ifra_index = -1;
-	memcpy(&request.ifra_addr, &address.SockAddr(), address.Length());
-
-	if (ioctl(socket.Get(), B_SOCKET_GET_ALIAS, &request,
-		sizeof(struct ifaliasreq)) < 0) {
-		return -1;
+	for (size_t index = 0; index < addresses.size(); index++) {
+		if (addresses[index].address.Equals(address, false))
+			return (int32)index;
 	}
 
-	return request.ifra_index;
+	return -1;
 }
 
 
 int32
 BNetworkInterface::FindFirstAddress(int family)
 {
-	FileDescriptorCloser socket(::socket(family, SOCK_DGRAM, 0));
-	if (!socket.IsSet())
+	std::vector<InterfaceAddressInfo> addresses;
+	if (collect_addresses(Name(), addresses) != B_OK)
 		return -1;
 
-	ifaliasreq request;
-	memset(&request, 0, sizeof(ifaliasreq));
-
-	strlcpy(request.ifra_name, Name(), IF_NAMESIZE);
-	request.ifra_index = -1;
-	request.ifra_addr.ss_family = AF_UNSPEC;
-
-	if (ioctl(socket.Get(), B_SOCKET_GET_ALIAS, &request,
-		sizeof(struct ifaliasreq)) < 0) {
-		return -1;
+	for (size_t index = 0; index < addresses.size(); index++) {
+		if (family == AF_UNSPEC || addresses[index].address.Family() == family)
+			return (int32)index;
 	}
 
-	return request.ifra_index;
+	return -1;
 }
 
 
 status_t
-BNetworkInterface::AddAddress(const BNetworkInterfaceAddress& address)
+BNetworkInterface::AddAddress(const BNetworkInterfaceAddress& /*address*/)
 {
-	return do_ifaliasreq(Name(), B_SOCKET_ADD_ALIAS, address);
+	// The host configures addresses through rtnetlink (RTM_NEWADDR), not
+	// through the BSD SIOCAIFADDR ioctl.
+	return B_NOT_SUPPORTED;
 }
 
 
 status_t
-BNetworkInterface::AddAddress(const BNetworkAddress& local)
+BNetworkInterface::AddAddress(const BNetworkAddress& /*local*/)
 {
-	BNetworkInterfaceAddress address;
-	address.SetAddress(local);
-
-	return do_ifaliasreq(Name(), B_SOCKET_ADD_ALIAS, address);
+	return B_NOT_SUPPORTED;
 }
 
 
 status_t
-BNetworkInterface::SetAddress(const BNetworkInterfaceAddress& address)
+BNetworkInterface::SetAddress(const BNetworkInterfaceAddress& /*address*/)
 {
-	return do_ifaliasreq(Name(), B_SOCKET_SET_ALIAS, address);
+	return B_NOT_SUPPORTED;
 }
 
 
 status_t
-BNetworkInterface::RemoveAddress(const BNetworkInterfaceAddress& address)
+BNetworkInterface::RemoveAddress(const BNetworkInterfaceAddress& /*address*/)
 {
-	ifreq request;
-	memcpy(&request.ifr_addr, &address.Address().SockAddr(),
-		address.Address().Length());
-
-	return do_request(family_from_interface_address(address), request, Name(),
-		B_SOCKET_REMOVE_ALIAS);
+	// The host removes addresses through rtnetlink (RTM_DELADDR)
+	return B_NOT_SUPPORTED;
 }
 
 
 status_t
-BNetworkInterface::RemoveAddress(const BNetworkAddress& address)
+BNetworkInterface::RemoveAddress(const BNetworkAddress& /*address*/)
 {
-	ifreq request;
-	memcpy(&request.ifr_addr, &address.SockAddr(), address.Length());
-
-	return do_request(address.Family(), request, Name(), B_SOCKET_REMOVE_ALIAS);
+	return B_NOT_SUPPORTED;
 }
 
 
 status_t
-BNetworkInterface::RemoveAddressAt(int32 index)
+BNetworkInterface::RemoveAddressAt(int32 /*index*/)
 {
-	BNetworkInterfaceAddress address;
-	status_t status = GetAddressAt(index, address);
-	if (status != B_OK)
-		return status;
-
-	return RemoveAddress(address);
+	return B_NOT_SUPPORTED;
 }
 
 
 status_t
 BNetworkInterface::GetHardwareAddress(BNetworkAddress& address)
 {
-	FileDescriptorCloser socket(::socket(AF_LINK, SOCK_DGRAM, 0));
-	if (!socket.IsSet())
-		return errno;
-
+#ifdef __linux__
 	ifreq request;
-	strlcpy(request.ifr_name, Name(), IF_NAMESIZE);
+	status_t status = do_request(request, Name(), SIOCGIFHWADDR);
+	if (status != B_OK)
+		return status;
 
-	if (ioctl(socket.Get(), SIOCGIFADDR, &request, sizeof(struct ifreq)) < 0)
-		return errno;
+	// The host fills sa_family with the ARPHRD_* type of the device
+	int type = request.ifr_hwaddr.sa_family;
+	if (type != ARPHRD_ETHER && type != ARPHRD_LOOPBACK)
+		return B_NOT_SUPPORTED;
 
-	address.SetTo(request.ifr_addr);
+	address.SetToLinkLevel((const uint8*)request.ifr_hwaddr.sa_data, 6);
+	address.SetLinkLevelIndex(Index());
+
 	return B_OK;
+#else
+	return B_NOT_SUPPORTED;
+#endif
 }
 
 
 status_t
-BNetworkInterface::AddRoute(const BNetworkRoute& route)
+BNetworkInterface::AddRoute(const BNetworkRoute& /*route*/)
 {
-	int family = route.AddressFamily();
-	if (family == AF_UNSPEC)
-		return B_BAD_VALUE;
-
-	ifreq request;
-	request.ifr_route = route.RouteEntry();
-	return do_request(family, request, Name(), SIOCADDRT);
+	// The host adds routes through rtnetlink (RTM_NEWROUTE)
+	return B_NOT_SUPPORTED;
 }
 
 
 status_t
-BNetworkInterface::AddDefaultRoute(const BNetworkAddress& gateway)
+BNetworkInterface::AddDefaultRoute(const BNetworkAddress& /*gateway*/)
 {
-	BNetworkRoute route;
-	status_t result = route.SetGateway(gateway);
-	if (result != B_OK)
-		return result;
-
-	route.SetFlags(RTF_STATIC | RTF_DEFAULT | RTF_GATEWAY);
-	return AddRoute(route);
+	return B_NOT_SUPPORTED;
 }
 
 
 status_t
-BNetworkInterface::RemoveRoute(const BNetworkRoute& route)
+BNetworkInterface::RemoveRoute(const BNetworkRoute& /*route*/)
 {
-	int family = route.AddressFamily();
-	if (family == AF_UNSPEC)
-		return B_BAD_VALUE;
-
-	return RemoveRoute(family, route);
+	// The host removes routes through rtnetlink (RTM_DELROUTE)
+	return B_NOT_SUPPORTED;
 }
 
 
 status_t
-BNetworkInterface::RemoveRoute(int family, const BNetworkRoute& route)
+BNetworkInterface::RemoveRoute(int /*family*/, const BNetworkRoute& /*route*/)
 {
-	ifreq request;
-	request.ifr_route = route.RouteEntry();
-	return do_request(family, request, Name(), SIOCDELRT);
+	return B_NOT_SUPPORTED;
 }
 
 
 status_t
-BNetworkInterface::RemoveDefaultRoute(int family)
+BNetworkInterface::RemoveDefaultRoute(int /*family*/)
 {
-	BNetworkRoute route;
-	route.SetFlags(RTF_STATIC | RTF_DEFAULT);
-	return RemoveRoute(family, route);
+	return B_NOT_SUPPORTED;
 }
 
 
@@ -561,21 +679,9 @@ BNetworkInterface::GetDefaultGateway(int family, BNetworkAddress& gateway) const
 
 
 status_t
-BNetworkInterface::AutoConfigure(int family)
+BNetworkInterface::AutoConfigure(int /*family*/)
 {
-	BMessage message(kMsgConfigureInterface);
-	message.AddString("device", Name());
-
-	BMessage address;
-	address.AddInt32("family", family);
-	address.AddBool("auto_config", true);
-	message.AddMessage("address", &address);
-
-	BMessenger networkServer(kNetServerSignature);
-	BMessage reply;
-	status_t status = networkServer.SendMessage(&message, &reply);
-	if (status == B_OK)
-		reply.FindInt32("status", &status);
-
-	return status;
+	// Haiku asks the net_server to configure the interface. Cosmoe has no
+	// net_server, and no DHCP client runs in the process yet.
+	return B_NOT_SUPPORTED;
 }

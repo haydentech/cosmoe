@@ -942,7 +942,7 @@ BNetworkAddress::IsSiteLocal() const
 	}
 }
 
-#if 0
+
 bool
 BNetworkAddress::IsLocal() const
 {
@@ -965,7 +965,7 @@ BNetworkAddress::IsLocal() const
 
 	return false;
 }
-#endif
+
 
 ssize_t
 BNetworkAddress::PrefixLength() const

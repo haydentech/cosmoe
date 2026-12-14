@@ -156,6 +156,7 @@ Deskbar, and a display-manager session entry.
 %{_bindir}/Icon-O-Matic
 %{_bindir}/Keymap
 %{_bindir}/Mandelbrot
+%{_bindir}/Network
 %{_bindir}/Pairs
 %{_bindir}/Pulse
 %{_bindir}/ResEdit

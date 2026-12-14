@@ -294,6 +294,7 @@ deskbar_preferences_menu = [
 	'Backgrounds',
     'DeskbarPreferences',
 	'Keymap',
+	'Network',
     'Time',
 	'TrackerPreferences',
 ]

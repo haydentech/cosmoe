@@ -18,10 +18,13 @@
 /*
  * Structure of a Link-Level sockaddr (BSD compatibility)
  * This is a compatibility shim - on Linux you would normally use sockaddr_ll from <linux/if_packet.h>
+ *
+ * sdl_family comes first, not sdl_len as on BSD. That puts it where sockaddr
+ * keeps sa_family, so Family() and Length() work for a link-level address.
  */
 struct sockaddr_dl {
+	uint16_t    sdl_family;     /* AF_LINK, in the place of sa_family */
 	uint8_t     sdl_len;        /* Total length of sockaddr */
-	uint8_t     sdl_family;     /* AF_LINK */
 	uint16_t    sdl_index;      /* if != 0, system given index for interface */
 	uint8_t     sdl_type;       /* interface type */
 	uint8_t     sdl_nlen;       /* interface name length, no trailing 0 reqd. */

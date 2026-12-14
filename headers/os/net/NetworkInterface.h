@@ -29,6 +29,38 @@ class BNetworkInterface;
 class BNetworkRoute;
 
 
+#ifndef __HAIKU__
+// Haiku declares the interface statistics in <net/if.h>; the host headers do
+// not, so Cosmoe declares the same structures here.
+struct ifreq_stream_stats {	uint32_t	packets;
+	uint32_t	errors;
+	uint64_t	bytes;
+	uint32_t	multicast_packets;
+	uint32_t	dropped;
+};
+
+struct ifreq_stats {
+	struct ifreq_stream_stats	receive;
+	struct ifreq_stream_stats	send;
+	uint32_t					collisions;
+};
+
+// Flag bits that only Haiku defines. The values match Haiku's <net/if.h>.
+#ifndef IFF_LINK
+#	define IFF_LINK				0x1000	/* link is up */
+#endif
+#ifndef IFF_AUTO_CONFIGURED
+#	define IFF_AUTO_CONFIGURED	0x2000	/* address was configured */
+#endif
+#ifndef IFF_CONFIGURING
+#	define IFF_CONFIGURING		0x4000	/* address is being configured */
+#endif
+#ifndef IFF_MEDIA
+#	define IFF_MEDIA			0x8000	/* media is known */
+#endif
+#endif
+
+
 class BNetworkInterfaceAddress {
 public:
 								BNetworkInterfaceAddress();
@@ -87,7 +119,7 @@ public:
 			int32				Media() const;
 			uint32				Metric() const;
 			uint32				Type() const;
-			//status_t			GetStats(ifreq_stats& stats);
+			status_t			GetStats(ifreq_stats& stats);
 			bool				HasLink() const;
 
 			status_t			SetFlags(uint32 flags);

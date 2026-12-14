@@ -17,7 +17,6 @@
 #include <Directory.h>
 #include <File.h>
 #include <FindDirectory.h>
-#include <fs_interface.h>
 #include <NetworkDevice.h>
 #include <NetworkInterface.h>
 #include <Path.h>
@@ -25,7 +24,10 @@
 #include <String.h>
 
 #include <DriverSettingsMessageAdapter.h>
+
+#if defined(__HAIKU__)
 #include <NetServer.h>
+#endif
 
 
 using namespace BNetworkKit;
@@ -667,8 +669,16 @@ BNetworkSettings::_Path(BPath& parent, const char* leaf)
 status_t
 BNetworkSettings::_GetPath(const char* name, BPath& path)
 {
+	// Haiku keeps these settings in the system settings folder. On Cosmoe that
+	// folder is the host's /etc, which holds other network files and is not
+	// writable for normal users, so the user's settings folder is used.
+#if defined(__HAIKU__)
 	if (find_directory(B_SYSTEM_SETTINGS_DIRECTORY, &path, true) != B_OK)
 		return B_ERROR;
+#else
+	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path, true) != B_OK)
+		return B_ERROR;
+#endif
 
 	path.Append("network");
 	create_directory(path.Path(), 0755);
@@ -1244,6 +1254,18 @@ BNetworkInterfaceSettings::IsAutoConfigure(int family) const
 	if ((interface.Flags() & (IFF_AUTO_CONFIGURED | IFF_CONFIGURING)) != 0)
 		return true;
 
+#if !defined(__HAIKU__)
+	// The host stack has no flags that tell how an address was obtained, so
+	// the persistent settings decide instead.
+	{
+		int32 index = FindFirstAddress(family);
+		if (index < 0)
+			index = FindFirstAddress(AF_UNSPEC);
+		if (index >= 0)
+			return AddressAt(index).IsAutoConfigure();
+	}
+#endif
+
 	BNetworkInterfaceAddress address;
 	status_t status = B_ERROR;
 
@@ -1690,6 +1712,7 @@ BNetworkServiceSettings::RemoveAddress(int32 index)
 bool
 BNetworkServiceSettings::IsRunning() const
 {
+#if defined(__HAIKU__)
 	BMessage request(kMsgIsServiceRunning);
 	request.AddString("name", fName);
 
@@ -1698,7 +1721,8 @@ BNetworkServiceSettings::IsRunning() const
 	status_t status = networkServer.SendMessage(&request, &reply);
 	if (status == B_OK)
 		return reply.GetBool("running");
-
+#endif
+	// Cosmoe has no net_server to run services, so none are running.
 	return false;
 }
 
