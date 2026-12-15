@@ -5,7 +5,9 @@
 #ifndef _NETWORK_ROUTE_H
 #define _NETWORK_ROUTE_H
 
+#ifndef _WIN32
 #include <net/route.h>
+#endif
 
 #include <ObjectList.h>
 

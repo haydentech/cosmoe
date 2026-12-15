@@ -9,7 +9,13 @@
 
 #include <NetworkSettings.h>
 
+#ifdef _WIN32
+#undef SendMessage
+#endif
+
+#ifndef _WIN32
 #include <netdb.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -710,7 +716,11 @@ BNetworkSettings::_ConvertNetworkToSettings(BMessage& message)
 	if (result == B_OK)
 		message.RemoveName("address");
 
+#ifdef AF_LINK
 	if (result == B_OK && address.Family() == AF_LINK) {
+#else
+	if (false) {
+#endif
 		size_t addressLength = address.LinkLevelAddressLength();
 		uint8* macAddress = address.LinkLevelAddress();
 		bool usable = false;

@@ -26,7 +26,9 @@ libnetapi_sources = files(
 libnetapi_inc = include_directories('.')
 
 # BNetworkRoute reads the routing table from /proc on Linux and sysctl on FreeBSD
-if host_machine.system() == 'linux' or host_machine.system() == 'freebsd'
+if host_machine.system() == 'linux' or host_machine.system() == 'freebsd' or host_machine.system() == 'darwin'
+    libnetapi_sources += files('NetworkRoute.cpp')
+elif host_machine.system() == 'windows'
     libnetapi_sources += files('NetworkRoute.cpp')
 endif
 
@@ -39,6 +41,7 @@ libnetapi_deps = [dep_libbe]
 # Add Windows socket library
 if host_machine.system() == 'windows'
     libnetapi_deps += meson.get_compiler('cpp').find_library('ws2_32')
+    libnetapi_deps += meson.get_compiler('cpp').find_library('iphlpapi')
 endif
 
 if dep_openssl.found()

@@ -13,7 +13,11 @@
 #endif
 #else
 // Windows doesn't have IF_NAMESIZE, define a reasonable value
+#undef IF_NAMESIZE
 #define IF_NAMESIZE 256
+#ifndef IFF_RUNNING
+#define IFF_RUNNING 0x0001
+#endif
 #endif
 
 #include <ObjectList.h>
@@ -48,6 +52,9 @@ struct ifreq_stats {
 // Flag bits that only Haiku defines. The values match Haiku's <net/if.h>.
 #ifndef IFF_LINK
 #	define IFF_LINK				0x1000	/* link is up */
+#endif
+#ifndef IFF_RUNNING
+#	define IFF_RUNNING			0x0001	/* interface is running */
 #endif
 #ifndef IFF_AUTO_CONFIGURED
 #	define IFF_AUTO_CONFIGURED	0x2000	/* address was configured */

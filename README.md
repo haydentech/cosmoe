@@ -12,8 +12,9 @@ WHAT IS COSMOE
 --------------
 Cosmoe is a C++ library that allows developers to build rich, easy-to-code apps using
 the elegant BeOS API.  You can target Linux (both X11 & Wayland), MacOS, Windows, and
-Haiku with one codebase.  When targeting MacOS, you can choose a Mac-native menubar or
-Cosmoe-native in-window menus with a simple compile-time flag.
+Haiku with one codebase.  Proof-of-concept code exists for compiling on BSD.  When
+targeting MacOS, you can choose a Mac-native menubar or Cosmoe-native in-window menus
+with a simple compile-time flag.
 
 Cosmoe descends from the Haiku operating system, which itself is an open-source
 re-implementation of BeOS.  Whereas Haiku is a standalone operating system, Cosmoe

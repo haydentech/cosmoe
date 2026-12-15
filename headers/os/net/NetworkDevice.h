@@ -10,7 +10,11 @@
 #include <net/if.h>
 #else
 // Windows doesn't have IF_NAMESIZE, define a reasonable value
+#undef IF_NAMESIZE
 #define IF_NAMESIZE 256
+#ifndef IFF_RUNNING
+#define IFF_RUNNING 0x0001
+#endif
 #endif
 #include <string.h>
 

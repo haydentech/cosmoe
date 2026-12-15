@@ -13,21 +13,33 @@
 #include <NetworkDevice.h>
 
 #include <errno.h>
+
+#ifndef _WIN32
 #include <net/if.h>
 #include <net/if_media.h>
-#include <stdio.h>
-#include <string.h>
 #include <sys/ioctl.h>
 #include <unistd.h>
+#else
+#include <winsock2.h>
+#include <iphlpapi.h>
+#include <vector>
+#endif
+
+#include <stdio.h>
+#include <string.h>
 
 #include <NetworkAddress.h>
 
-#if !defined(__HAIKU__)
+#if !defined(__HAIKU__) && !defined(_WIN32)
 
 #include <fcntl.h>
 
 #if defined(__linux__)
 #	include <net/if_arp.h>
+#endif
+#if defined(__APPLE__)
+#	include <ifaddrs.h>
+#	include <net/if_dl.h>
 #endif
 
 
@@ -101,6 +113,63 @@ media_subtype_for_speed(int32 speed)
 
 #endif	// !__HAIKU__
 
+namespace {
+
+#ifdef _WIN32
+
+struct WindowsAdapter {
+	uint32 index;
+	uint32 flags;
+	uint32 type;
+	uint8 hardwareAddress[16];
+	size_t hardwareAddressLength;
+};
+
+
+bool
+find_adapter(const char* name, WindowsAdapter& result)
+{
+	if (name == NULL || name[0] == '\0')
+		return false;
+
+	ULONG size = 15000;
+	for (int attempt = 0; attempt < 3; attempt++) {
+		std::vector<unsigned char> buffer(size);
+		ULONG status = GetAdaptersAddresses(AF_UNSPEC,
+			GAA_FLAG_INCLUDE_PREFIX, NULL,
+			reinterpret_cast<PIP_ADAPTER_ADDRESSES>(buffer.data()), &size);
+		if (status == ERROR_BUFFER_OVERFLOW)
+			continue;
+		if (status != NO_ERROR)
+			return false;
+
+		PIP_ADAPTER_ADDRESSES adapter
+			= reinterpret_cast<PIP_ADAPTER_ADDRESSES>(buffer.data());
+		for (; adapter != NULL; adapter = adapter->Next) {
+			if (adapter->AdapterName != NULL
+				&& strcmp(adapter->AdapterName, name) == 0) {
+				memset(&result, 0, sizeof(result));
+				result.index = adapter->IfIndex;
+				result.flags = adapter->OperStatus == IfOperStatusUp
+					? IFF_RUNNING : 0;
+				result.type = adapter->IfType;
+				result.hardwareAddressLength = adapter->PhysicalAddressLength;
+				if (result.hardwareAddressLength > sizeof(result.hardwareAddress))
+					result.hardwareAddressLength = sizeof(result.hardwareAddress);
+				memcpy(result.hardwareAddress, adapter->PhysicalAddress,
+					result.hardwareAddressLength);
+				return true;
+			}
+		}
+		return false;
+	}
+	return false;
+}
+
+#endif	// _WIN32
+
+}	// namespace
+
 
 //	#pragma mark -
 
@@ -137,7 +206,11 @@ BNetworkDevice::SetTo(const char* name)
 		return;
 	}
 
+#ifdef _WIN32
+	snprintf(fName, sizeof(fName), "%s", name);
+#else
 	strlcpy(fName, name, IF_NAMESIZE);
+#endif
 }
 
 
@@ -154,6 +227,9 @@ BNetworkDevice::Exists() const
 #if defined(__HAIKU__)
 	struct ifreq request;
 	return do_request(request, Name(), SIOCGIFINDEX) == B_OK;
+#elif defined(_WIN32)
+	WindowsAdapter adapter;
+	return find_adapter(Name(), adapter);
 #else
 	struct ifreq request;
 	return do_request(request, Name(), SIOCGIFINDEX) == B_OK;
@@ -164,22 +240,36 @@ BNetworkDevice::Exists() const
 uint32
 BNetworkDevice::Index() const
 {
+#ifdef _WIN32
+	WindowsAdapter adapter;
+	return find_adapter(Name(), adapter) ? adapter.index : 0;
+#else
 	struct ifreq request;
 	if (do_request(request, Name(), SIOCGIFINDEX) != B_OK)
 		return 0;
 
+#if defined(__APPLE__)
+	return request.ifr_index;
+#else
 	return request.ifr_ifindex;
+#endif
+#endif
 }
 
 
 uint32
 BNetworkDevice::Flags() const
 {
+#ifdef _WIN32
+	WindowsAdapter adapter;
+	return find_adapter(Name(), adapter) ? adapter.flags : 0;
+#else
 	struct ifreq request;
 	if (do_request(request, Name(), SIOCGIFFLAGS) != B_OK)
 		return 0;
 
 	return request.ifr_flags;
+#endif
 }
 
 
@@ -188,6 +278,8 @@ BNetworkDevice::HasLink() const
 {
 #if defined(__HAIKU__)
 	return (Flags() & IFF_LINK) != 0;
+#elif defined(_WIN32)
+	return (Flags() & IFF_RUNNING) != 0;
 #else
 	// The host has no IFF_LINK; IFF_RUNNING means the link is up.
 	return (Flags() & IFF_RUNNING) != 0;
@@ -260,6 +352,38 @@ BNetworkDevice::GetHardwareAddress(BNetworkAddress& address)
 
 	address.SetTo(request.ifr_addr);
 	return B_OK;
+#elif defined(_WIN32)
+	WindowsAdapter adapter;
+	if (!find_adapter(Name(), adapter))
+		return B_ENTRY_NOT_FOUND;
+	if (adapter.hardwareAddressLength == 0)
+		return B_NOT_SUPPORTED;
+	address.SetToLinkLevel(adapter.hardwareAddress,
+		adapter.hardwareAddressLength);
+	address.SetLinkLevelIndex(adapter.index);
+	return B_OK;
+#elif defined(__APPLE__)
+	ifaddrs* list = NULL;
+	if (getifaddrs(&list) != 0)
+		return errno;
+
+	for (ifaddrs* current = list; current != NULL;
+			current = current->ifa_next) {
+		if (current->ifa_name == NULL
+			|| strcmp(current->ifa_name, Name()) != 0
+			|| current->ifa_addr == NULL
+			|| current->ifa_addr->sa_family != AF_LINK)
+			continue;
+
+		sockaddr_dl* link = reinterpret_cast<sockaddr_dl*>(current->ifa_addr);
+		address.SetToLinkLevel(reinterpret_cast<const uint8*>(LLADDR(link)),
+			link->sdl_alen);
+		address.SetLinkLevelIndex(link->sdl_index);
+		freeifaddrs(list);
+		return B_OK;
+	}
+	freeifaddrs(list);
+	return B_ENTRY_NOT_FOUND;
 #else
 	struct ifreq request;
 	memset(&request, 0, sizeof(request));
@@ -282,6 +406,28 @@ BNetworkDevice::IsEthernet()
 {
 #if defined(__HAIKU__)
 	return IFM_TYPE(Media()) == IFM_ETHER;
+#elif defined(_WIN32)
+	WindowsAdapter adapter;
+	return find_adapter(Name(), adapter)
+		&& adapter.type == IF_TYPE_ETHERNET_CSMACD;
+#elif defined(__APPLE__)
+	ifaddrs* list = NULL;
+	if (getifaddrs(&list) != 0)
+		return false;
+	for (ifaddrs* current = list; current != NULL;
+			current = current->ifa_next) {
+		if (current->ifa_name == NULL
+			|| strcmp(current->ifa_name, Name()) != 0
+			|| current->ifa_addr == NULL
+			|| current->ifa_addr->sa_family != AF_LINK)
+			continue;
+		sockaddr_dl* link = reinterpret_cast<sockaddr_dl*>(current->ifa_addr);
+		bool ethernet = link->sdl_type == IFT_ETHER;
+		freeifaddrs(list);
+		return ethernet;
+	}
+	freeifaddrs(list);
+	return false;
 #else
 	struct ifreq request;
 	memset(&request, 0, sizeof(request));
@@ -298,6 +444,10 @@ BNetworkDevice::IsWireless()
 {
 #if defined(__HAIKU__)
 	return IFM_TYPE(Media()) == IFM_IEEE80211;
+#elif defined(_WIN32)
+	WindowsAdapter adapter;
+	return find_adapter(Name(), adapter)
+		&& adapter.type == IF_TYPE_IEEE80211;
 #elif defined(__linux__)
 	if (fName[0] == '\0')
 		return false;

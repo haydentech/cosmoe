@@ -17,6 +17,11 @@
 #include <Path.h>
 #include <StringList.h>
 
+#ifdef _WIN32
+#undef interface
+#undef SendMessage
+#endif
+
 
 namespace BNetworkKit {
 

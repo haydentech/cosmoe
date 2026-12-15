@@ -5,10 +5,15 @@
 
 #include <NetworkRoute.h>
 
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#else
 #include <arpa/inet.h>
-#include <errno.h>
 #include <net/if.h>
 #include <netinet/in.h>
+#endif
+#include <errno.h>
 #ifdef __FreeBSD__
 #include <sys/param.h>
 #include <sys/socket.h>
@@ -241,6 +246,12 @@ status_t
 BNetworkRoute::GetDefaultRoute(int family, const char* interfaceName,
 	BNetworkRoute& route)
 {
+#ifdef _WIN32
+	(void)family;
+	(void)interfaceName;
+	(void)route;
+	return B_NOT_SUPPORTED;
+#else
 	BObjectList<BNetworkRoute, true> routes(1);
 	status_t result = GetRoutes(family, interfaceName, RTF_DEFAULT, routes);
 	if (result != B_OK)
@@ -251,6 +262,7 @@ BNetworkRoute::GetDefaultRoute(int family, const char* interfaceName,
 
 	route.Adopt(*routes.ItemAt(0));
 	return B_OK;
+#endif
 }
 
 
@@ -258,6 +270,12 @@ status_t
 BNetworkRoute::GetDefaultGateway(int family, const char* interfaceName,
 	sockaddr& gateway)
 {
+#ifdef _WIN32
+	(void)family;
+	(void)interfaceName;
+	(void)gateway;
+	return B_NOT_SUPPORTED;
+#else
 	BNetworkRoute route;
 	status_t result = GetDefaultRoute(family, interfaceName, route);
 	if (result != B_OK)
@@ -269,6 +287,7 @@ BNetworkRoute::GetDefaultGateway(int family, const char* interfaceName,
 
 	memcpy(&gateway, defaultGateway, address_length(*defaultGateway));
 	return B_OK;
+#endif
 }
 
 
@@ -289,6 +308,7 @@ BNetworkRoute::GetRoutes(int family, const char* interfaceName,
 
 namespace {
 
+#ifndef _WIN32
 struct RouteData {
 	char		interface[IF_NAMESIZE];
 	sockaddr_storage destination;
@@ -566,6 +586,7 @@ read_ipv6_routes(std::vector<RouteData>& routes)
 	fclose(file);
 }
 #endif
+	#endif	// !_WIN32
 
 }	// namespace
 
@@ -574,6 +595,13 @@ status_t
 BNetworkRoute::GetRoutes(int family, const char* interfaceName,
 	uint32 filterFlags, BObjectList<BNetworkRoute, true>& routes)
 {
+#ifdef _WIN32
+	(void)family;
+	(void)interfaceName;
+	(void)filterFlags;
+	(void)routes;
+	return B_NOT_SUPPORTED;
+#else
 	// Haiku asks the stack with SIOCGRTTABLE; Linux uses /proc and FreeBSD
 	// uses a NET_RT_DUMP sysctl.
 	std::vector<RouteData> found;
@@ -624,6 +652,7 @@ BNetworkRoute::GetRoutes(int family, const char* interfaceName,
 	}
 
 	return B_OK;
+#endif
 }
 
 
