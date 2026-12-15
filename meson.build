@@ -22,8 +22,12 @@ dir_cosmoe_data = dir_data / 'cosmoe'
 build_system = meson.is_cross_build() ? target_machine.system() : host_machine.system()
 is_linux = build_system == 'linux'
 is_darwin = build_system == 'darwin'
+bsd_systems = ['freebsd', 'netbsd', 'openbsd', 'dragonfly']
+is_bsd = bsd_systems.contains(build_system)
 # MSYS2 reports system as 'msys', 'cygwin', or similar - treat as Windows
 is_windows = build_system == 'windows' or build_system.startswith('msys') or build_system == 'cygwin'
+# ELF platforms that share the POSIX/X11 build path with Linux
+is_elf = is_linux or is_bsd
 
 # Host platform define, matching Haiku's HOST_DEFINES behavior.
 host_platform_defines = []
@@ -31,6 +35,8 @@ if is_linux
 	host_platform_defines += '-DHAIKU_HOST_PLATFORM_LINUX'
 elif is_darwin
 	host_platform_defines += '-DHAIKU_HOST_PLATFORM_DARWIN'
+elif is_bsd
+	host_platform_defines += '-DHAIKU_HOST_PLATFORM_BSD'
 endif
 
 # Add Objective-C/C++ support on macOS for Cocoa backend
@@ -54,6 +60,17 @@ elif is_darwin
 	wayland_enabled = false
 	x11_enabled = false
 	message('macOS detected: Building Cocoa backend only')
+elif is_bsd
+	windows_enabled = false
+	cocoa_enabled = false
+	# Wayland on BSD needs epoll/timerfd/eventfd shims and is not supported yet.
+	wayland_enabled = false
+	x11_enabled = get_option('enable_x11_backend')
+	if x11_enabled
+		message('BSD detected (' + build_system + '): Building X11 backend only')
+	else
+		warning('BSD detected (' + build_system + ') but the X11 backend is disabled')
+	endif
 else
 	windows_enabled = false
 	cocoa_enabled = false
@@ -107,6 +124,14 @@ if not is_windows
 	cpp_args += cpp.get_supported_arguments('-Wnon-virtual-dtor')
 endif
 add_project_arguments([c_args, cpp_args], language: 'cpp')
+
+# Command that turns a .rsrc file into an ELF object with a .cosmoe_rsrc
+# section. The helper uses the assembler's .incbin directive, so it works
+# with GNU binutils and with BSD toolchains (clang/lld), which have no
+# `ld -r -b binary`.
+rsrc_embed_elf_script = meson.project_source_root() / 'data/embed-rsrc-elf.sh'
+rsrc_embed_elf_cc = ' '.join(cc.cmd_array())
+rsrc_object_command = ['sh', rsrc_embed_elf_script, rsrc_embed_elf_cc, '@INPUT@', '@OUTPUT@']
 
 if meson.is_cross_build()
 	build_cc = meson.get_compiler('c', native: true)
@@ -359,8 +384,8 @@ foreach config : config_headers
 endforeach
 
 # Platform-specific dependencies
-# xkbcommon is only needed on Linux (X11/Wayland)
-if is_linux
+# xkbcommon is needed on ELF platforms (X11/Wayland)
+if is_elf
 	dep_xkbcommon = dependency('xkbcommon', version: '>= 0.3.0')
 	if dep_xkbcommon.version().version_compare('>= 0.5.0')
 		config_h.set('HAVE_XKBCOMMON_COMPOSE', '1')
@@ -368,14 +393,13 @@ if is_linux
 	
 	dep_wayland_client = dependency('wayland-client', version: '>= 1.22.0', required: wayland_enabled)
 else
-	# macOS - xkbcommon not needed, use disabler to make dependencies happy
+	# macOS/Windows - xkbcommon not needed, use disabler to make dependencies happy
 	dep_xkbcommon = disabler()
 	dep_wayland_client = disabler()
-	dep_pixman = disabler()
 endif
 
-if is_linux
-	# pixman is only needed for Wayland backend on Linux
+if is_linux or (is_bsd and wayland_enabled)
+	# pixman is only needed for the Wayland backend
 	dep_pixman = dependency('pixman-1', version: '>= 0.25.2')
 else
 	dep_pixman = disabler()
@@ -383,7 +407,8 @@ endif
 
 if not is_windows
 	dep_libm = cc.find_library('m')
-	dep_libdl = cc.find_library('dl')
+	# FreeBSD and DragonFly keep dlopen in libc; NetBSD and OpenBSD have libdl
+	dep_libdl = cc.find_library('dl', required: not is_bsd)
 else
 	dep_libm = disabler()
 	dep_libdl = disabler()
@@ -445,8 +470,8 @@ deps_cairo_shared = [
 	dep_libm,
 ]
 
-# Add pixman only on Linux (needed for Wayland backend)
-if is_linux
+# Add pixman only when the Wayland backend is built
+if is_linux or (is_bsd and wayland_enabled)
   deps_cairo_shared += dep_pixman
 endif
 
@@ -577,25 +602,12 @@ libbe_rsrc = custom_target('libbe_rsrc',
 			link_with: [lib_libbe, lib_localestub, lib_macmain_export],
             dependencies: deps_libbe,
         )
-    elif is_linux
-        # On Linux, embed the full .rsrc file (with RS magic header)
-        # Use objcopy to rename symbols to standard names expected by ResourceFile.cpp
+    elif is_elf
+        # On Linux and BSD, embed the full .rsrc file (with RS magic header)
         libbe_resources_obj = custom_target('libbe_resources_obj',
             input: libbe_rsrc,
             output: 'libbe_rsrc.o',
-			command: [
-				'sh', '-c',
-				'OUTPUT_ABS=$(cd $(dirname "$2") && pwd)/$(basename "$2") &&' +
-				# Create object with embedded binary, add .note.GNU-stack, and rename symbols
-				'ld -r -b binary "$1" -o "$2" && ' +
-				# Rename .data section to .cosmoe_rsrc so it doesn't merge with executable's .data
-				# which can prevent us from finding it at runtime
-				'objcopy --rename-section .data=.cosmoe_rsrc "$OUTPUT_ABS" && ' +
-				'objcopy ' +
-				'--add-section .note.GNU-stack=/dev/null ' +
-				'--set-section-flags .note.GNU-stack=noload,readonly "$2"',
-				'--', '@INPUT@', '@OUTPUT@'
-			],
+			command: rsrc_object_command,
         )
         
         # Build real libbe with resources embedded

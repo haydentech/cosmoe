@@ -9,7 +9,7 @@ srcs_translator = files(
 
 # On Linux, the -e flag allows the shared library to be used as an executable too
 # On macOS (Mach-O), this flag doesn't apply and causes linker warnings
-link_args_translator = host_machine.system() == 'linux' ? ['-Wl,-e,main'] : []
+link_args_translator = is_elf ? ['-Wl,-e,main'] : []
 
 srcs_translator_resources = [
     translator_name + '.rdef'
@@ -44,20 +44,11 @@ if is_darwin
             '-o', '@OUTPUT@'
         ],
         build_by_default : true)
-elif is_linux
+elif is_elf
     translator_resources_obj = custom_target(translator_name + ' resources object',
         input : translator_resources,
         output : translator_name + '_rsrc.o',
-        command : [
-            'sh', '-c',
-            # Create object with embedded binary
-            'ld -r -b binary "$1" -o "$2" && ' +
-            'objcopy --rename-section .data=.cosmoe_rsrc "$2" && ' +
-            # Add .note.GNU-stack section to prevent executable stack warning
-            'objcopy --add-section .note.GNU-stack=/dev/null ' +
-            '--set-section-flags .note.GNU-stack=noload,readonly "$2"',
-            '--', '@INPUT@', '@OUTPUT@'
-        ],
+        command : rsrc_object_command,
         build_by_default : true)
 else
     translator_resources_obj = []
@@ -66,7 +57,7 @@ endif
 shared_library(
 	translator_name,
     srcs_translator,
-    objects: is_darwin or is_linux ? [translator_resources_obj] : [],
+    objects: is_darwin or is_elf ? [translator_resources_obj] : [],
     link_args: link_args_translator,
     name_prefix: '',
     include_directories: [common_inc, '../shared'],

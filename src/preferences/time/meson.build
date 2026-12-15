@@ -61,20 +61,11 @@ if is_darwin
             '-o', '@OUTPUT@'
         ],
         build_by_default : true)
-elif is_linux
+elif is_elf
     app_resources_obj = custom_target(app_name + ' resources object',
         input : app_resources,
         output : app_name + '_rsrc.o',
-        command : [
-            'sh', '-c',
-            'INPUT_DIR=$(dirname "$1") && INPUT_FILE=$(basename "$1") && OUTPUT_ABS=$(cd $(dirname "$2") && pwd)/$(basename "$2") && ' +
-            'cd "$INPUT_DIR" && ld -r -b binary "$INPUT_FILE" -o "$OUTPUT_ABS" && ' +
-            'objcopy --rename-section .data=.cosmoe_rsrc "$OUTPUT_ABS" && ' +
-            'objcopy --add-section .note.GNU-stack=/dev/null ' +
-            '--set-section-flags .note.GNU-stack=noload,readonly ' +
-            '"$OUTPUT_ABS"',
-            '--', '@INPUT@', '@OUTPUT@'
-        ],
+        command : rsrc_object_command,
         build_by_default : true)
 else
     app_resources_obj = custom_target(app_name + ' resources object',

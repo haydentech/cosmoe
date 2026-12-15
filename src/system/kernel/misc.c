@@ -60,6 +60,13 @@
 #include <mach/mach.h>          // For Mach kernel interface
 #include <mach/mach_host.h>     // For host_processor_info(), host_statistics64()
 #include <mach/mach_host.h>     // For processor_cpu_load_info_t and related types
+#elif defined(__FreeBSD__)
+#include <sys/param.h>
+#include <sys/resource.h>
+#include <sys/sysctl.h>
+#ifndef CPUSTATES
+#define CPUSTATES 5
+#endif
 #else
 #warning System information not available on this platform
 #endif
@@ -298,6 +305,26 @@ status_t get_cpu_topology_info(cpu_topology_node_info* topologyInfos,
 		// Brand string retrieved successfully (could be used for logging/debugging)
 		(void)brand_string; // Suppress unused variable warning
 	}
+#elif defined(__FreeBSD__)
+	// FreeBSD: Use sysctl to get CPU information
+	int clockrate = 0;
+	size_t size_freq = sizeof(clockrate);
+	if (sysctlbyname("dev.cpu.0.freq", &clockrate, &size_freq, NULL, 0) != 0
+		|| clockrate <= 0) {
+		size_freq = sizeof(clockrate);
+		if (sysctlbyname("hw.clockrate", &clockrate, &size_freq,
+				NULL, 0) != 0)
+			clockrate = 0;
+	}
+	if (clockrate > 0)
+		topologyInfos[2].data.core.default_frequency
+			= (uint64)clockrate * 1000000ULL;
+
+	int cpu_model = 0;
+	size_t size_model = sizeof(cpu_model);
+	if (sysctlbyname("machdep.cpu.model", &cpu_model, &size_model,
+			NULL, 0) == 0)
+		topologyInfos[2].data.core.model = cpu_model;
 #elif defined(_WIN32)
 	// Windows: Use registry to get CPU information
 	HKEY hKey;
@@ -551,6 +578,70 @@ status_t _get_cpu_info_etc(uint32 firstCPU, uint32 cpuCount, cpu_info* info, siz
 			info[i].enabled = true;
 		}
 	}
+#elif defined(__FreeBSD__)
+	/* FreeBSD: use kern.cp_times and dev.cpu.N.freq sysctls */
+	for (uint32 i = 0; i < cpuCount; i++) {
+		info[i].active_time = 0;
+		info[i].enabled = false;
+		info[i].current_frequency = 0;
+	}
+
+	int clockrate = 0;
+	size_t clockrateSize = sizeof(clockrate);
+	if (sysctlbyname("hw.clockrate", &clockrate, &clockrateSize,
+			NULL, 0) != 0)
+		clockrate = 0;
+
+	for (uint32 i = 0; i < cpuCount; i++) {
+		uint32 cpu = firstCPU + i;
+		char name[32];
+		snprintf(name, sizeof(name), "dev.cpu.%u.freq", cpu);
+		int mhz = 0;
+		size_t mhzSize = sizeof(mhz);
+		if (sysctlbyname(name, &mhz, &mhzSize, NULL, 0) == 0
+			&& mhz > 0) {
+			info[i].current_frequency = (uint64)mhz * 1000000ULL;
+			info[i].enabled = true;
+		} else if (clockrate > 0) {
+			info[i].current_frequency = (uint64)clockrate * 1000000ULL;
+		}
+	}
+
+	long clk_tck = sysconf(_SC_CLK_TCK);
+	if (clk_tck <= 0)
+		clk_tck = 100;
+
+	size_t cpuTimesSize = 0;
+	long* cpuTimes = NULL;
+	if (sysctlbyname("kern.cp_times", NULL, &cpuTimesSize, NULL, 0) == 0
+		&& cpuTimesSize > 0) {
+		cpuTimes = (long*)malloc(cpuTimesSize);
+		if (cpuTimes != NULL
+			&& sysctlbyname("kern.cp_times", cpuTimes, &cpuTimesSize,
+				NULL, 0) != 0) {
+			free(cpuTimes);
+			cpuTimes = NULL;
+		}
+	}
+
+	if (cpuTimes != NULL) {
+		size_t slots = cpuTimesSize / sizeof(long) / CPUSTATES;
+		for (uint32 i = 0; i < cpuCount; i++) {
+			uint32 cpu = firstCPU + i;
+			if (cpu >= slots)
+				continue;
+			long* times = cpuTimes + cpu * CPUSTATES;
+			unsigned long long active
+				= (unsigned long long)times[CP_USER]
+				+ (unsigned long long)times[CP_NICE]
+				+ (unsigned long long)times[CP_SYS]
+				+ (unsigned long long)times[CP_INTR];
+			info[i].active_time = (bigtime_t)((active * 1000000ULL)
+				/ (unsigned long long)clk_tck);
+			info[i].enabled = true;
+		}
+		free(cpuTimes);
+	}
 #endif
 
 	info->enabled = true;
@@ -606,6 +697,16 @@ status_t get_system_info(system_info* psInfo)
 			}
 		}
 	}
+#elif defined(__FreeBSD__)
+	{
+		int cpuCount = 0;
+		size_t len = sizeof(cpuCount);
+		if (sysctlbyname("hw.ncpu", &cpuCount, &len, NULL, 0) == 0
+			&& cpuCount > 0)
+			ncpu = (uint32)cpuCount;
+		else
+			ncpu = 1;
+	}
 #elif defined(_WIN32)
 	/* Windows: Use GetSystemInfo to get processor count */
 	SYSTEM_INFO sysInfo;
@@ -623,7 +724,7 @@ status_t get_system_info(system_info* psInfo)
 
 	psInfo->cpu_count = ncpu;
 
-#if defined(__linux__) || defined(__APPLE__)
+#if defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__)
 	struct utsname unamebuffer;
 
 	// Kernel version
@@ -635,11 +736,17 @@ status_t get_system_info(system_info* psInfo)
 		#elif defined(__APPLE__)
 		/* macOS reports "Darwin" as sysname */
 		strcpy(psInfo->kernel_name, "Darwin");
+		#elif defined(__FreeBSD__)
+		strcpy(psInfo->kernel_name, "FreeBSD");
 		#endif
 		strcpy(psInfo->kernel_build_date, unamebuffer.release);
 		strcpy(psInfo->kernel_build_time, "unknown");
         
-		#if defined(__APPLE__)
+		#if defined(__FreeBSD__)
+		strlcpy(psInfo->kernel_build_time, unamebuffer.version,
+			sizeof(psInfo->kernel_build_time));
+		psInfo->kernel_version = 1;
+		#elif defined(__APPLE__)
 		/* On macOS, version string is like "Darwin Kernel Version 21.6.0: ..." */
 		const char* version_str = strstr(unamebuffer.version, "Version ");
 		if (version_str != NULL) {
@@ -658,6 +765,8 @@ status_t get_system_info(system_info* psInfo)
 		strcpy(psInfo->kernel_name, "Linux");
 		#elif defined(__APPLE__)
 		strcpy(psInfo->kernel_name, "Darwin");
+		#elif defined(__FreeBSD__)
+		strcpy(psInfo->kernel_name, "FreeBSD");
 		#endif
 		strcpy(psInfo->kernel_build_date, "unknown");
 		strcpy(psInfo->kernel_build_time, "unknown");
@@ -741,6 +850,35 @@ status_t get_system_info(system_info* psInfo)
 		psInfo->max_pages = sinfo.totalram / B_PAGE_SIZE;
 		psInfo->ignored_pages = 100;
 		psInfo->used_pages = (sinfo.totalram - sinfo.freeram) / B_PAGE_SIZE;
+	}
+#elif defined(__FreeBSD__)
+	{
+		int64_t physical_memory = 0;
+		size_t length = sizeof(physical_memory);
+		if (sysctlbyname("hw.physmem", &physical_memory, &length,
+				NULL, 0) != 0 || physical_memory == 0) {
+			length = sizeof(physical_memory);
+			sysctlbyname("hw.realmem", &physical_memory, &length,
+				NULL, 0);
+		}
+		if (physical_memory > 0) {
+			psInfo->max_pages = physical_memory / B_PAGE_SIZE;
+			psInfo->ignored_pages = 100;
+			int freeCount = 0;
+			length = sizeof(freeCount);
+			if (sysctlbyname("vm.stats.vm.v_free_count", &freeCount,
+					&length, NULL, 0) == 0 && freeCount >= 0) {
+				uint64 freePages = (uint64)freeCount;
+				psInfo->used_pages = psInfo->max_pages > freePages
+					? psInfo->max_pages - freePages : 0;
+			} else {
+				psInfo->used_pages = psInfo->max_pages / 2;
+			}
+		} else {
+			psInfo->max_pages = 1024 * 1024;
+			psInfo->ignored_pages = 100;
+			psInfo->used_pages = 512 * 1024;
+		}
 	}
 #elif defined(__APPLE__)
 	// macOS alternative: Use sysctl for memory information

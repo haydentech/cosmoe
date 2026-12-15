@@ -32,6 +32,17 @@
 #include <mach/mach_host.h>
 #include <mach/vm_statistics.h>
 #include <libproc.h>
+#elif defined(__FreeBSD__)
+#include <stdlib.h>
+#include <sys/param.h>
+#include <sys/resource.h>
+#include <sys/sysctl.h>
+#include <sys/time.h>
+#include <sys/user.h>
+#include <sys/utsname.h>
+#ifndef CPUSTATES
+#define CPUSTATES 5
+#endif
 #elif defined(_WIN32)
 #include <windows.h>
 #include <psapi.h>
@@ -477,6 +488,136 @@ __get_system_info(system_info* info)
 
 	info->kernel_version = 1; // simplified version number
 
+#elif defined(__FreeBSD__)
+	// FreeBSD implementation using sysctl and getrusage
+	struct timeval boottime;
+	size_t len = sizeof(boottime);
+	int mib[2] = { CTL_KERN, KERN_BOOTTIME };
+	if (sysctl(mib, 2, &boottime, &len, NULL, 0) == 0) {
+		info->boot_time = (bigtime_t)boottime.tv_sec * 1000000LL
+			+ boottime.tv_usec;
+	}
+
+	int cpuCount = 0;
+	len = sizeof(cpuCount);
+	if (sysctlbyname("hw.ncpu", &cpuCount, &len, NULL, 0) == 0
+		&& cpuCount > 0)
+		info->cpu_count = (uint32)cpuCount;
+	else
+		info->cpu_count = 1;
+
+	long pageSize = sysconf(_SC_PAGESIZE);
+	if (pageSize <= 0)
+		pageSize = 4096;
+
+	uint64_t physmem = 0;
+	len = sizeof(physmem);
+	if (sysctlbyname("hw.physmem", &physmem, &len, NULL, 0) != 0
+		|| physmem == 0) {
+		len = sizeof(physmem);
+		sysctlbyname("hw.realmem", &physmem, &len, NULL, 0);
+	}
+	if (physmem > 0)
+		info->max_pages = (uint64)physmem / pageSize;
+
+	int freeCount = 0, activeCount = 0, wireCount = 0, cacheCount = 0;
+	len = sizeof(freeCount);
+	if (sysctlbyname("vm.stats.vm.v_free_count", &freeCount, &len,
+			NULL, 0) == 0) {
+		info->free_memory = (uint64)freeCount * pageSize;
+	}
+	len = sizeof(activeCount);
+	sysctlbyname("vm.stats.vm.v_active_count", &activeCount, &len, NULL, 0);
+	len = sizeof(wireCount);
+	sysctlbyname("vm.stats.vm.v_wire_count", &wireCount, &len, NULL, 0);
+	len = sizeof(cacheCount);
+	sysctlbyname("vm.stats.vm.v_cache_count", &cacheCount, &len, NULL, 0);
+	info->cached_pages = cacheCount > 0 ? (uint64)cacheCount : 0;
+	info->used_pages = (uint64)(activeCount + wireCount + cacheCount);
+	info->needed_memory = 0;
+	info->block_cache_pages = 0;
+	info->ignored_pages = 0;
+
+	uint64_t swapTotal = 0;
+	len = sizeof(swapTotal);
+	if (sysctlbyname("vm.swap_total", &swapTotal, &len, NULL, 0) == 0)
+		info->max_swap_pages = swapTotal / pageSize;
+	info->free_swap_pages = 0;
+
+	struct rusage usage;
+	if (getrusage(RUSAGE_SELF, &usage) == 0) {
+		info->page_faults = (uint32)(usage.ru_minflt + usage.ru_majflt);
+	}
+
+	info->used_sems = 0;
+	info->max_sems = 256;
+
+	int maxproc = 0;
+	len = sizeof(maxproc);
+	if (sysctlbyname("kern.maxproc", &maxproc, &len, NULL, 0) != 0
+		|| maxproc <= 0)
+		maxproc = 2048;
+	info->max_teams = (uint32)maxproc;
+	info->max_ports = (uint32)maxproc;
+
+	int maxthread = 0;
+	len = sizeof(maxthread);
+	if (sysctlbyname("kern.maxthread", &maxthread, &len, NULL, 0) != 0
+		|| maxthread <= 0)
+		maxthread = maxproc * 5;
+	info->max_threads = (uint32)maxthread;
+
+	info->used_teams = 0;
+	info->used_threads = 0;
+	int pmib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_ALL, 0 };
+	size_t procLength = 0;
+	if (sysctl(pmib, 4, NULL, &procLength, NULL, 0) == 0
+		&& procLength > 0) {
+		size_t capacity = procLength * 4 / 3
+			+ sizeof(struct kinfo_proc) * 4;
+		char* buffer = (char*)malloc(capacity);
+		if (buffer != NULL) {
+			procLength = capacity;
+			if (sysctl(pmib, 4, buffer, &procLength, NULL, 0) == 0) {
+				size_t offset = 0;
+				while (offset < procLength) {
+					struct kinfo_proc* kp
+						= (struct kinfo_proc*)(buffer + offset);
+					if (kp->ki_structsize == 0
+						|| offset + kp->ki_structsize > procLength)
+						break;
+					info->used_teams++;
+					if (kp->ki_numthreads > 0)
+						info->used_threads += kp->ki_numthreads;
+					offset += kp->ki_structsize;
+				}
+			}
+			free(buffer);
+		}
+	}
+
+	if (info->used_teams == 0) {
+		info->used_teams = 100;
+		info->used_threads = 500;
+	}
+	info->used_ports = info->used_teams / 2;
+
+	strlcpy(info->kernel_name, "FreeBSD", sizeof(info->kernel_name));
+
+	struct utsname unamebuffer;
+	if (uname(&unamebuffer) == 0) {
+		strlcpy(info->kernel_build_date, unamebuffer.release,
+			sizeof(info->kernel_build_date));
+		strlcpy(info->kernel_build_time, unamebuffer.version,
+			sizeof(info->kernel_build_time));
+	} else {
+		strlcpy(info->kernel_build_date, "unknown",
+			sizeof(info->kernel_build_date));
+		strlcpy(info->kernel_build_time, "unknown",
+			sizeof(info->kernel_build_time));
+	}
+	info->kernel_version = 1;
+
 #elif defined(_WIN32)
 	// Windows implementation using Win32 APIs (best-effort)
 	MEMORYSTATUSEX memInfo;
@@ -555,6 +696,80 @@ __get_cpu_info(uint32 firstCPU, uint32 cpuCount, cpu_info* info)
 		info[i].current_frequency = 0;
 	}
 
+	return B_OK;
+#elif defined(__FreeBSD__)
+	long totalCPUs = sysconf(_SC_NPROCESSORS_ONLN);
+	if (totalCPUs <= 0) {
+		int cpuCountValue = 0;
+		size_t cpuSize = sizeof(cpuCountValue);
+		if (sysctlbyname("hw.ncpu", &cpuCountValue, &cpuSize, NULL, 0) == 0
+			&& cpuCountValue > 0)
+			totalCPUs = cpuCountValue;
+	}
+	if (totalCPUs <= 0)
+		return B_ERROR;
+
+	if (firstCPU >= (uint32)totalCPUs)
+		return B_BAD_VALUE;
+
+	uint32 availCount = (uint32)totalCPUs - firstCPU;
+	if (cpuCount > availCount)
+		cpuCount = availCount;
+
+	int clockrate = 0;
+	size_t clockrateSize = sizeof(clockrate);
+	if (sysctlbyname("hw.clockrate", &clockrate, &clockrateSize,
+			NULL, 0) != 0)
+		clockrate = 0;
+
+	long clk_tck = sysconf(_SC_CLK_TCK);
+	if (clk_tck <= 0)
+		clk_tck = 100;
+
+	long* cpuTimes = NULL;
+	size_t cpuTimesSize = 0;
+	if (sysctlbyname("kern.cp_times", NULL, &cpuTimesSize, NULL, 0) == 0
+		&& cpuTimesSize > 0) {
+		cpuTimes = (long*)malloc(cpuTimesSize);
+		if (cpuTimes != NULL
+			&& sysctlbyname("kern.cp_times", cpuTimes, &cpuTimesSize,
+				NULL, 0) != 0) {
+			free(cpuTimes);
+			cpuTimes = NULL;
+		}
+	}
+
+	size_t cpuSlots = cpuTimes != NULL
+		? cpuTimesSize / sizeof(long) / CPUSTATES : 0;
+
+	for (uint32 i = 0; i < cpuCount; i++) {
+		uint32 cpu = firstCPU + i;
+		info[i].active_time = 0;
+		info[i].enabled = true;
+		info[i].current_frequency = 0;
+
+		char name[32];
+		snprintf(name, sizeof(name), "dev.cpu.%u.freq", cpu);
+		int mhz = 0;
+		size_t mhzSize = sizeof(mhz);
+		if (sysctlbyname(name, &mhz, &mhzSize, NULL, 0) != 0
+			|| mhz <= 0)
+			mhz = clockrate;
+		if (mhz > 0)
+			info[i].current_frequency = (uint64)mhz * 1000000ULL;
+
+		if (cpu < cpuSlots) {
+			long* times = cpuTimes + cpu * CPUSTATES;
+			unsigned long long active = (unsigned long long)times[CP_USER]
+				+ (unsigned long long)times[CP_NICE]
+				+ (unsigned long long)times[CP_SYS]
+				+ (unsigned long long)times[CP_INTR];
+			info[i].active_time = (bigtime_t)((active * 1000000ULL)
+				/ (unsigned long long)clk_tck);
+		}
+	}
+
+	free(cpuTimes);
 	return B_OK;
 #else
 	long totalCPUs = sysconf(_SC_NPROCESSORS_ONLN);

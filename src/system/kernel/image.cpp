@@ -61,7 +61,7 @@
 	#define IMG_RTLD_NOLOAD 0
 #else
 	#include <dlfcn.h>
-	#ifdef __linux__
+	#if defined(__linux__) || defined(__FreeBSD__)
 		#include <link.h>
 	#endif
 	#define IMG_HANDLE void*
@@ -78,6 +78,50 @@
 #include <mach-o/dyld.h>      // For _dyld_image_count(), _dyld_get_image_name(), etc.
 #include <mach-o/loader.h>    // For Mach-O header structures
 #include <mach/mach.h>         // For vm_region APIs (if needed for segment info)
+#endif
+
+#ifdef __FreeBSD__
+#include <stddef.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <sys/param.h>
+#include <sys/sysctl.h>
+#include <sys/user.h>
+
+static char*
+read_freebsd_vmmap(pid_t pid, size_t* outLength)
+{
+	int mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_VMMAP, pid };
+	size_t length = 0;
+	if (sysctl(mib, 4, NULL, &length, NULL, 0) != 0 || length == 0)
+		return NULL;
+
+	size_t capacity = length * 4 / 3 + sizeof(struct kinfo_vmentry) * 4;
+	char* buffer = (char*)malloc(capacity);
+	if (buffer == NULL)
+		return NULL;
+
+	length = capacity;
+	if (sysctl(mib, 4, buffer, &length, NULL, 0) != 0) {
+		free(buffer);
+		return NULL;
+	}
+
+	*outLength = length;
+	return buffer;
+}
+
+
+static bool
+get_freebsd_exe_path(pid_t pid, char* path, size_t pathSize)
+{
+	int mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_PATHNAME, pid };
+	size_t length = pathSize - 1;
+	if (sysctl(mib, 4, path, &length, NULL, 0) != 0 || length == 0)
+		return false;
+	path[pathSize - 1] = '\0';
+	return true;
+}
 #endif
 
 
@@ -528,6 +572,76 @@ _get_image_info(image_id image, image_info *info, size_t size)
 
 		fclose(maps);
 	}
+#elif defined(__FreeBSD__)
+	size_t vmmapLength = 0;
+	char* vmmap = read_freebsd_vmmap(getpid(), &vmmapLength);
+	if (vmmap != NULL) {
+		char resolved_path[512] = {0};
+		uintptr_t image_base = (uintptr_t)dl_info.dli_fbase;
+
+		size_t offset = 0;
+		while (offset < vmmapLength) {
+			struct kinfo_vmentry* kve
+				= (struct kinfo_vmentry*)(vmmap + offset);
+			if (kve->kve_structsize == 0
+				|| offset + kve->kve_structsize > vmmapLength)
+				break;
+			offset += kve->kve_structsize;
+
+			if (kve->kve_path[0] == '/'
+				&& image_base >= kve->kve_start
+				&& image_base < kve->kve_end) {
+				strlcpy(resolved_path, kve->kve_path,
+					sizeof(resolved_path));
+				break;
+			}
+		}
+
+		if (resolved_path[0] != '\0') {
+			text_start = NULL;
+			text_end = NULL;
+			data_start = NULL;
+			data_end = NULL;
+
+			offset = 0;
+			while (offset < vmmapLength) {
+				struct kinfo_vmentry* kve
+					= (struct kinfo_vmentry*)(vmmap + offset);
+				if (kve->kve_structsize == 0
+					|| offset + kve->kve_structsize > vmmapLength)
+					break;
+				offset += kve->kve_structsize;
+
+				if (strcmp(kve->kve_path, resolved_path) != 0)
+					continue;
+
+				void* segStart = (void*)(uintptr_t)kve->kve_start;
+				void* segEnd = (void*)(uintptr_t)kve->kve_end;
+				if ((kve->kve_protection & KVME_PROT_READ) != 0
+					&& (kve->kve_protection & KVME_PROT_EXEC) != 0) {
+					if (!text_start || segStart < text_start)
+						text_start = segStart;
+					if (!text_end || segEnd > text_end)
+						text_end = segEnd;
+				} else if ((kve->kve_protection & KVME_PROT_READ) != 0
+					&& ((kve->kve_protection & KVME_PROT_WRITE) != 0
+						|| kve->kve_offset > 0)) {
+					if (!data_start || segStart < data_start)
+						data_start = segStart;
+					if (!data_end || segEnd > data_end)
+						data_end = segEnd;
+				}
+			}
+
+			strlcpy(image_path, resolved_path, sizeof(image_path));
+
+			char exe_path[512];
+			if (get_freebsd_exe_path(getpid(), exe_path, sizeof(exe_path)))
+				is_main_executable = strcmp(resolved_path, exe_path) == 0;
+		}
+
+		free(vmmap);
+	}
 #endif
 #endif
 
@@ -701,6 +815,117 @@ _get_next_image_info(team_id team, int32 *cookie, image_info *info, size_t size)
 	// No more images
 	return B_ENTRY_NOT_FOUND;
 	
+#elif defined(__FreeBSD__)
+	// FreeBSD implementation using KERN_PROC_VMMAP
+	pid_t pid = team == B_CURRENT_TEAM ? getpid() : (pid_t)team;
+	size_t vmmapLength = 0;
+	char* vmmap = read_freebsd_vmmap(pid, &vmmapLength);
+	if (vmmap == NULL)
+		return B_BAD_TEAM_ID;
+
+	char exe_path[512];
+	bool haveExePath = get_freebsd_exe_path(pid, exe_path, sizeof(exe_path));
+
+	status_t status = B_ENTRY_NOT_FOUND;
+	int32 current_index = 0;
+	char last_path[512] = {0};
+	size_t offset = 0;
+	while (offset < vmmapLength) {
+		struct kinfo_vmentry* kve
+			= (struct kinfo_vmentry*)(vmmap + offset);
+		if (kve->kve_structsize == 0
+			|| offset + kve->kve_structsize > vmmapLength)
+			break;
+	offset += kve->kve_structsize;
+
+		if ((kve->kve_protection & KVME_PROT_READ) == 0
+			|| (kve->kve_protection & KVME_PROT_EXEC) == 0
+			|| kve->kve_path[0] != '/')
+			continue;
+
+		if (strcmp(kve->kve_path, last_path) == 0)
+			continue;
+		strlcpy(last_path, kve->kve_path, sizeof(last_path));
+
+		if (current_index != *cookie) {
+			current_index++;
+			continue;
+		}
+
+		void* text_start = NULL;
+		void* text_end = NULL;
+		void* data_start = NULL;
+		void* data_end = NULL;
+		bool found_segments = false;
+
+		size_t scan = 0;
+		while (scan < vmmapLength) {
+			struct kinfo_vmentry* seg
+				= (struct kinfo_vmentry*)(vmmap + scan);
+			if (seg->kve_structsize == 0
+				|| scan + seg->kve_structsize > vmmapLength)
+				break;
+			scan += seg->kve_structsize;
+
+			if (strcmp(seg->kve_path, last_path) != 0)
+				continue;
+			found_segments = true;
+
+			void* segStart = (void*)(uintptr_t)seg->kve_start;
+			void* segEnd = (void*)(uintptr_t)seg->kve_end;
+			if ((seg->kve_protection & KVME_PROT_READ) != 0
+				&& (seg->kve_protection & KVME_PROT_EXEC) != 0) {
+				if (!text_start || segStart < text_start)
+					text_start = segStart;
+				if (!text_end || segEnd > text_end)
+					text_end = segEnd;
+			} else if ((seg->kve_protection & KVME_PROT_READ) != 0
+				&& ((seg->kve_protection & KVME_PROT_WRITE) != 0
+					|| seg->kve_offset > 0)) {
+				if (!data_start || segStart < data_start)
+					data_start = segStart;
+				if (!data_end || segEnd > data_end)
+					data_end = segEnd;
+			}
+		}
+
+		if (!found_segments) {
+			status = B_ERROR;
+			break;
+		}
+
+		bool is_main_executable = haveExePath
+			&& strcmp(last_path, exe_path) == 0;
+		info->id = register_discovered_image(NULL, last_path, text_start,
+			is_main_executable);
+		if (info->id < 0) {
+			status = info->id;
+			break;
+		}
+
+		info->type = is_main_executable ? B_APP_IMAGE : B_LIBRARY_IMAGE;
+		info->sequence = current_index;
+		info->init_order = 0;
+		info->init_routine = NULL;
+		info->term_routine = NULL;
+		info->device = 0;
+		info->node = 0;
+		strlcpy(info->name, last_path, MAXPATHLEN);
+		info->text = text_start;
+		info->data = data_start;
+		info->text_size = text_end
+			? (int32)((char*)text_end - (char*)text_start) : 0;
+		info->data_size = data_end
+			? (int32)((char*)data_end - (char*)data_start) : 0;
+
+		*cookie += 1;
+		status = B_OK;
+		break;
+	}
+
+	free(vmmap);
+	return status;
+
 #elif defined(_WIN32)
 	// Windows implementation: Use EnumProcessModules to enumerate loaded modules
 	HANDLE hProcess = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, 

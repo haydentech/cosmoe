@@ -104,24 +104,12 @@ if is_darwin
 		link_depends: [libtracker_rsrc],
 		install: true,
 	)
-elif is_linux
-	# Linux: Embed full resource file (with RS magic) as binary data in ELF
+	elif is_elf
+	# ELF: Embed full resource file (with RS magic) as binary data
 	libtracker_resources_obj = custom_target('libtracker_resources_obj',
 		input: libtracker_rsrc,
 		output: 'libtracker_rsrc.o',
-		command: [
-			'sh', '-c',
-			'OUTPUT_ABS=$(cd $(dirname "$2") && pwd)/$(basename "$2") &&' +
-			# Create object with embedded binary, add .note.GNU-stack, and rename symbols
-			'ld -r -b binary "$1" -o "$2" && ' +
-			# Rename .data section to .cosmoe_rsrc so it doesn't merge with executable's .data
-			# which can prevent us from finding it at runtime
-			'objcopy --rename-section .data=.cosmoe_rsrc "$OUTPUT_ABS" && ' +
-			'objcopy ' +
-			'--add-section .note.GNU-stack=/dev/null ' +
-			'--set-section-flags .note.GNU-stack=noload,readonly "$2"',
-			'--', '@INPUT@', '@OUTPUT@'
-		],
+		command: rsrc_object_command,
 	)
 
 	lib_libtracker = shared_library(

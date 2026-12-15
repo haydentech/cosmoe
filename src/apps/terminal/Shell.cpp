@@ -35,6 +35,10 @@
 
 #ifdef __APPLE__
 #include <libproc.h>
+#elif defined(__FreeBSD__)
+#include <sys/param.h>
+#include <sys/sysctl.h>
+#include <sys/user.h>
 #endif
 
 #include <Alert.h>
@@ -333,6 +337,23 @@ Shell::GetActiveProcessInfo(ActiveProcessInfo& _info) const
 	// Get the executable path
 	if (proc_pidpath(process, exePath, sizeof(exePath)) <= 0)
 		return false;
+
+#elif defined(__FreeBSD__)
+	int mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_CWD, process };
+	struct kinfo_file kf;
+	memset(&kf, 0, sizeof(kf));
+	size_t kfSize = sizeof(kf);
+	if (sysctl(mib, 4, &kf, &kfSize, NULL, 0) != 0
+		|| kf.kf_structsize == 0 || kf.kf_path[0] == '\0')
+		return false;
+	strlcpy(cwdPath, kf.kf_path, sizeof(cwdPath));
+
+	mib[2] = KERN_PROC_PATHNAME;
+	mib[3] = process;
+	size_t exeSize = sizeof(exePath) - 1;
+	if (sysctl(mib, 4, exePath, &exeSize, NULL, 0) != 0 || exeSize == 0)
+		return false;
+	exePath[sizeof(exePath) - 1] = '\0';
 
 #else
 	#error "Unsupported platform for process information"

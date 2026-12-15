@@ -21,6 +21,10 @@
 #include <unistd.h>
 #include <dlfcn.h>
 #endif
+#if defined(__FreeBSD__)
+#include <sys/param.h>
+#include <sys/sysctl.h>
+#endif
 
 #include <new>
 
@@ -552,7 +556,7 @@ _InitializeCatalog(void* param)
 		}
 	}
 
-#if defined(__linux__)
+#if defined(__linux__) || defined(__FreeBSD__)
 	if (!found) {
 		Dl_info dlInfo;
 		if (dladdr((void*)catalog, &dlInfo) != 0 && dlInfo.dli_fname != NULL) {
@@ -564,10 +568,24 @@ _InitializeCatalog(void* param)
 			// Normalize to an absolute executable path so BEntry/GetRef works.
 			if (strchr(imagePath, '/') == NULL) {
 				char exePath[PATH_MAX];
+				bool haveExePath = false;
+#if defined(__linux__)
 				ssize_t len = readlink("/proc/self/exe", exePath,
 					sizeof(exePath) - 1);
 				if (len > 0) {
 					exePath[len] = '\0';
+					haveExePath = true;
+				}
+#elif defined(__FreeBSD__)
+				size_t exeSize = sizeof(exePath) - 1;
+				int mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_PATHNAME, -1 };
+				if (sysctl(mib, 4, exePath, &exeSize, NULL, 0) == 0
+					&& exeSize > 0) {
+					exePath[sizeof(exePath) - 1] = '\0';
+					haveExePath = true;
+				}
+#endif
+				if (haveExePath) {
 					imagePathStorage = exePath;
 					imagePath = imagePathStorage.String();
 				}

@@ -25,8 +25,8 @@ libnetapi_sources = files(
 
 libnetapi_inc = include_directories('.')
 
-# BNetworkRoute reads the routing table from /proc
-if host_machine.system() == 'linux'
+# BNetworkRoute reads the routing table from /proc on Linux and sysctl on FreeBSD
+if host_machine.system() == 'linux' or host_machine.system() == 'freebsd'
     libnetapi_sources += files('NetworkRoute.cpp')
 endif
 

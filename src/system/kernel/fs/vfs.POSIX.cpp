@@ -37,6 +37,13 @@
 #include <limits.h>
 #include <string.h>
 #include <sys/file.h>
+#ifdef __FreeBSD__
+#include <stddef.h>
+#include <stdlib.h>
+#include <sys/param.h>
+#include <sys/sysctl.h>
+#include <sys/user.h>
+#endif
 
 #include <syscalls.h>
 
@@ -904,6 +911,40 @@ BPrivate::Storage::dir_to_path(int dir, char *result, size_t size)
 		return B_OK;
 	}
 	return B_ERROR;
+#elif defined(__FreeBSD__)
+	int mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_FILEDESC, getpid() };
+	size_t length = 0;
+	if (sysctl(mib, 4, NULL, &length, NULL, 0) != 0 || length == 0)
+		return B_ERROR;
+
+	length = length * 4 / 3 + sizeof(struct kinfo_file);
+	char* buffer = (char*)malloc(length);
+	if (buffer == NULL)
+		return B_NO_MEMORY;
+
+	if (sysctl(mib, 4, buffer, &length, NULL, 0) != 0) {
+		free(buffer);
+		return B_ERROR;
+	}
+
+	status_t status = B_ENTRY_NOT_FOUND;
+	size_t offset = 0;
+	while (offset < length) {
+		struct kinfo_file* kf = (struct kinfo_file*)(buffer + offset);
+		if (kf->kf_structsize == 0 || offset + kf->kf_structsize > length)
+			break;
+		if (kf->kf_fd == dir
+			&& kf->kf_structsize > offsetof(struct kinfo_file, kf_path)
+			&& kf->kf_path[0] != '\0') {
+			strlcpy(result, kf->kf_path, size);
+			status = B_OK;
+			break;
+		}
+		offset += kf->kf_structsize;
+	}
+
+	free(buffer);
+	return status;
 #else
 	// On Linux, use /proc/self/fd
 	char path[1024];

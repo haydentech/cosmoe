@@ -31,7 +31,7 @@ deps_libbe = [
 	dep_zlib,
 ]
 
-if is_linux
+if is_elf
     deps_libbe += [dep_xkbcommon]
 endif
 
@@ -114,6 +114,10 @@ if meson.is_cross_build()
             dependency('pixman-1', native: true),
             dependency('xkbcommon', native: true),
         ]
+    elif bsd_systems.contains(build_machine.system())
+        deps_libbe_build += [
+            dependency('xkbcommon', native: true),
+        ]
     endif
 
     # Project arguments only reach host-machine targets in a cross build, so
@@ -125,6 +129,8 @@ if meson.is_cross_build()
         libbe_build_args += '-DHAIKU_HOST_PLATFORM_LINUX'
     elif build_machine.system() == 'darwin'
         libbe_build_args += '-DHAIKU_HOST_PLATFORM_DARWIN'
+    elif bsd_systems.contains(build_machine.system())
+        libbe_build_args += '-DHAIKU_HOST_PLATFORM_BSD'
     endif
     libbe_build_args += [
         '-include',

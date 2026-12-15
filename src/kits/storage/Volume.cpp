@@ -16,6 +16,10 @@
 #elif defined(__APPLE__)
 #include <stdlib.h>
 #include <sys/mount.h>
+#elif defined(__FreeBSD__)
+#include <stdlib.h>
+#include <sys/param.h>
+#include <sys/mount.h>
 #endif
 
 #include <sys/stat.h>
@@ -56,7 +60,7 @@ _GetRootPathForDevice(dev_t device, char* path, size_t pathSize)
 
 	endmntent(mounts);
 	return status;
-#elif defined(__APPLE__)
+#elif defined(__APPLE__) || defined(__FreeBSD__)
 	int count = getfsstat(NULL, 0, MNT_NOWAIT);
 	if (count <= 0)
 		return B_ENTRY_NOT_FOUND;

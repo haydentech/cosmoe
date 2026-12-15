@@ -38,20 +38,11 @@ if is_darwin
             '-o', '@OUTPUT@'
         ],
         build_by_default : true)
-elif is_linux
+elif is_elf
     control_look_resources_obj = custom_target(control_look_name + ' resources object',
         input : control_look_resources,
         output : control_look_name + '_rsrc.o',
-        command : [
-            'sh', '-c',
-            # Create object with embedded binary
-            'ld -r -b binary "$1" -o "$2" && ' +
-            'objcopy --rename-section .data=.cosmoe_rsrc "$2" && ' +
-            # Add .note.GNU-stack section to prevent executable stack warning
-            'objcopy --add-section .note.GNU-stack=/dev/null ' +
-            '--set-section-flags .note.GNU-stack=noload,readonly "$2"',
-            '--', '@INPUT@', '@OUTPUT@'
-        ],
+        command : rsrc_object_command,
         build_by_default : true)
 else
     control_look_resources_obj = []
@@ -60,7 +51,7 @@ endif
 shared_library(
 	control_look_name,
     srcs_control_look,
-    objects: is_darwin or is_linux ? [control_look_resources_obj] : [],
+    objects: is_darwin or is_elf ? [control_look_resources_obj] : [],
     name_prefix: '',
     include_directories: [common_inc],
     link_with: [

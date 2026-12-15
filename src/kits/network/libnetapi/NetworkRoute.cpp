@@ -9,6 +9,12 @@
 #include <errno.h>
 #include <net/if.h>
 #include <netinet/in.h>
+#ifdef __FreeBSD__
+#include <sys/param.h>
+#include <sys/socket.h>
+#include <sys/sysctl.h>
+#include <net/route.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -18,6 +24,13 @@
 #include <vector>
 
 #include <AutoDeleter.h>
+
+
+#if defined(__FreeBSD__)
+#ifndef RTF_DEFAULT
+#define RTF_DEFAULT 0x40000000
+#endif
+#endif
 
 
 // Linux's sockaddr has no sa_len: the length follows from the family.
@@ -276,7 +289,7 @@ BNetworkRoute::GetRoutes(int family, const char* interfaceName,
 
 namespace {
 
-struct LinuxRoute {
+struct RouteData {
 	char		interface[IF_NAMESIZE];
 	sockaddr_storage destination;
 	sockaddr_storage mask;
@@ -288,6 +301,149 @@ struct LinuxRoute {
 };
 
 
+#if defined(__FreeBSD__)
+static void
+copy_route_address(sockaddr_storage& storage, const struct sockaddr* address,
+	int family)
+{
+	memset(&storage, 0, sizeof(storage));
+	if (address != NULL && address->sa_family == family) {
+		size_t length = address->sa_len;
+		if (length > sizeof(storage))
+			length = sizeof(storage);
+		memcpy(&storage, address, length);
+	} else {
+		struct sockaddr* sa = (struct sockaddr*)&storage;
+		sa->sa_len = family == AF_INET
+			? sizeof(struct sockaddr_in) : sizeof(struct sockaddr_in6);
+		sa->sa_family = family;
+	}
+}
+
+
+static bool
+route_address_is_zero(const sockaddr_storage& storage, int family)
+{
+	if (family == AF_INET) {
+		const sockaddr_in& in = (const sockaddr_in&)storage;
+		return in.sin_addr.s_addr == 0;
+	}
+	if (family == AF_INET6) {
+		const sockaddr_in6& in6 = (const sockaddr_in6&)storage;
+		for (int i = 0; i < 16; i++) {
+			if (in6.sin6_addr.s6_addr[i] != 0)
+				return false;
+		}
+		return true;
+	}
+	return false;
+}
+
+
+void
+read_bsd_routes(int family, std::vector<RouteData>& routes)
+{
+	int mib[6] = { CTL_NET, PF_ROUTE, 0, family, NET_RT_DUMP, 0 };
+	size_t length = 0;
+	if (sysctl(mib, 6, NULL, &length, NULL, 0) != 0 || length == 0)
+		return;
+
+	size_t capacity = length * 4 / 3 + sizeof(struct rt_msghdr) * 4;
+	char* buffer = (char*)malloc(capacity);
+	if (buffer == NULL)
+		return;
+
+	length = capacity;
+	if (sysctl(mib, 6, buffer, &length, NULL, 0) != 0) {
+		free(buffer);
+		return;
+	}
+
+	size_t offset = 0;
+	while (offset + sizeof(struct rt_msghdr) <= length) {
+		struct rt_msghdr* header
+			= (struct rt_msghdr*)(buffer + offset);
+		size_t messageLength = header->rtm_msglen;
+		if (messageLength < sizeof(struct rt_msghdr)
+			|| offset + messageLength > length)
+			break;
+		offset += messageLength;
+
+		if (header->rtm_version != RTM_VERSION)
+			continue;
+		if ((header->rtm_flags & RTF_UP) == 0)
+			continue;
+		if (family == AF_INET6 && (header->rtm_flags & RTF_REJECT) != 0)
+			continue;
+
+		const struct sockaddr* destination = NULL;
+		const struct sockaddr* mask = NULL;
+		const struct sockaddr* gateway = NULL;
+		char* address = (char*)(header + 1);
+		char* end = (char*)header + messageLength;
+		for (int i = 0; i < RTAX_MAX; i++) {
+			if ((header->rtm_addrs & (1 << i)) == 0)
+				continue;
+			if (address + sizeof(struct sockaddr) > end)
+				break;
+			const struct sockaddr* sa = (const struct sockaddr*)address;
+			if (sa->sa_len < sizeof(struct sockaddr)
+				|| address + sa->sa_len > end) {
+				break;
+			}
+			if (i == RTAX_DST)
+				destination = sa;
+			else if (i == RTAX_GATEWAY)
+				gateway = sa;
+			else if (i == RTAX_NETMASK)
+				mask = sa;
+
+			size_t step = (sa->sa_len + sizeof(long) - 1)
+				& ~(sizeof(long) - 1);
+			address += step;
+		}
+
+		if (destination != NULL && destination->sa_family != family)
+			continue;
+
+		RouteData route;
+		memset(&route, 0, sizeof(route));
+		if (if_indextoname(header->rtm_index, route.interface) == NULL)
+			route.interface[0] = '\0';
+		copy_route_address(route.destination, destination, family);
+		copy_route_address(route.mask, mask, family);
+
+		bool hasGateway = gateway != NULL && gateway->sa_family == family;
+		copy_route_address(route.gateway, hasGateway ? gateway : NULL, family);
+		route.hasGateway = (header->rtm_flags & RTF_GATEWAY) != 0
+			&& hasGateway;
+		route.flags = header->rtm_flags;
+		if (route_address_is_zero(route.destination, family)
+			&& route_address_is_zero(route.mask, family)) {
+			route.flags |= RTF_DEFAULT;
+		}
+		route.mtu = (uint32)header->rtm_rmx.rmx_mtu;
+		route.metric = (uint32)header->rtm_rmx.rmx_metric;
+		routes.push_back(route);
+	}
+
+	free(buffer);
+}
+
+
+void
+read_ipv4_routes(std::vector<RouteData>& routes)
+{
+	read_bsd_routes(AF_INET, routes);
+}
+
+
+void
+read_ipv6_routes(std::vector<RouteData>& routes)
+{
+	read_bsd_routes(AF_INET6, routes);
+}
+#else
 void
 set_ipv4(sockaddr_storage& storage, uint32 address)
 {
@@ -332,7 +488,7 @@ set_ipv6_mask(sockaddr_storage& storage, unsigned int prefixLength)
 // IPv4 routes from /proc/net/route:
 // Iface Destination Gateway Flags RefCnt Use Metric Mask MTU Window IRTT
 void
-read_ipv4_routes(std::vector<LinuxRoute>& routes)
+read_ipv4_routes(std::vector<RouteData>& routes)
 {
 	FILE* file = fopen("/proc/net/route", "r");
 	if (file == NULL)
@@ -350,7 +506,7 @@ read_ipv4_routes(std::vector<LinuxRoute>& routes)
 				continue;
 			}
 
-			LinuxRoute route;
+			RouteData route;
 			memset(&route, 0, sizeof(route));
 			strlcpy(route.interface, interface, sizeof(route.interface));
 			set_ipv4(route.destination, destination);
@@ -372,7 +528,7 @@ read_ipv4_routes(std::vector<LinuxRoute>& routes)
 // IPv6 routes from /proc/net/ipv6_route:
 // dest dest-len src src-len next-hop metric refcnt use flags iface
 void
-read_ipv6_routes(std::vector<LinuxRoute>& routes)
+read_ipv6_routes(std::vector<RouteData>& routes)
 {
 	FILE* file = fopen("/proc/net/ipv6_route", "r");
 	if (file == NULL)
@@ -392,7 +548,7 @@ read_ipv6_routes(std::vector<LinuxRoute>& routes)
 		if ((flags & RTF_REJECT) != 0)
 			continue;
 
-		LinuxRoute route;
+		RouteData route;
 		memset(&route, 0, sizeof(route));
 		strlcpy(route.interface, interface, sizeof(route.interface));
 		if (!parse_ipv6(destination, route.destination)
@@ -409,6 +565,7 @@ read_ipv6_routes(std::vector<LinuxRoute>& routes)
 	}
 	fclose(file);
 }
+#endif
 
 }	// namespace
 
@@ -417,8 +574,9 @@ status_t
 BNetworkRoute::GetRoutes(int family, const char* interfaceName,
 	uint32 filterFlags, BObjectList<BNetworkRoute, true>& routes)
 {
-	// Haiku asks the stack with SIOCGRTTABLE; Linux lists its routes in /proc.
-	std::vector<LinuxRoute> found;
+	// Haiku asks the stack with SIOCGRTTABLE; Linux uses /proc and FreeBSD
+	// uses a NET_RT_DUMP sysctl.
+	std::vector<RouteData> found;
 	if (family == AF_INET)
 		read_ipv4_routes(found);
 	else if (family == AF_INET6)
@@ -428,26 +586,26 @@ BNetworkRoute::GetRoutes(int family, const char* interfaceName,
 
 	// The preferred route first, so GetDefaultRoute() picks what the kernel uses
 	std::stable_sort(found.begin(), found.end(),
-		[](const LinuxRoute& a, const LinuxRoute& b) {
+		[](const RouteData& a, const RouteData& b) {
 			return a.metric < b.metric;
 		});
 
 	for (size_t i = 0; i < found.size(); i++) {
-		const LinuxRoute& linuxRoute = found[i];
+		const RouteData& routeData = found[i];
 		if ((interfaceName != NULL
-				&& strcmp(linuxRoute.interface, interfaceName) != 0)
-			|| (filterFlags != 0 && (linuxRoute.flags & filterFlags) == 0)) {
+				&& strcmp(routeData.interface, interfaceName) != 0)
+			|| (filterFlags != 0 && (routeData.flags & filterFlags) == 0)) {
 			continue;
 		}
 
 		route_entry entry;
 		memset(&entry, 0, sizeof(entry));
-		entry.destination = (sockaddr*)&linuxRoute.destination;
-		entry.mask = (sockaddr*)&linuxRoute.mask;
-		if (linuxRoute.hasGateway)
-			entry.gateway = (sockaddr*)&linuxRoute.gateway;
-		entry.flags = linuxRoute.flags;
-		entry.mtu = linuxRoute.mtu;
+		entry.destination = (sockaddr*)&routeData.destination;
+		entry.mask = (sockaddr*)&routeData.mask;
+		if (routeData.hasGateway)
+			entry.gateway = (sockaddr*)&routeData.gateway;
+		entry.flags = routeData.flags;
+		entry.mtu = routeData.mtu;
 
 		BNetworkRoute* route = new(std::nothrow) BNetworkRoute;
 		if (route == NULL)

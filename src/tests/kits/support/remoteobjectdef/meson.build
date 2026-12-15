@@ -42,18 +42,11 @@ if is_darwin
     ],
     build_by_default: true,
   )
-elif is_linux
+elif is_elf
   remote_object_resources_obj = custom_target('remoteobjectdef resources object',
     input: remote_object_resources,
     output: 'remoteobjectdef_rsrc.o',
-    command: [
-      'sh', '-c',
-      'ld -r -b binary "$1" -o "$2" && '
-      + 'objcopy --rename-section .data=.cosmoe_rsrc "$2" && '
-      + 'objcopy --add-section .note.GNU-stack=/dev/null '
-      + '--set-section-flags .note.GNU-stack=noload,readonly "$2"',
-      '--', '@INPUT@', '@OUTPUT@'
-    ],
+    command: rsrc_object_command,
     build_by_default: true,
   )
 else
@@ -63,7 +56,7 @@ endif
 shared_library(
   remote_object_name,
   srcs_remote_object,
-  objects: is_darwin or is_linux ? [remote_object_resources_obj] : [],
+  objects: is_darwin or is_elf ? [remote_object_resources_obj] : [],
   include_directories: common_inc,
   dependencies: dep_libroot,
   link_with: [lib_libbe],

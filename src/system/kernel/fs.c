@@ -39,6 +39,10 @@
 #include <sys/param.h>
 #include <sys/ucred.h>
 #include <sys/mount.h>
+#elif defined(__FreeBSD__)
+#include <sys/param.h>
+#include <sys/ucred.h>
+#include <sys/mount.h>
 #endif
 
 #include <fs_attr.h>
@@ -977,6 +981,29 @@ _IsUserVisibleMacMount(const struct statfs* mount)
 
 	return 1;
 }
+#elif defined(__FreeBSD__)
+static int
+_IsUserVisibleFreeBSDMount(const struct statfs* mount)
+{
+	if (mount == NULL)
+		return 0;
+
+	if (!_StartsWith(mount->f_mntfromname, "/dev/")
+		&& !_StartsWith(mount->f_mntfromname, "/") &&
+		strcmp(mount->f_fstypename, "zfs") != 0) {
+		return 0;
+	}
+
+	if (strcmp(mount->f_fstypename, "devfs") == 0
+		|| strcmp(mount->f_fstypename, "procfs") == 0
+		|| strcmp(mount->f_fstypename, "fdescfs") == 0
+		|| strcmp(mount->f_fstypename, "linprocfs") == 0
+		|| strcmp(mount->f_fstypename, "linsysfs") == 0) {
+		return 0;
+	}
+
+	return 1;
+}
 #endif
 
 dev_t next_dev(int32 *pos)
@@ -1083,6 +1110,58 @@ dev_t next_dev(int32 *pos)
 		found++;
 	}
 	
+	free(mounts);
+	return result;
+#elif defined(__FreeBSD__)
+	// FreeBSD: Use getfsstat() to enumerate mounted filesystems
+	int numMounts = getfsstat(NULL, 0, MNT_NOWAIT);
+	if (numMounts <= 0)
+		return (dev_t)-1;
+
+	struct statfs* mounts = malloc(sizeof(struct statfs) * numMounts);
+	if (!mounts)
+		return (dev_t)-1;
+
+	numMounts = getfsstat(mounts, sizeof(struct statfs) * numMounts, MNT_NOWAIT);
+	if (numMounts <= 0) {
+		free(mounts);
+		return (dev_t)-1;
+	}
+
+	dev_t result = (dev_t)-1;
+	int32 targetIndex = *pos;
+	dev_t seen[256];
+	int seenCount = 0;
+	int found = 0;
+
+	for (int i = 0; i < numMounts; i++) {
+		if (!_IsUserVisibleFreeBSDMount(&mounts[i]))
+			continue;
+
+		struct stat st;
+		if (stat(mounts[i].f_mntonname, &st) != 0)
+			continue;
+
+		int alreadySeen = 0;
+		for (int j = 0; j < seenCount; j++) {
+			if (seen[j] == st.st_dev) {
+				alreadySeen = 1;
+				break;
+			}
+		}
+		if (alreadySeen)
+			continue;
+		if (seenCount < (int)(sizeof(seen) / sizeof(seen[0])))
+			seen[seenCount++] = st.st_dev;
+
+		if (found == targetIndex) {
+			result = st.st_dev;
+			*pos = targetIndex + 1;
+			break;
+		}
+		found++;
+	}
+
 	free(mounts);
 	return result;
 #else
@@ -1254,6 +1333,71 @@ int	fs_stat_dev(dev_t dev, fs_info *info)
 		break;
 	}
 	
+	free(mounts);
+	errno = (ret == 0) ? 0 : B_ENTRY_NOT_FOUND;
+	return ret;
+#elif defined(__FreeBSD__)
+	// FreeBSD: Use getfsstat() to find filesystem information
+	int numMounts = getfsstat(NULL, 0, MNT_NOWAIT);
+	if (numMounts <= 0) {
+		errno = B_BAD_VALUE;
+		return -1;
+	}
+
+	struct statfs* mounts = malloc(sizeof(struct statfs) * numMounts);
+	if (!mounts) {
+		errno = B_NO_MEMORY;
+		return -1;
+	}
+
+	numMounts = getfsstat(mounts, sizeof(struct statfs) * numMounts, MNT_NOWAIT);
+	if (numMounts <= 0) {
+		free(mounts);
+		errno = B_BAD_VALUE;
+		return -1;
+	}
+
+	int ret = -1;
+	for (int i = 0; i < numMounts; i++) {
+		struct stat st;
+		if (stat(mounts[i].f_mntonname, &st) != 0)
+			continue;
+		if (st.st_dev != dev)
+			continue;
+
+		memset(info, 0, sizeof(*info));
+		info->dev = dev;
+		info->root = st.st_ino;
+		info->block_size = (off_t)mounts[i].f_bsize;
+		info->total_blocks = (off_t)mounts[i].f_blocks;
+		info->free_blocks = (off_t)mounts[i].f_bfree;
+
+		strncpy(info->device_name, mounts[i].f_mntfromname,
+			sizeof(info->device_name) - 1);
+		info->device_name[sizeof(info->device_name) - 1] = '\0';
+
+		const char* base = strrchr(mounts[i].f_mntonname, '/');
+		if (base && base[1] != '\0')
+			strncpy(info->volume_name, base + 1,
+				sizeof(info->volume_name) - 1);
+		else
+			strncpy(info->volume_name, mounts[i].f_mntonname,
+				sizeof(info->volume_name) - 1);
+		info->volume_name[sizeof(info->volume_name) - 1] = '\0';
+
+		strncpy(info->fsh_name, mounts[i].f_fstypename,
+			sizeof(info->fsh_name) - 1);
+		info->fsh_name[sizeof(info->fsh_name) - 1] = '\0';
+
+		info->flags = 0;
+		info->flags |= B_FS_IS_PERSISTENT;
+		if (mounts[i].f_flags & MNT_RDONLY)
+			info->flags |= B_FS_IS_READONLY;
+
+		ret = 0;
+		break;
+	}
+
 	free(mounts);
 	errno = (ret == 0) ? 0 : B_ENTRY_NOT_FOUND;
 	return ret;

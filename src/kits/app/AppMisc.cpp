@@ -25,6 +25,10 @@
 #else
 	#include <unistd.h>   // For getpid() on POSIX
 #endif
+#ifdef __FreeBSD__
+	#include <sys/param.h>
+	#include <sys/sysctl.h>
+#endif
 
 #include <Entry.h>
 #include <image.h>
@@ -102,6 +106,15 @@ get_app_path(team_id team, char *buffer)
 	ssize_t size = readlink(procExePath, buffer, B_PATH_NAME_LENGTH - 1);
 	if (size > 0) {
 		buffer[size] = '\0';
+		strip_deleted_suffix(buffer);
+		return B_OK;
+	}
+#elif defined(__FreeBSD__)
+	int pid = team == B_CURRENT_TEAM ? getpid() : (int)team;
+	int mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_PATHNAME, pid };
+	size_t size = B_PATH_NAME_LENGTH - 1;
+	if (sysctl(mib, 4, buffer, &size, NULL, 0) == 0 && size > 0) {
+		buffer[B_PATH_NAME_LENGTH - 1] = '\0';
 		strip_deleted_suffix(buffer);
 		return B_OK;
 	}

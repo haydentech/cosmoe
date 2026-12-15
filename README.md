@@ -154,6 +154,8 @@ Several sample Cosmoe apps are built by this distribution, including:
 - Terminal
 - StyledEdit
 - Mandelbrot
+- Network
+- GLTeapot
 - FontDemo
 - Gradients
 - Deskbar
