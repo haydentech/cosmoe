@@ -43,6 +43,7 @@ const int SHOW_SAVE_PANEL = 'SHSP';
 const uint32 TOGGLE_IGNORE_WHITESPACE = 'IgWs';
 const uint32 TOGGLE_SHOW_WHITESPACE = 'SwWs';
 const uint32 TOGGLE_SHOW_LINE_NUMBERS = 'SwLn';
+const uint32 TOGGLE_SHOW_OVERVIEW_MAPS = 'SwOv';
 const uint32 OPEN_RECENT_FILE = 'OpRF';
 const uint32 OPEN_RECENT_FOLDER = 'OpRG';
 
@@ -382,6 +383,10 @@ void MergeWindow::SetupMenus()
 	fShowLineNumbersItem = new BMenuItem("Show Line Numbers",
 		new BMessage(TOGGLE_SHOW_LINE_NUMBERS));
 	optionsMenu->AddItem(fShowLineNumbersItem);
+	fShowOverviewMapsItem = new BMenuItem("Show Overview Maps",
+		new BMessage(TOGGLE_SHOW_OVERVIEW_MAPS));
+	fShowOverviewMapsItem->SetMarked(fShowOverviewMaps);
+	optionsMenu->AddItem(fShowOverviewMapsItem);
 	mMenuBar->AddItem(optionsMenu);
 
 	mMenuBar->SetTargetForItems(this);
@@ -404,8 +409,8 @@ void MergeWindow::SetupToolBar()
 		mToolBar->AddAction(command, this, status == B_OK ? &icon : NULL,
 			label, status == B_OK ? NULL : label);
 	};
-	addAction("document_icon", "New File Comparison", NEW_FILE_COMPARISON);
-	addAction("folder_icon", "New Folder Comparison", NEW_FOLDER_COMPARISON);
+	addAction("new_file_icon", "New File Comparison", NEW_FILE_COMPARISON);
+	addAction("new_folder_icon", "New Folder Comparison", NEW_FOLDER_COMPARISON);
 	mToolBar->AddSeparator();
 	addAction("save_icon", "Save", SAVE_FILE);
 	mToolBar->SetActionEnabled(SAVE_FILE, false);
@@ -543,10 +548,11 @@ void MergeWindow::MessageReceived(BMessage* message)
 
 			MergeFileView* fileView = new MergeFileView("File Comparison");
 			tabView->AddTab(fileView,
-				CreateIconTab("File Comparison", "document_icon", true));
+				CreateIconTab("File Comparison", "file_icon", true));
 			fileView->SetIgnoreWhitespace(fIgnoreWhitespace);
 			fileView->SetShowWhitespace(fShowWhitespace);
 			fileView->SetShowLineNumbers(fShowLineNumbers);
+			fileView->SetShowOverviewMaps(fShowOverviewMaps);
 			tabView->Select(tabView->CountTabs() - 1);
 			const char* leftPath = "";
 			const char* rightPath = "";
@@ -569,6 +575,7 @@ void MergeWindow::MessageReceived(BMessage* message)
 
 			MergeFolderView* folderView = new MergeFolderView("Folder Comparison");
 			tabView->AddTab(folderView, CreateIconTab("Folder Comparison", "folder_icon", true));
+			folderView->SetShowOverviewMaps(fShowOverviewMaps);
 			tabView->Select(tabView->CountTabs() - 1);
 			const char* leftPath = "";
 			const char* rightPath = "";
@@ -657,6 +664,31 @@ void MergeWindow::MessageReceived(BMessage* message)
 					= dynamic_cast<MergeFileView*>(tabView->ViewForTab(i));
 				if (fileView != NULL)
 					fileView->SetShowWhitespace(fShowWhitespace);
+			}
+			break;
+		}
+
+		case TOGGLE_SHOW_OVERVIEW_MAPS:
+		{
+			fShowOverviewMaps = !fShowOverviewMaps;
+			fShowOverviewMapsItem->SetMarked(fShowOverviewMaps);
+
+			BIconTabView* tabView
+				= dynamic_cast<BIconTabView*>(FindView("tab_view"));
+			if (tabView == NULL) {
+				fprintf(stderr, "Unable to find tab view for display options\n");
+				break;
+			}
+
+			for (int32 i = 0; i < tabView->CountTabs(); i++) {
+				BView* view = tabView->ViewForTab(i);
+				MergeFileView* fileView = dynamic_cast<MergeFileView*>(view);
+				MergeFolderView* folderView
+					= dynamic_cast<MergeFolderView*>(view);
+				if (fileView != NULL)
+					fileView->SetShowOverviewMaps(fShowOverviewMaps);
+				else if (folderView != NULL)
+					folderView->SetShowOverviewMaps(fShowOverviewMaps);
 			}
 			break;
 		}

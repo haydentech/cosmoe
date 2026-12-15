@@ -21,7 +21,7 @@ app_resource_defs = [
     app_name + '.rdef'
 ]
 
-app_resources = custom_target('backgrounds resources',
+app_resources = custom_target('trackerpreferences resources',
     depends : rc_app_dep,
     input : app_resource_defs,
     output : app_name + '.rsrc',

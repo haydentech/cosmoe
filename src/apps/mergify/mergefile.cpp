@@ -2,6 +2,7 @@
 
 #include "IconTab.h"
 #include "IconTabView.h"
+#include "OverviewMapView.h"
 #include "VectorImageButton.h"
 #include "mergewindow.h"
 
@@ -808,6 +809,7 @@ public:
 		fShowWhitespace(false),
 		fShowLineNumbers(false),
 		fLineNumberWidth(0.0f),
+		fDifferenceVersion(0),
 		fSuppressChanges(false),
 		fApplyingMerge(false),
 		fHasMergeUndo(false),
@@ -960,7 +962,23 @@ public:
 		fInsertedRanges = insertedLines;
 		fCharacterRanges = characterRanges;
 		fLineToPeer = lineMap;
+		fDifferenceVersion++;
 		Invalidate();
+	}
+
+	const std::vector<LineRange>& DifferenceRanges() const
+	{
+		return fDifferenceRanges;
+	}
+
+	const std::vector<LineRange>& InsertedRanges() const
+	{
+		return fInsertedRanges;
+	}
+
+	uint64 DifferenceVersion() const
+	{
+		return fDifferenceVersion;
 	}
 
 	void ScrollTo(BPoint where) override
@@ -1436,6 +1454,7 @@ private:
 	bool fShowWhitespace;
 	bool fShowLineNumbers;
 	float fLineNumberWidth;
+	uint64 fDifferenceVersion;
 	std::vector<LineRange> fDifferenceRanges;
 	std::vector<LineRange> fInsertedRanges;
 	std::vector<LineRange> fCharacterRanges;
@@ -1803,12 +1822,16 @@ MergeFileView::MergeFileView(const char* name)
 	fFilePanels{NULL, NULL},
 	fTextViews{NULL, NULL},
 	fLinksView(NULL),
+	fOverviewMaps{NULL, NULL},
 	fActiveSide(-1),
 	fDiffUpdatePending(false),
 	fDiffNeedsUpdate(false),
 	fIgnoreWhitespace(false),
 	fShowWhitespace(false),
-	fShowLineNumbers(false)
+	fShowLineNumbers(false),
+	fShowOverviewMaps(true),
+	fOverviewUnitCount{-1, -1},
+	fOverviewDataVersion{0, 0}
 {
 	SetResizingMode(B_FOLLOW_ALL);
 	SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
@@ -1894,10 +1917,24 @@ MergeFileView::MergeFileView(const char* name)
 		.Add(contentAreas[1], 1.0f);
 	filePathSplit->SetContent(leftFileRow, rightFileRow, contentRow, fLinksView);
 
-	BLayoutBuilder::Group<>(this, B_VERTICAL, B_USE_DEFAULT_SPACING)
-		.SetInsets(0, B_USE_WINDOW_SPACING, 0, 0)
+	BGroupView* comparisonContent = new BGroupView(B_VERTICAL,
+		B_USE_DEFAULT_SPACING);
+	BLayoutBuilder::Group<>(comparisonContent, B_VERTICAL,
+			B_USE_DEFAULT_SPACING)
 		.Add(filePathSplit, 0.0f)
 		.Add(contentRow, 1.0f);
+
+	// The maps sit on the window edges, outside of their own pane.
+	fOverviewMaps[0] = new OverviewMapView("left_overview_map");
+	fOverviewMaps[1] = new OverviewMapView("right_overview_map");
+	fOverviewMaps[0]->SetMapShown(fShowOverviewMaps);
+	fOverviewMaps[1]->SetMapShown(fShowOverviewMaps);
+
+	BLayoutBuilder::Group<>(this, B_HORIZONTAL, 0.0f)
+		.SetInsets(0, B_USE_WINDOW_SPACING, 0, 0)
+		.Add(fOverviewMaps[0], 0.0f)
+		.Add(comparisonContent, 1.0f)
+		.Add(fOverviewMaps[1], 0.0f);
 }
 
 
@@ -1927,6 +1964,7 @@ MergeFileView::AttachedToWindow()
 	}
 	if (fDiffNeedsUpdate)
 		_RequestDiffUpdate();
+	UpdateOverviewMaps();
 }
 
 
@@ -2031,6 +2069,68 @@ MergeFileView::SetShowLineNumbers(bool showLineNumbers)
 	fShowLineNumbers = showLineNumbers;
 	fTextViews[0]->SetShowLineNumbers(showLineNumbers);
 	fTextViews[1]->SetShowLineNumbers(showLineNumbers);
+}
+
+
+void
+MergeFileView::SetShowOverviewMaps(bool showOverviewMaps)
+{
+	if (fShowOverviewMaps == showOverviewMaps)
+		return;
+
+	fShowOverviewMaps = showOverviewMaps;
+	for (int32 side = 0; side < 2; side++) {
+		if (fOverviewMaps[side] != NULL)
+			fOverviewMaps[side]->SetMapShown(showOverviewMaps);
+	}
+	UpdateOverviewMaps();
+	_InvalidateLinks();
+}
+
+
+void
+MergeFileView::UpdateOverviewMaps()
+{
+	if (!fShowOverviewMaps || fOverviewMaps[0] == NULL
+		|| fOverviewMaps[1] == NULL) {
+		return;
+	}
+
+	for (int32 side = 0; side < 2; side++) {
+		DifferenceTextView* view = fTextViews[side];
+		int32 unitCount = std::max(1, view->CountLines());
+		uint64 version = view->DifferenceVersion();
+
+		// Scrolling and resizing do not change the difference data. Only
+		// rebuild the range lists when the difference or line count changes.
+		if (fOverviewUnitCount[side] != unitCount
+			|| fOverviewDataVersion[side] != version) {
+			fOverviewUnitCount[side] = unitCount;
+			fOverviewDataVersion[side] = version;
+
+			std::vector<OverviewRange>& changed = fOverviewChanged[side];
+			std::vector<OverviewRange>& inserted = fOverviewAdded[side];
+			const std::vector<LineRange>& differenceRanges
+				= view->DifferenceRanges();
+			const std::vector<LineRange>& insertedRanges
+				= view->InsertedRanges();
+			changed.clear();
+			changed.reserve(differenceRanges.size());
+			for (const LineRange& range : differenceRanges)
+				changed.push_back({range.start, range.end});
+			inserted.clear();
+			inserted.reserve(insertedRanges.size());
+			for (const LineRange& range : insertedRanges)
+				inserted.push_back({range.start, range.end});
+
+			fOverviewMaps[side]->SetData(unitCount, changed, inserted);
+		}
+
+		float start;
+		float end;
+		OverviewMapView::ComputeViewport(view, start, end);
+		fOverviewMaps[side]->SetViewport(start, end);
+	}
 }
 
 bool
@@ -2294,6 +2394,7 @@ MergeFileView::_RecomputeDiff()
 		result.rightInsertions, result.rightCharacterDifferences,
 		result.rightToLeft);
 	fLinksView->SetChunks(result.chunks);
+	UpdateOverviewMaps();
 	MergeWindow* window = dynamic_cast<MergeWindow*>(Window());
 	if (window != NULL)
 		window->UpdateNavigationState();
@@ -2305,6 +2406,7 @@ MergeFileView::_InvalidateLinks()
 {
 	if (fLinksView != NULL)
 		fLinksView->GeometryChanged();
+	UpdateOverviewMaps();
 }
 
 

@@ -767,19 +767,35 @@ public:
 		Geometry geometry;
 		if (!GetGeometry(geometry))
 			return false;
-		bool compact = std::fabs(geometry.leftMargin) <= 1.0f
-			&& std::fabs(geometry.rightMargin) <= 1.0f
+
+		// The overview maps sit outside the file panes, so their visible width
+		// is part of the margin between a pane and the comparison view.
+		float leftMapWidth = 0.0f;
+		float rightMapWidth = 0.0f;
+		if (fWindow->Lock()) {
+			BView* leftMap = fCompare->FindView("left_overview_map");
+			BView* rightMap = fCompare->FindView("right_overview_map");
+			if (leftMap != NULL && !leftMap->IsHidden())
+				leftMapWidth = leftMap->Bounds().Width() + 1.0f;
+			if (rightMap != NULL && !rightMap->IsHidden())
+				rightMapWidth = rightMap->Bounds().Width() + 1.0f;
+			fWindow->Unlock();
+		}
+
+		bool compact = std::fabs(geometry.leftMargin - leftMapWidth) <= 1.0f
+			&& std::fabs(geometry.rightMargin - rightMapWidth) <= 1.0f
 			&& std::fabs(geometry.leftGap) <= 1.0f
 			&& std::fabs(geometry.rightGap) <= 1.0f
 			&& std::fabs(geometry.bottomMargins[0]) <= 1.0f
 			&& std::fabs(geometry.bottomMargins[1]) <= 1.0f
 			&& std::fabs(geometry.bottomMargins[2]) <= 1.0f;
 		if (!compact) {
-			std::fprintf(stderr, "Comparison margins %.1f/%.1f, gaps %.1f/%.1f, "
-				"bottom margins %.1f/%.1f/%.1f\n",
-				geometry.leftMargin, geometry.rightMargin, geometry.leftGap,
-				geometry.rightGap, geometry.bottomMargins[0],
-				geometry.bottomMargins[1], geometry.bottomMargins[2]);
+			std::fprintf(stderr, "Comparison margins %.1f/%.1f (maps %.1f/%.1f), "
+				"gaps %.1f/%.1f, bottom margins %.1f/%.1f/%.1f\n",
+				geometry.leftMargin, geometry.rightMargin, leftMapWidth,
+				rightMapWidth, geometry.leftGap, geometry.rightGap,
+				geometry.bottomMargins[0], geometry.bottomMargins[1],
+				geometry.bottomMargins[2]);
 		}
 		return compact;
 	}

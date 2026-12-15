@@ -4,6 +4,11 @@
 #include <View.h>
 #include <String.h>
 
+#include <stdint.h>
+#include <vector>
+
+#include "OverviewMapView.h"
+
 #define M_RECORD_RECENT_FILE_DIFF 'RcFd'
 
 class BBitmap;
@@ -28,6 +33,8 @@ public:
 			void		SetIgnoreWhitespace(bool ignoreWhitespace);
 			void		SetShowWhitespace(bool showWhitespace);
 			void		SetShowLineNumbers(bool showLineNumbers);
+			void		SetShowOverviewMaps(bool showOverviewMaps);
+			void		UpdateOverviewMaps();
 			bool		ActivePaneModified() const;
 			const char*	ActiveFilePath() const;
 			status_t	SaveActiveFile();
@@ -57,6 +64,7 @@ private:
 	BFilePanel*			fFilePanels[2];
 	DifferenceTextView*	fTextViews[2];
 	DifferenceLinksView* fLinksView;
+	OverviewMapView*		fOverviewMaps[2];
 	BString				fLoadedPaths[2];
 	int32				fActiveSide;
 	bool				fDiffUpdatePending;
@@ -64,6 +72,11 @@ private:
 	bool				fIgnoreWhitespace;
 	bool				fShowWhitespace;
 	bool				fShowLineNumbers;
+	bool				fShowOverviewMaps;
+	int32				fOverviewUnitCount[2];
+	uint64				fOverviewDataVersion[2];
+	std::vector<OverviewRange> fOverviewChanged[2];
+	std::vector<OverviewRange> fOverviewAdded[2];
 };
 
 #endif

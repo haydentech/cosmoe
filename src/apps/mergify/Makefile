@@ -6,6 +6,7 @@ SRCS = \
 	mergewindow.cpp \
 	mergefile.cpp \
 	mergefolder.cpp \
+	OverviewMapView.cpp \
 	IconTab.cpp \
 	IconTabView.cpp \
 	IconOutlineListView.cpp \

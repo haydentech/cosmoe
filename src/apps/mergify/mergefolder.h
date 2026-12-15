@@ -10,6 +10,7 @@ class BButton;
 class BFilePanel;
 class BIconOutlineListView;
 class BTextControl;
+class OverviewMapView;
 
 
 class MergeFolderView : public BView {
@@ -21,6 +22,10 @@ public:
 	virtual	void		MessageReceived(BMessage* message);
 			void		LoadFolders(const char* leftPath,
 							const char* rightPath);
+			void		SetShowOverviewMaps(bool showOverviewMaps);
+			void		UpdateOverviewMaps();
+			void		UpdateOverviewViewport();
+			void		RequestOverviewUpdate();
 			bool		HasDifferences() const;
 			void		NavigateDifference(bool forward);
 			void		SwapPanes();
@@ -41,6 +46,9 @@ private:
 	BFilePanel*			fFolderPanels[2];
 	BBitmap*			fFolderIcon;
 	BBitmap*			fFileIcon;
+	OverviewMapView*	fOverviewMaps[2];
+	bool				fShowOverviewMaps;
+	bool				fOverviewUpdatePending;
 };
 
 #endif

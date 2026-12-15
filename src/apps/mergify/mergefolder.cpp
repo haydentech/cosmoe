@@ -4,6 +4,7 @@
 #include "IconOutlineListView.h"
 #include "IconTab.h"
 #include "IconTabView.h"
+#include "OverviewMapView.h"
 #include "mergefile.h"
 #include "VectorImageButton.h"
 
@@ -53,6 +54,7 @@ const uint32 SELECT_RIGHT_FOLDER = 'SlRt';
 const uint32 LOAD_DIRECTORY = 'LdDr';
 const uint32 OPEN_LEFT_FILE = 'OpLf';
 const uint32 OPEN_RIGHT_FILE = 'OpRt';
+const uint32 UPDATE_OVERVIEW_MAPS = 'UpOv';
 
 
 class MergeOutlineItem : public BIconStringItem {
@@ -147,6 +149,7 @@ public:
 		:
 		BIconOutlineListView(name),
 		fOther(NULL),
+		fOverviewOwner(NULL),
 		fSyncing(false)
 	{
 	}
@@ -156,9 +159,16 @@ public:
 		fOther = other;
 	}
 
+	void SetOverviewOwner(MergeFolderView* owner)
+	{
+		fOverviewOwner = owner;
+	}
+
 	void ExpandOrCollapse(BListItem* item, bool expand) override
 	{
 		BOutlineListView::ExpandOrCollapse(item, expand);
+		if (fOverviewOwner != NULL)
+			fOverviewOwner->RequestOverviewUpdate();
 		if (fOther == NULL || fSyncing)
 			return;
 
@@ -171,9 +181,18 @@ public:
 			fOther->SetExpandedFromPeer(pairedItem, expand);
 	}
 
+	void FrameResized(float width, float height) override
+	{
+		BIconOutlineListView::FrameResized(width, height);
+		if (fOverviewOwner != NULL)
+			fOverviewOwner->UpdateOverviewViewport();
+	}
+
 	void ScrollTo(BPoint where) override
 	{
 		BIconOutlineListView::ScrollTo(where);
+		if (fOverviewOwner != NULL)
+			fOverviewOwner->UpdateOverviewViewport();
 		if (fOther == NULL || fSyncing || fOther->fSyncing)
 			return;
 
@@ -233,6 +252,7 @@ private:
 	}
 
 	SynchronizedOutlineListView* fOther;
+	MergeFolderView* fOverviewOwner;
 	bool fSyncing;
 };
 
@@ -511,7 +531,7 @@ AddComparedDirectoryContents(BIconOutlineListView* leftList,
 			if (status != B_OK) {
 				fprintf(stderr, "Unable to compare file '%s': %d\n",
 					relativePath.String(), status);
-				return status;
+				status = B_OK;
 			}
 			if (filesDiffer) {
 				leftAppearance = MergeOutlineItem::MODIFIED;
@@ -677,7 +697,10 @@ MergeFolderView::MergeFolderView(const char* name)
 	fFolderButtons{NULL, NULL},
 	fFolderPanels{NULL, NULL},
 	fFolderIcon(NULL),
-	fFileIcon(NULL)
+	fFileIcon(NULL),
+	fOverviewMaps{NULL, NULL},
+	fShowOverviewMaps(true),
+	fOverviewUpdatePending(false)
 {
 	SetResizingMode(B_FOLLOW_ALL);
 	SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
@@ -793,10 +816,24 @@ MergeFolderView::MergeFolderView(const char* name)
 		.Add(leftPane)
 		.Add(rightPane);
 
-	BLayoutBuilder::Group<>(this, B_VERTICAL, B_USE_DEFAULT_SPACING)
-		.SetInsets(B_USE_WINDOW_SPACING, B_USE_WINDOW_SPACING,
-			B_USE_WINDOW_SPACING, B_USE_WINDOW_SPACING)
+	// The maps sit on the window edges, outside of their own pane.
+	fOverviewMaps[0] = new OverviewMapView("left_overview_map");
+	fOverviewMaps[1] = new OverviewMapView("right_overview_map");
+	fOverviewMaps[0]->SetMapShown(fShowOverviewMaps);
+	fOverviewMaps[1]->SetMapShown(fShowOverviewMaps);
+
+	BGroupView* comparisonContent = new BGroupView(B_VERTICAL, 0.0f);
+	BLayoutBuilder::Group<>(comparisonContent, B_VERTICAL, 0.0f)
+		.SetInsets(B_USE_WINDOW_SPACING, 0, B_USE_WINDOW_SPACING, 0)
 		.Add(horizontalSplit);
+
+	BLayoutBuilder::Group<>(this, B_VERTICAL, B_USE_DEFAULT_SPACING)
+		.SetInsets(0, B_USE_WINDOW_SPACING, 0, B_USE_WINDOW_SPACING)
+		.AddGroup(B_HORIZONTAL, 0.0f)
+			.Add(fOverviewMaps[0], 0.0f)
+			.Add(comparisonContent, 1.0f)
+			.Add(fOverviewMaps[1], 0.0f)
+		.End();
 }
 
 
@@ -836,7 +873,13 @@ MergeFolderView::AttachedToWindow()
 					status);
 			}
 		}
+		SynchronizedOutlineListView* list
+			= dynamic_cast<SynchronizedOutlineListView*>(fLists[side]);
+		if (list != NULL)
+			list->SetOverviewOwner(this);
 	}
+	UpdateOverviewMaps();
+	RequestOverviewUpdate();
 }
 
 
@@ -874,6 +917,11 @@ MergeFolderView::MessageReceived(BMessage* message)
 			_HandleFileActivation(message, false);
 			break;
 
+		case UPDATE_OVERVIEW_MAPS:
+			fOverviewUpdatePending = false;
+			UpdateOverviewMaps();
+			break;
+
 		default:
 			BView::MessageReceived(message);
 			break;
@@ -897,6 +945,104 @@ MergeFolderView::LoadFolders(const char* leftPath, const char* rightPath)
 	if (status != B_OK) {
 		fprintf(stderr, "Unable to post folder comparison load: %d\n", status);
 	}
+}
+
+
+void
+MergeFolderView::SetShowOverviewMaps(bool showOverviewMaps)
+{
+	if (fShowOverviewMaps == showOverviewMaps)
+		return;
+
+	fShowOverviewMaps = showOverviewMaps;
+	for (int32 side = 0; side < 2; side++) {
+		if (fOverviewMaps[side] != NULL)
+			fOverviewMaps[side]->SetMapShown(showOverviewMaps);
+	}
+	UpdateOverviewMaps();
+	RequestOverviewUpdate();
+}
+
+
+// One unit of a folder map is one item of the list. An item that only exists
+// on one side is green, a modified item is blue.
+void
+MergeFolderView::UpdateOverviewMaps()
+{
+	if (!fShowOverviewMaps || fOverviewMaps[0] == NULL
+		|| fOverviewMaps[1] == NULL) {
+		return;
+	}
+
+	for (int32 side = 0; side < 2; side++) {
+		BIconOutlineListView* list = fLists[side];
+		if (list == NULL)
+			continue;
+
+		std::vector<OverviewRange> changed;
+		std::vector<OverviewRange> added;
+		int32 itemCount = list->CountItems();
+		for (int32 i = 0; i < itemCount; i++) {
+			MergeOutlineItem* item
+				= dynamic_cast<MergeOutlineItem*>(list->ItemAt(i));
+			if (item == NULL)
+				continue;
+
+			switch (item->AppearanceKind()) {
+				case MergeOutlineItem::ADDED:
+					added.push_back({i, i + 1});
+					break;
+				case MergeOutlineItem::MODIFIED:
+					changed.push_back({i, i + 1});
+					break;
+				default:
+					break;
+			}
+		}
+
+		fOverviewMaps[side]->SetData(std::max(1, itemCount), changed, added);
+	}
+
+	UpdateOverviewViewport();
+}
+
+
+// Scrolling and resizing only move the visible part of the map.
+void
+MergeFolderView::UpdateOverviewViewport()
+{
+	if (!fShowOverviewMaps || fOverviewMaps[0] == NULL
+		|| fOverviewMaps[1] == NULL) {
+		return;
+	}
+
+	for (int32 side = 0; side < 2; side++) {
+		BIconOutlineListView* list = fLists[side];
+		if (list == NULL)
+			continue;
+
+		float start;
+		float end;
+		OverviewMapView::ComputeViewport(list, start, end);
+		fOverviewMaps[side]->SetViewport(start, end);
+	}
+}
+
+
+// The list only updates its scroll range during the next layout pass, so the
+// maps are updated once more when that pass is done.
+void
+MergeFolderView::RequestOverviewUpdate()
+{
+	if (!fShowOverviewMaps || fOverviewUpdatePending)
+		return;
+
+	BLooper* looper = Looper();
+	if (looper == NULL)
+		return;
+
+	if (looper->PostMessage(UPDATE_OVERVIEW_MAPS, this) == B_OK)
+		fOverviewUpdatePending = true;
 }
 
 
@@ -980,6 +1126,8 @@ MergeFolderView::SwapPanes()
 	RestoreFolderItems(fLists[0], rightItems, fFolderIcon, fFileIcon);
 	RestoreFolderItems(fLists[1], leftItems, fFolderIcon, fFileIcon);
 
+	UpdateOverviewMaps();
+	RequestOverviewUpdate();
 	_UpdateTabLabel();
 	_UpdateNavigationState();
 }
@@ -1032,6 +1180,8 @@ MergeFolderView::_LoadComparison()
 	fLists[1]->MakeEmpty();
 	status = AddComparedDirectoryContents(fLists[0], fLists[1], leftRoot,
 		rightRoot, BString(), 0, fFolderIcon, fFileIcon);
+	UpdateOverviewMaps();
+	RequestOverviewUpdate();
 	_UpdateNavigationState();
 	if (status != B_OK) {
 		fprintf(stderr, "Unable to compare folders: %d\n", status);

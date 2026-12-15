@@ -195,6 +195,7 @@ public_inc_entries = [
 	'headers/os/media',
 	'headers/os/package',
 	'headers/os/add-ons/file_system',
+	'headers/os/add-ons/network_settings',
 	'headers/os/mail',
 	'headers/os/net',
 	'headers/private/app',
