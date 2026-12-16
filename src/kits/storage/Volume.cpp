@@ -153,7 +153,7 @@ BVolume::SetTo(dev_t device)
 	// check the parameter: only non-negative device IDs are valid
 	// (dev_t is unsigned on Linux, so a negative BeOS ID arrives as a
 	// huge value; treat anything wider than int32 as invalid)
-	status_t error = (device <= (dev_t)INT32_MAX ? B_OK : B_BAD_VALUE);
+	status_t error = ((uint64)device <= INT32_MAX ? B_OK : B_BAD_VALUE);
 
 	if (error == B_OK) {
 		fs_info info;

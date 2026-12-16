@@ -83,10 +83,6 @@ BTestApp::Terminate()
 	PostMessage(B_QUIT_REQUESTED, this);
 	int32 result;
 	wait_for_thread(fAppThread, &result);
-
-	// The application thread returns from Run() with the looper still locked.
-	// Release it, so the object can be destroyed afterwards.
-	Unlock();
 }
 
 // ReadyToRun
@@ -146,6 +142,8 @@ BTestApp::_AppThreadStart(void *data)
 	if (BTestApp *app = (BTestApp*)data) {
 		app->Lock();
 		app->Run();
+		// Run() returns with the looper locked by this thread.
+		app->Unlock();
 	}
 	return 0;
 }

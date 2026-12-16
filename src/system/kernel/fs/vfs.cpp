@@ -758,7 +758,8 @@ _kern_open_query(dev_t device, const char* query, size_t queryLength,
 			return B_NO_MEMORY;
 #ifdef ENOTSUP
 		case ENOTSUP:
-			return B_NOT_SUPPORTED;
+			// B_NOT_SUPPORTED can be a positive errno, indistinguishable from an fd.
+			return B_UNSUPPORTED;
 #endif
 		default:
 			return B_ERROR;
