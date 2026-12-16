@@ -42,7 +42,7 @@ All rights reserved.
 
 #ifdef _WIN32
 #include <malloc.h>
-#else
+#elif defined(__linux__)
 #include <alloca.h>
 #endif
 #include <stdlib.h>
