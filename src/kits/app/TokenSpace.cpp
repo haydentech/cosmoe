@@ -40,7 +40,7 @@ BTokenSpace::BTokenSpace()
 		return;
 	}
 
-#if defined(PTHREAD_MUTEX_RECURSIVE)
+#if defined(PTHREAD_MUTEX_RECURSIVE) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__) || defined(__DragonFly__)
 	const int kRecursiveMutexType = PTHREAD_MUTEX_RECURSIVE;
 #else
 	const int kRecursiveMutexType = PTHREAD_MUTEX_RECURSIVE_NP;
