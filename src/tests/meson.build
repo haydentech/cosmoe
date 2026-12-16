@@ -10,13 +10,16 @@ if have_betest
   srcs_unittester = files(
     'UnitTester.cpp',
   )
+  if is_darwin
+    srcs_unittester += files('macos_unit_tester.mm')
+  endif
 
   executable(
     'UnitTester',
     srcs_unittester,
     include_directories: [common_inc, cppunit_inc],
     dependencies: [dep_libroot, dep_betest],
-    link_with: [lib_libbe, lib_localestub],
+    link_with: [lib_libbe, lib_localestub] + lib_macmain_export,
     install: false
   )
 elif unit_tests_enabled
@@ -33,4 +36,13 @@ if is_windows
     link_with: [lib_libbe, lib_localestub],
     install: false,
   )
+endif
+
+if is_darwin
+  mac_test = executable('macos_test', 'macos_test.cpp',
+    include_directories: common_inc, dependencies: [dep_libbe, dep_libnetapi])
+  test('macOS library and Cocoa backend', mac_test, depends: cocoa_backend)
+  # Run manually from a logged-in session, since CI may lack WindowServer.
+  executable('macos_window_test', 'macos_window_test.cpp',
+    include_directories: common_inc, dependencies: dep_libbe)
 endif
