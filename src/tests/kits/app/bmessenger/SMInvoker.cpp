@@ -2,6 +2,7 @@
 
 #include "SMInvoker.h"
 #include "SMMessages.h"
+#include "Helpers.h"
 
 // SMInvoker
 
@@ -59,7 +60,7 @@ SMInvoker2::SMInvoker2(bool useMessage, bool useReplyTo, bigtime_t timeout)
 		  : SMInvoker(),
 			fUseMessage(useMessage),
 			fUseReplyTo(useReplyTo),
-			fTimeout(timeout)
+			fTimeout(MessengerTestDelay(timeout))
 {
 }
 
@@ -83,7 +84,7 @@ SMInvoker3::SMInvoker3(bool useMessage, bool useReplyTo, bigtime_t timeout)
 		  : SMInvoker(),
 			fUseMessage(useMessage),
 			fUseReplyTo(useReplyTo),
-			fTimeout(timeout)
+			fTimeout(MessengerTestDelay(timeout))
 {
 }
 
@@ -130,8 +131,8 @@ SMInvoker5::SMInvoker5(bool useMessage, bool useReply,
 		  : SMInvoker(),
 			fUseMessage(useMessage),
 			fUseReply(useReply),
-			fDeliveryTimeout(deliveryTimeout),
-			fReplyTimeout(replyTimeout)
+			fDeliveryTimeout(MessengerTestDelay(deliveryTimeout)),
+			fReplyTimeout(MessengerTestDelay(replyTimeout))
 {
 }
 

@@ -57,12 +57,12 @@ public:
 	{
 //printf("SMTester::Run(%lld, %lld, %lx, %d, %d, %lld)\n", targetUnblock,
 //targetReply, result, deliverySuccess, replySuccess, duration);
-		enum { JITTER = 10000 };
+		const bigtime_t JITTER = MessengerTestDelay(10000);
 		enum { SETUP_LATENCY = 100000 };
 		enum { DELIVERY_LATENCY = 10000 };
-		enum { TARGET_HEAD_START = 1000 };
-		if (targetUnblock == 0)
-			targetUnblock = -TARGET_HEAD_START;
+		targetUnblock = MessengerTestDelay(targetUnblock);
+		targetReply = MessengerTestDelay(targetReply);
+		duration = MessengerTestDelay(duration);
 		// create the target
 		SMTarget *target = NULL;
 		switch (fTargetKind) {
@@ -89,13 +89,21 @@ public:
 		BHandler *replyHandler = replyTarget.Handler();
 		BMessenger replyMessenger = replyTarget.Messenger();
 		bigtime_t startTime = system_time() + SETUP_LATENCY;
-		target->Init(startTime + targetUnblock, targetReply);
+		// An unblocked target must have its one-slot port available immediately.
+		// Scheduling an unblock just before the send races timer coalescing.
+		target->Init(targetUnblock ? startTime + targetUnblock : 0, targetReply);
 		BMessenger targetMessenger = target->Messenger();
-		snooze_until(startTime, B_SYSTEM_TIMEBASE);
+		if (targetUnblock)
+			snooze_until(startTime, B_SYSTEM_TIMEBASE);
+		else
+			startTime = system_time();
+		bigtime_t sendTime = system_time();
 		status_t actualResult = invoker.Invoke(targetMessenger, replyHandler,
 											   replyMessenger);
-		bigtime_t actualDuration = system_time() - startTime;
-//printf("duration: %lld vs %lld\n", actualDuration, duration);
+		// Relative timeouts start at Invoke, not at the requested wake-up
+		// time. A successful wait for the target uses its scheduled deadline.
+		bigtime_t actualDuration = system_time()
+			- (result == B_OK && targetUnblock ? startTime : sendTime);
 		// We need to wait for the reply, if reply mode is asynchronous.
 		snooze_until(startTime + targetUnblock + targetReply
 					 + 2 * DELIVERY_LATENCY, B_SYSTEM_TIMEBASE);
@@ -127,6 +135,10 @@ public:
 		if (!compatibilityMapped) {
 			CHK(target->DeliverySuccess() == deliverySuccess);
 			CHK(actualReplySuccess == replySuccess);
+			if (actualDuration <= duration - JITTER || actualDuration >= duration + JITTER)
+				printf("SendMessage took %lld us, expected %lld us (unblock %lld, reply %lld)\n",
+					(long long)actualDuration, (long long)duration,
+					(long long)targetUnblock, (long long)targetReply);
 			CHK(actualDuration > duration - JITTER
 				&& actualDuration < duration + JITTER);
 		}
