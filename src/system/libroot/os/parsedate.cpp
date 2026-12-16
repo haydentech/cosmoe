@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <time.h>
 
 #include <OS.h>
 
@@ -21,6 +22,19 @@
 #else
 #	define TRACE(x) ;
 #endif
+
+static bigtime_t
+local_timezone_offset(const struct tm& tm)
+{
+#if defined(__APPLE__) || defined(__FreeBSD__) || defined(__NetBSD__) \
+	|| defined(__OpenBSD__) || defined(__DragonFly__)
+	return -tm.tm_gmtoff;
+#elif defined(_WIN32)
+	return 0;
+#else
+	return timezone;
+#endif
+}
 
 
 /* The date format is as follows:
@@ -855,7 +869,7 @@ computeDate(const char* format, bool* optional, parsed_element* elements,
 								+ (element->value % 100) * 60;
 						if (element->modifier == MODIFY_MINUS)
 							value *= -1;
-						tm.tm_sec -= value + timezone;
+						tm.tm_sec -= value + local_timezone_offset(tm);
 						break;
 					}
 					case 'T':
@@ -885,7 +899,7 @@ computeDate(const char* format, bool* optional, parsed_element* elements,
 						break;
 					case 'z':	// time zone
 					case 'Z':
-						tm.tm_sec -= element->value + timezone;
+						tm.tm_sec -= element->value + local_timezone_offset(tm);
 						break;
 					case 'T':	// time unit
 						if ((element->flags & FLAG_NOW) != 0) {
