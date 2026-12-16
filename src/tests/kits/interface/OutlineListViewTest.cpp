@@ -82,11 +82,15 @@ class OutlineListViewTest: public TestCase
 		void EachItemUnder();
 		void AddUnder();
 		void ItemUnderAt();
+		void tearDown() override;
 
 		static Test* Suite();
 
 	private:
-		static BOutlineListView* _SetupTest(const char* name);
+		BOutlineListView* _SetupTest(const char* name);
+
+		BApplication* fApplication = NULL;
+		BWindow* fWindow = NULL;
 };
 
 
@@ -160,9 +164,6 @@ OutlineListViewTest::EachItemUnder()
 	CPPUNIT_ASSERT_EQUAL(gCount, view->CountItemsUnder(notfound, true));
 	view->EachItemUnder(notfound, false, CheckExpected, NULL);
 	CPPUNIT_ASSERT_EQUAL(gCount, view->CountItemsUnder(notfound, false));
-
-	// Don't actually run anything
-	delete view->Window();
 }
 
 
@@ -201,9 +202,6 @@ OutlineListViewTest::AddUnder()
 	CPPUNIT_ASSERT_EQUAL(static_cast<uint32>(2), oneA0->OutlineLevel());
 	CPPUNIT_ASSERT_EQUAL(static_cast<uint32>(2), oneA1->OutlineLevel());
 	CPPUNIT_ASSERT_EQUAL(static_cast<uint32>(0), newLast->OutlineLevel());
-
-	// Don't actually run anything
-	delete view->Window();
 }
 
 
@@ -255,9 +253,6 @@ OutlineListViewTest::ItemUnderAt()
 	fprintf(stderr, "Item not in the list\n");
 	CPPUNIT_ASSERT_EQUAL((BListItem*)NULL, view->ItemUnderAt(notfound, true, 0));
 	CPPUNIT_ASSERT_EQUAL((BListItem*)NULL, view->ItemUnderAt(notfound, false, 0));
-
-	// Don't actually run anything
-	delete view->Window();
 }
 
 
@@ -278,14 +273,14 @@ BOutlineListView*
 OutlineListViewTest::_SetupTest(const char* name)
 {
 	if (be_app == NULL)
-		new BApplication("application/x-vnd.OutlineListView.test");
+		fApplication = new BApplication("application/x-vnd.OutlineListView.test");
 
-	BWindow* window = new BWindow(BRect(50, 50, 550, 550), name,
+	fWindow = new BWindow(BRect(50, 50, 550, 550), name,
 		B_TITLED_WINDOW, B_QUIT_ON_WINDOW_CLOSE, 0);
 
 	BOutlineListView* view = new BOutlineListView(BRect(5, 5, 495, 495), "View",
 		B_MULTIPLE_SELECTION_LIST, B_FOLLOW_ALL);
-	window->AddChild(view);
+	fWindow->AddChild(view);
 
 	view->AddItem(new BStringItem("One", 0));
 	view->AddItem(new BStringItem("One-A", 1));
@@ -306,6 +301,17 @@ OutlineListViewTest::_SetupTest(const char* name)
 	view->AddItem(new BStringItem("Three-C", 1));
 
 	return view;
+}
+
+
+void
+OutlineListViewTest::tearDown()
+{
+	delete fWindow;
+	fWindow = NULL;
+	delete fApplication;
+	fApplication = NULL;
+	TestCase::tearDown();
 }
 
 

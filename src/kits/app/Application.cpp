@@ -406,11 +406,15 @@ BApplication::BApplication(BMessage* data)
 
 #ifdef __HAIKU_BEOS_COMPATIBLE
 BApplication::BApplication(uint32 signature)
+	:
+	fServerLink(NULL)
 {
 }
 
 
 BApplication::BApplication(const BApplication &rhs)
+	:
+	fServerLink(NULL)
 {
 }
 
@@ -437,12 +441,20 @@ BApplication::~BApplication()
 			looper->Quit();
 	}
 
-#ifdef __APPLE__
-	// An application can be destroyed without Run() or Quit(). Stop its
-	// display thread before the next application replaces the static display.
-	if (be_app == this)
+	// An application can be destroyed without Run() or Quit(). Stop the
+	// display thread before releasing the two ports it uses.
+	if (be_app == this) {
 		_ShutdownDisplay();
-#endif
+		fBackendPort = -1;
+	}
+	if (fServerLink != NULL) {
+		if (fServerLink->SenderPort() >= 0)
+			delete_port(fServerLink->SenderPort());
+		if (fServerLink->ReceiverPort() >= 0)
+			delete_port(fServerLink->ReceiverPort());
+		delete fServerLink;
+		fServerLink = NULL;
+	}
 
 	// unregister from the roster
 	BPrivate::UnregisterRemoteAppMessenger();
@@ -695,6 +707,7 @@ BApplication::Quit()
 	// Delete the object, if not running only.
 	if (!fRunCalled) {
 		delete this;
+		return;
 	} else if (find_thread(NULL) != fThread) {
 // ToDo: why shouldn't we set fTerminating to true directly in this case?
 		// We are not the looper thread.
@@ -1473,6 +1486,10 @@ BApplication::_ConnectToServer()
 	port_id backendPort = create_port(100, "backend_port");
 	port_id appPort = create_port(100, "app_port");
 	if (backendPort < 0 || appPort < 0) {
+		if (backendPort >= 0)
+			delete_port(backendPort);
+		if (appPort >= 0)
+			delete_port(appPort);
 		fprintf(stderr, "BApplication::_InitGUIContext(): Failed to create backend or app port\n");
 		return B_ERROR;
 	}
@@ -1483,7 +1500,7 @@ BApplication::_ConnectToServer()
 	// PortLink(send_port, receive_port)
 	// - send_port: where we WRITE (backend reads) → backendPort
 	// - receive_port: where we READ (backend writes) → appPort
-	fServerLink = new BPrivate::PortLink(backendPort, appPort);
+	fServerLink->SetTo(backendPort, appPort);
 	
 	// Tell the display to listen on this port
 	cosmoe_display_set_port(fDisplay, backendPort, appPort);
