@@ -3683,9 +3683,9 @@ _TrackerLaunchAppWithDocuments(const entry_ref* appRef, const BMessage* refs,
 	}
 }
 
-
+#if defined(__APPLE__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__) || defined(__DragonFly__)
 extern "C" char** environ;
-
+#endif
 
 static status_t
 LoaderErrorDetails(const entry_ref* app, BString &details)

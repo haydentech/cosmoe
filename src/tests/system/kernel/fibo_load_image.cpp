@@ -13,8 +13,8 @@
 #include <stdlib.h>
 #include <stdio.h>
 
-// On macOS, environ needs to be declared explicitly
-#ifdef __APPLE__
+// On BSD and macOS, environ needs to be declared explicitly
+#if defined(__APPLE__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__) || defined(__DragonFly__)
 extern char **environ;
 #endif
 

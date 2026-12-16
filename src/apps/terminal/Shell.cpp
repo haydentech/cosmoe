@@ -88,7 +88,7 @@ const char *kColorTerminalType = "truecolor";
 const char *kTerminalType = "xterm-256color";
 
 // On macOS, environ needs to be declared explicitly
-#ifdef __APPLE__
+#if defined(__APPLE__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__) || defined(__DragonFly__)
 extern char **environ;
 #endif
 

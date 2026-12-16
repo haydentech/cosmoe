@@ -72,8 +72,8 @@
 #undef OUT
 #endif
 
-// On macOS, environ needs to be declared explicitly
-#ifdef __APPLE__
+// BSD systems (including macOS) do not declare environ in a header
+#if defined(__APPLE__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__) || defined(__DragonFly__)
 extern char **environ;
 #endif
 
