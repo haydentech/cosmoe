@@ -169,7 +169,10 @@ foreach app_dir : app_dirs
 
     app_include_directories += include_directories(app_dir)
     if app_target_name == ''
-        app_target_name = app_name == app_dir ? app_name + '-app' : app_name
+        # On default APFS, e.g. Clock would overwrite the clock build
+        # directory. Use the existing install-time rename for these too.
+        collides = app_name == app_dir or (is_darwin and app_name.to_lower() == app_dir.to_lower())
+        app_target_name = collides ? app_name + '-app' : app_name
     endif
     app_install_with_meson = app_target_name == app_name
 

@@ -106,11 +106,13 @@ else
         build_by_default : true)
 endif
 
+# Keep local headers out of the system search path on case-insensitive APFS.
 executable(
     app_name,
     app_srcs,
     objects: is_windows ? [app_resources_obj, app_icon_obj] : [app_resources_obj],
     dependencies: [dep_libbe, dep_libnetapi],
+    implicit_include_directories: not is_darwin,
     include_directories: common_inc,
     install: true,
     link_args: is_windows ? ['-Wl,--disable-stdcall-fixup', '-Wl,--enable-auto-import', '-Wl,--no-insert-timestamp', '-static-libgcc', '-static-libstdc++', '-lmsvcrt'] : [],

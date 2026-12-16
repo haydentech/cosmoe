@@ -939,7 +939,7 @@ public:
 		CPPUNIT_ASSERT_MESSAGE("idn domain encoded",
 			(BUrl("http://xn--bcher-kva.tld", true).IsValid()));
 		CPPUNIT_ASSERT_MESSAGE("idn domain unencoded",
-			(BUrl("http://www.b\xc3\xbcch.at", true).IsValid()));
+			(BUrl("http://www.b\xc3\xbc" "ch.at", true).IsValid()));
 
 		CPPUNIT_ASSERT_MESSAGE("dot at start",
 			!(BUrl("http://.host.example.com", true).IsValid()));

@@ -30,7 +30,7 @@ endif
 # and DESTDIR so no project files are installed into the live system.
 DEB_BUILDDIR := builddir-deb
 DEB_DESTDIR := $(CURDIR)/debian/tmp
-DEB_MULTIARCH := $(shell dpkg-architecture -qDEB_HOST_MULTIARCH)
+DEB_MULTIARCH = $(shell dpkg-architecture -qDEB_HOST_MULTIARCH)
 RPM_TOPDIR := $(CURDIR)/rpm/build
 RPM_SPEC := $(CURDIR)/rpm/cosmoe.spec
 RPM_VERSION := $(shell sed -nE "s/^\s*version:\s*'([^']+)'.*/\1/p" meson.build)
@@ -41,7 +41,10 @@ build:
 	$(BUILD_SCRIPT)
 
 configure:
-	@echo "Configuration is handled automatically by $(BUILD_SCRIPT)"
+	$(BUILD_SCRIPT) configure
+
+test:
+	$(BUILD_SCRIPT) test
 
 install:
 	$(BUILD_SCRIPT) install
@@ -181,5 +184,5 @@ windows-mingw-clean:
 	rm -rf $(WINDOWS_MINGW_OUTPUT)
 	@echo "MinGW build directory and $(WINDOWS_MINGW_OUTPUT) directory removed"
 
-.PHONY: build configure install clean distclean deb rpm image windows windows-clean \
+.PHONY: build configure test install clean distclean deb rpm image windows windows-clean \
 	windows-mingw windows-mingw-clean
