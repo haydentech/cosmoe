@@ -404,6 +404,34 @@ _get_image_info(image_id image, image_info *info, size_t size)
 	if (!get_image_record(image, record))
 		return B_BAD_IMAGE_ID;
 
+#ifdef __APPLE__
+	// dyld handles are opaque. Match an enumerated image by its Mach-O
+	// header, or a dlopen handle by reopening the loaded name without
+	// loading anything new (the caller may have used a relative path).
+	for (uint32_t i = 0; i < _dyld_image_count(); i++) {
+		const char* name = _dyld_get_image_name(i);
+		if (name == NULL)
+			continue;
+		if (record.baseAddress != NULL) {
+			if (_dyld_get_image_header(i) != record.baseAddress)
+				continue;
+		} else if (record.path != name) {
+			void* handle = dlopen(name, RTLD_LAZY | RTLD_NOLOAD);
+			if (handle == NULL)
+				continue;
+			bool match = handle == record.handle;
+			dlclose(handle);
+			if (!match)
+				continue;
+		}
+		int32 cookie = i;
+		status_t result = _get_next_image_info(B_CURRENT_TEAM, &cookie, info, size);
+		if (result == B_OK)
+			info->id = image;
+		return result;
+	}
+	return B_BAD_IMAGE_ID;
+#else
 #ifdef _WIN32
 	HMODULE hdll = (HMODULE)record.handle;
 	if (!hdll)
@@ -668,6 +696,7 @@ _get_image_info(image_id image, image_info *info, size_t size)
 	info->data_size = data_end ? (int32)((char*)data_end - (char*)data_start) : 0;
 
 	return B_OK;
+#endif
 }
 
 
@@ -1016,6 +1045,9 @@ _get_next_image_info(team_id team, int32 *cookie, image_info *info, size_t size)
 	// macOS implementation: Use dyld APIs to enumerate loaded images
 	
 #ifdef __APPLE__
+	if (team != B_CURRENT_TEAM && team != getpid())
+		return B_BAD_TEAM_ID;
+
 	// Get the total number of loaded images
 	uint32_t image_count = _dyld_image_count();
 	
@@ -1035,9 +1067,9 @@ _get_next_image_info(team_id team, int32 *cookie, image_info *info, size_t size)
 	// Determine image type: main executable is always at index 0
 	bool is_main_executable = (*cookie == 0);
 	
-	// Get base address (slide + header address)
+	// dyld already returns the relocated header. Only segment VM addresses need the slide.
 	intptr_t slide = _dyld_get_image_vmaddr_slide(*cookie);
-	void* base_address = (void*)((uintptr_t)header + slide);
+	void* base_address = (void*)header;
 	
 	// Parse Mach-O header to find segment information
 	void* text_start = NULL;

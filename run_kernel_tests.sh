@@ -73,18 +73,9 @@ if [[ $use_wine -eq 1 ]]; then
     done
     export WINEPATH="$WINEPATH_JOINED${WINEPATH:+;$WINEPATH}"
 else
-    # Detect if we're on macOS and using the case-sensitive build image
-    if [[ "$(uname)" == "Darwin" ]] && [[ -d "/Volumes/cosmoe-build/cosmoe/builddir" ]]; then
-        echo "Detected macOS with build image mounted"
-        BASE_DIR="/Volumes/cosmoe-build/cosmoe"
-        BUILD_DIR="$BASE_DIR/${BUILD_SUBDIR}"
-        TEST_DIR="$BUILD_DIR/src/tests/system/kernel"
-    else
-        # Use local build directory
-        BASE_DIR="$SCRIPT_DIR"
-        BUILD_DIR="$BASE_DIR/${BUILD_SUBDIR}"
-        TEST_DIR="$BUILD_DIR/src/tests/system/kernel"
-    fi
+    BASE_DIR="$SCRIPT_DIR"
+    BUILD_DIR="$BASE_DIR/$BUILD_SUBDIR"
+    TEST_DIR="$BUILD_DIR/src/tests/system/kernel"
 fi
 
 if [[ -z "${BASE_DIR:-}" ]]; then
@@ -153,6 +144,10 @@ QUICK_TESTS=(
     "testimage"
     "testthread"
 )
+
+if [[ $use_wine -eq 0 && "$(uname -s)" == Darwin ]]; then
+    QUICK_TESTS+=(area_shared_test sem_fairness_test)
+fi
 
 # Tests that may block or take longer (run with timeout)
 # Note: sem_acquire_test1 is expected to be killed as it demonstrates semaphore blocking

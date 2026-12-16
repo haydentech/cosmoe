@@ -4,7 +4,6 @@ kernel_common_files = [
     'team.cpp',
     'thread.cpp',
     'fs.c',
-    'area.c',
     'real_time_clock.c',
 	'fs/fd.cpp',
 	'fs/query.cpp',  # Userspace query engine
@@ -12,7 +11,7 @@ kernel_common_files = [
 ]
 
 # Platform-specific pieces, keyed by the machine they are compiled for:
-# - macOS: sem-macos.c (uses macOS-specific APIs, standalone)
+# - macOS: FIFO semaphores and shared, file-backed areas
 # - Windows: sem.cpp + semaphore.c (BeOS API + native Windows POSIX wrapper)
 # - POSIX: sem.cpp (POSIX semaphores work correctly)
 #
@@ -21,9 +20,9 @@ kernel_common_files = [
 # tool library in src/kits).  A cross build to Windows must still get the POSIX
 # semaphore implementation for its rc.
 kernel_platform_files = {
-    'darwin': ['misc.c', 'sem-macos.c', 'fs/vfs.POSIX.cpp'],
-    'windows': ['misc.c', 'sem.cpp', 'semaphore.c', 'fs/vfs.WIN.cpp'],
-    'posix': ['misc.c', 'sem.cpp', 'fs/vfs.POSIX.cpp'],
+    'darwin': ['misc.c', 'sem-macos.cpp', 'area-macos.c', 'fs/vfs.POSIX.cpp'],
+    'windows': ['area.c', 'misc.c', 'sem.cpp', 'semaphore.c', 'fs/vfs.WIN.cpp'],
+    'posix': ['area.c', 'misc.c', 'sem.cpp', 'fs/vfs.POSIX.cpp'],
 }
 
 host_kernel_key = 'posix'

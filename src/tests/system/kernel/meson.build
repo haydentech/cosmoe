@@ -35,7 +35,6 @@ kernel_tests_cpp = [
   # 'select_close_test',  # Pointer to int cast issues
   'sem_acquire_test1',
   # 'sigint_bug113_test',  # Uses SIGKILLTHR not available on Linux
-  # 'sigsuspend_test',  # Uses sigsuspend not available on Windows
   # 'spinlock_contention',  # Missing spinlock_contention.h header
   # 'syscall_restart_test',  # Uses Haiku-specific sa_userdata and switch_sem
   # 'syscall_time',  # May have portability issues
@@ -51,7 +50,11 @@ kernel_tests_cpp = [
 
 # Add fork-dependent tests on non-Windows platforms
 if not is_windows
-  kernel_tests_cpp += fork_tests
+  kernel_tests_cpp += fork_tests + ['sigsuspend_test']
+endif
+
+if is_darwin
+  kernel_tests_cpp += ['area_shared_test', 'sem_fairness_test']
 endif
 
 # C tests
@@ -66,7 +69,7 @@ endif
 
 # Build C++ tests
 foreach test_name : kernel_tests_cpp
-  executable(
+  kernel_test = executable(
     test_name,
     test_name + '.cpp',
     include_directories: common_inc,
@@ -74,6 +77,9 @@ foreach test_name : kernel_tests_cpp
     link_with: [lib_libbe],
     install: false
   )
+  if is_darwin and test_name in ['area_shared_test', 'sem_fairness_test', 'testimage']
+    test(test_name, kernel_test)
+  endif
 endforeach
 
 # Build C tests
