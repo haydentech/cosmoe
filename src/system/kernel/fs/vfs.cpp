@@ -45,8 +45,13 @@ status_t get_windows_attr_names_for_fd(int fd, std::vector<std::string>& names);
 }
 #endif
 
-#if !defined(_WIN32) && defined(HAVE_SYS_XATTR_H)
+#if !defined(_WIN32) && (defined(HAVE_SYS_XATTR_H) || (defined(__FreeBSD__) && defined(HAVE_SYS_EXTATTR_H)))
+#if defined(HAVE_SYS_XATTR_H)
 #include <sys/xattr.h>
+#endif
+#if defined(__FreeBSD__) && defined(HAVE_SYS_EXTATTR_H)
+#include <sys/extattr.h>
+#endif
 #ifndef ENOATTR
 #define ENOATTR ENODATA
 #endif
@@ -65,6 +70,90 @@ static inline ssize_t llistxattr(const char* p, char* b, size_t s)
 static inline ssize_t flistxattr(int fd, char* b, size_t s)
 	{ return ::flistxattr(fd, b, s, 0); }
 #endif
+#ifdef __FreeBSD__
+static inline const char*
+freebsd_extattr_name(const char* name)
+{
+	if (name != NULL && strncmp(name, "user.", 5) == 0)
+		return name + 5;
+	return name;
+}
+
+static inline ssize_t lgetxattr(const char* p, const char* n, void* v, size_t s)
+	{ return ::extattr_get_link(p, EXTATTR_NAMESPACE_USER,
+		freebsd_extattr_name(n), v, s); }
+static inline int lsetxattr(const char* p, const char* n, const void* v, size_t s, int)
+	{ return ::extattr_set_link(p, EXTATTR_NAMESPACE_USER,
+		freebsd_extattr_name(n), v, s) < 0 ? -1 : 0; }
+static inline int lremovexattr(const char* p, const char* n)
+	{ return ::extattr_delete_link(p, EXTATTR_NAMESPACE_USER,
+		freebsd_extattr_name(n)); }
+
+template<typename Call>
+static ssize_t
+freebsd_extattr_list(Call call, char* output, size_t outputSize)
+{
+	ssize_t rawSize = call(NULL, 0);
+	if (rawSize < 0)
+		return rawSize;
+	if (rawSize == 0)
+		return 0;
+
+	std::vector<char> raw((size_t)rawSize);
+	ssize_t bytes = call(raw.data(), raw.size());
+	if (bytes < 0)
+		return bytes;
+
+	size_t convertedSize = 0;
+	for (size_t i = 0; i < (size_t)bytes;) {
+		unsigned char nameSize = (unsigned char)raw[i++];
+		if (nameSize == 0)
+			break;
+		if (i + nameSize > (size_t)bytes)
+			return -1;
+		convertedSize += nameSize + 1;
+		i += nameSize;
+	}
+
+	if (output == NULL)
+		return (ssize_t)convertedSize;
+	if (outputSize < convertedSize) {
+		errno = ERANGE;
+		return -1;
+	}
+
+	size_t outputOffset = 0;
+	for (size_t i = 0; i < (size_t)bytes;) {
+		unsigned char nameSize = (unsigned char)raw[i++];
+		if (nameSize == 0)
+			break;
+		if (i + nameSize > (size_t)bytes)
+			break;
+		memcpy(output + outputOffset, raw.data() + i, nameSize);
+		outputOffset += nameSize;
+		output[outputOffset++] = '\0';
+		i += nameSize;
+	}
+	return (ssize_t)convertedSize;
+}
+
+static inline ssize_t llistxattr(const char* p, char* b, size_t s)
+{
+	return freebsd_extattr_list([&](char* data, size_t size) {
+		return ::extattr_list_link(p, EXTATTR_NAMESPACE_USER, data, size);
+	}, b, s);
+}
+static inline ssize_t flistxattr(int fd, char* b, size_t s)
+{
+	return freebsd_extattr_list([&](char* data, size_t size) {
+		return ::extattr_list_fd(fd, EXTATTR_NAMESPACE_USER, data, size);
+	}, b, s);
+}
+#endif
+#endif
+
+#if !defined(_WIN32) && (defined(HAVE_SYS_XATTR_H) || (defined(__FreeBSD__) && defined(HAVE_SYS_EXTATTR_H)))
+#define COSMOE_HAS_XATTR
 #endif
 
 mode_t __gUmask = 022;
@@ -131,7 +220,7 @@ status_t convertErrno(int result)
 // Attribute Functions
 //------------------------------------------------------------------------------
 
-#if !defined(_WIN32) && defined(HAVE_SYS_XATTR_H)
+#if defined(COSMOE_HAS_XATTR)
 namespace {
 
 const char* kAttrTypeMapAttr = "COSMOE:ATTR_TYPES";
@@ -158,8 +247,13 @@ build_xattr_name(const char* attribute, char* buffer, size_t bufferSize)
 	if (strlen(attribute) > B_ATTR_NAME_LENGTH)
 		return B_NAME_TOO_LONG;
 
+#ifdef __FreeBSD__
+	if (snprintf(buffer, bufferSize, "%s", attribute) >= (int)bufferSize)
+		return B_NAME_TOO_LONG;
+#else
 	if (snprintf(buffer, bufferSize, "user.%s", attribute) >= (int)bufferSize)
 		return B_NAME_TOO_LONG;
+#endif
 
 	return B_OK;
 }
@@ -187,7 +281,7 @@ _kern_read_attr(int file, const char *attribute,
 	if (attribute == NULL || buf == NULL)
 		return B_BAD_VALUE;
 
-#if !defined(_WIN32) && defined(HAVE_SYS_XATTR_H)
+#if defined(COSMOE_HAS_XATTR)
 	char symlinkPath[B_PATH_NAME_LENGTH];
 	if (BPrivate::Storage::get_symlink_fd_path(file, symlinkPath,
 		sizeof(symlinkPath)) == B_OK) {
@@ -237,7 +331,7 @@ _kern_write_attr(int file,
 	if (attribute == NULL || buf == NULL)
 		return B_BAD_VALUE;
 
-#if !defined(_WIN32) && defined(HAVE_SYS_XATTR_H)
+#if defined(COSMOE_HAS_XATTR)
 	char symlinkPath[B_PATH_NAME_LENGTH];
 	if (BPrivate::Storage::get_symlink_fd_path(file, symlinkPath,
 		sizeof(symlinkPath)) == B_OK) {
@@ -340,7 +434,7 @@ _kern_remove_attr(int file, const char *attr)
 	if (attr == NULL)
 		return B_BAD_VALUE;	
 
-#if !defined(_WIN32) && defined(HAVE_SYS_XATTR_H)
+#if defined(COSMOE_HAS_XATTR)
 	char symlinkPath[B_PATH_NAME_LENGTH];
 	if (BPrivate::Storage::get_symlink_fd_path(file, symlinkPath,
 		sizeof(symlinkPath)) == B_OK) {
@@ -398,7 +492,7 @@ _kern_stat_attr(int file, const char *name, struct attr_info *ai)
 	if (name == NULL || ai == NULL)
 		return B_BAD_VALUE;
 
-#if !defined(_WIN32) && defined(HAVE_SYS_XATTR_H)
+#if defined(COSMOE_HAS_XATTR)
 	char symlinkPath[B_PATH_NAME_LENGTH];
 	if (BPrivate::Storage::get_symlink_fd_path(file, symlinkPath,
 		sizeof(symlinkPath)) == B_OK) {
@@ -464,7 +558,9 @@ std::unordered_map<int, AttrDirState> sAttrDirs;
 static status_t
 load_attr_names_for_fd(int fd, std::vector<std::string>& names)
 {
-#if !defined(_WIN32) && defined(HAVE_SYS_XATTR_H)
+#if defined(_WIN32)
+	return BPrivate::Storage::get_windows_attr_names_for_fd(fd, names);
+#elif defined(COSMOE_HAS_XATTR)
 	char symlinkPath[B_PATH_NAME_LENGTH];
 	bool isSymlinkFD = BPrivate::Storage::get_symlink_fd_path(fd, symlinkPath,
 		sizeof(symlinkPath)) == B_OK;
@@ -489,14 +585,20 @@ load_attr_names_for_fd(int fd, std::vector<std::string>& names)
 				break;
 
 			// Match fs_read_attr/fs_write_attr naming: expose without user. prefix.
+#ifdef __FreeBSD__
+			std::string stripped(entry);
+#else
 			if (strncmp(entry, "user.", 5) == 0) {
 				std::string stripped(entry + 5);
+#endif
 				if (stripped != kAttrTypeMapAttr
 					&& std::find(names.begin(), names.end(), stripped)
 					== names.end()) {
 					names.emplace_back(std::move(stripped));
 				}
+#ifndef __FreeBSD__
 			}
+#endif
 
 			i += len + 1;
 		}
@@ -532,7 +634,8 @@ load_attr_names_for_fd(int fd, std::vector<std::string>& names)
 
 	return B_OK;
 #else
-	return BPrivate::Storage::get_windows_attr_names_for_fd(fd, names);
+	names.clear();
+	return B_NOT_SUPPORTED;
 #endif
 }
 

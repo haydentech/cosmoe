@@ -319,7 +319,8 @@ check_headers = [
 	'sys/stat.h',
 	'sys/types.h',
 	'unistd.h',
-	'sys/xattr.h'
+	'sys/xattr.h',
+	'sys/extattr.h'
 ]
 
 foreach i : range(config_headers.length())
