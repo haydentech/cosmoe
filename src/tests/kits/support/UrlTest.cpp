@@ -107,7 +107,7 @@ public:
 	void IDNTest()
 	{
 		// http://www.w3.org/2004/04/uri-rel-test.html
-		// TODO We need to decide wether to store them as UTF-8 or IDNA/punycode.
+		// Compare percent-encoded UTF-8 and IDNA after decoding both to Unicode.
 
 		struct Test {
 			const char* escaped;
@@ -155,7 +155,7 @@ public:
 
 		for (int i = 0; tests[i].escaped != NULL; i++)
 		{
-			BUrl url(tests[i].escaped, false);
+			BUrl url(BUrl::UrlDecode(tests[i].escaped, true), false);
 			BUrl idn(tests[i].decoded, false);
 			status_t success = idn.IDNAToUnicode();
 

@@ -31,10 +31,10 @@ LanguageTest::TestLanguageParseJapanese()
 	BLanguage language("jp");
 
 	// THEN
-	CPPUNIT_ASSERT_EQUAL(BString("jp"), language.ID());
-	CPPUNIT_ASSERT_EQUAL(BString("jp"), language.Code());
-	CPPUNIT_ASSERT_EQUAL(BString(""), language.ScriptCode());
-	CPPUNIT_ASSERT_EQUAL(BString(""), language.CountryCode());
+	CPPUNIT_ASSERT_EQUAL(BString("jp"), BString(language.ID()));
+	CPPUNIT_ASSERT_EQUAL(BString("jp"), BString(language.Code()));
+	CPPUNIT_ASSERT_EQUAL(BString(""), BString(language.ScriptCode()));
+	CPPUNIT_ASSERT_EQUAL(BString(""), BString(language.CountryCode()));
 }
 
 
@@ -47,10 +47,10 @@ LanguageTest::TestLanguageParseFrenchWithCountry()
 	BLanguage language("fr_FR");
 
 	// THEN
-	CPPUNIT_ASSERT_EQUAL(BString("fr_FR"), language.ID());
-	CPPUNIT_ASSERT_EQUAL(BString("fr"), language.Code());
-	CPPUNIT_ASSERT_EQUAL(BString(""), language.ScriptCode());
-	CPPUNIT_ASSERT_EQUAL(BString("FR"), language.CountryCode());
+	CPPUNIT_ASSERT_EQUAL(BString("fr_FR"), BString(language.ID()));
+	CPPUNIT_ASSERT_EQUAL(BString("fr"), BString(language.Code()));
+	CPPUNIT_ASSERT_EQUAL(BString(""), BString(language.ScriptCode()));
+	CPPUNIT_ASSERT_EQUAL(BString("FR"), BString(language.CountryCode()));
 }
 
 
@@ -63,10 +63,10 @@ LanguageTest::TestLanguageParseSerbianScriptAndCountry()
 	BLanguage language("sr_Latn_BA");
 
 	// THEN
-	CPPUNIT_ASSERT_EQUAL(BString("sr_Latn_BA"), language.ID());
-	CPPUNIT_ASSERT_EQUAL(BString("sr"), language.Code());
-	CPPUNIT_ASSERT_EQUAL(BString("BA"), language.CountryCode());
-	CPPUNIT_ASSERT_EQUAL(BString("Latn"), language.ScriptCode());
+	CPPUNIT_ASSERT_EQUAL(BString("sr_Latn_BA"), BString(language.ID()));
+	CPPUNIT_ASSERT_EQUAL(BString("sr"), BString(language.Code()));
+	CPPUNIT_ASSERT_EQUAL(BString("BA"), BString(language.CountryCode()));
+	CPPUNIT_ASSERT_EQUAL(BString("Latn"), BString(language.ScriptCode()));
 }
 
 
@@ -79,10 +79,10 @@ LanguageTest::TestLanguageParseSerbianScriptAndCountryHyphens()
 	BLanguage language("sr-Latn-BA");
 
 	// THEN
-	CPPUNIT_ASSERT_EQUAL(BString("sr_Latn_BA"), language.ID());
-	CPPUNIT_ASSERT_EQUAL(BString("sr"), language.Code());
-	CPPUNIT_ASSERT_EQUAL(BString("BA"), language.CountryCode());
-	CPPUNIT_ASSERT_EQUAL(BString("Latn"), language.ScriptCode());
+	CPPUNIT_ASSERT_EQUAL(BString("sr_Latn_BA"), BString(language.ID()));
+	CPPUNIT_ASSERT_EQUAL(BString("sr"), BString(language.Code()));
+	CPPUNIT_ASSERT_EQUAL(BString("BA"), BString(language.CountryCode()));
+	CPPUNIT_ASSERT_EQUAL(BString("Latn"), BString(language.ScriptCode()));
 }
 
 
@@ -128,7 +128,7 @@ LanguageTest::TestLanguagePropertiesFrench()
 	// WHEN
 
 	// THEN
-	CPPUNIT_ASSERT_EQUAL(BString("fr"), language.Code());
+	CPPUNIT_ASSERT_EQUAL(BString("fr"), BString(language.Code()));
 	CPPUNIT_ASSERT(language.Direction() == B_LEFT_TO_RIGHT);
 }
 
