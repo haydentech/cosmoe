@@ -23,10 +23,11 @@ if not dep_cairo_quartz.found()
     dep_cairo_quartz = dependency('cairo')
 endif
 
-shared_module(
+cocoa_backend = shared_library(
     'cosmoe-cocoa',
     [cocoa_backend_sources, cocoa_sources],
     include_directories: [include_directories('.'), common_inc],
+    link_with: lib_libbe,
     cpp_args: ['-DCOSMOE_NO_SUPPORT_TYPES', '-DCOSMOE_NO_THREAD_INFO'],
     objcpp_args: ['-DCOSMOE_NO_SUPPORT_TYPES', '-DCOSMOE_NO_THREAD_INFO'],
     dependencies: [

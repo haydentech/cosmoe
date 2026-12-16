@@ -437,6 +437,13 @@ BApplication::~BApplication()
 			looper->Quit();
 	}
 
+#ifdef __APPLE__
+	// An application can be destroyed without Run() or Quit(). Stop its
+	// display thread before the next application replaces the static display.
+	if (be_app == this)
+		_ShutdownDisplay();
+#endif
+
 	// unregister from the roster
 	BPrivate::UnregisterRemoteAppMessenger();
 
@@ -712,6 +719,13 @@ BApplication::Quit()
 	if (unlock)
 		Unlock();
 
+	_ShutdownDisplay();
+}
+
+
+void
+BApplication::_ShutdownDisplay()
+{
 	if (fDisplay != NULL) {
 		// Stop backend event loop before destroying backend display objects.
 		// Destroying first can race with the display thread still running.

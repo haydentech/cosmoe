@@ -5,6 +5,7 @@
 #import <Cocoa/Cocoa.h>
 #include <crt_externs.h>
 #include <thread>
+#include <cstdlib>
 
 extern "C" int _register_main_thread(void);
 
@@ -38,8 +39,14 @@ extern "C" int cosmoe_main(int argc, char** argv);
     char** argv = *_NSGetArgv();
     
     std::thread([argc, argv]{
-        _register_main_thread();
-        cosmoe_main(argc, argv);
+        int result;
+        @autoreleasepool {
+            _register_main_thread();
+            result = cosmoe_main(argc, argv);
+        }
+        // Run static destructors on the thread that owns the application's
+        // looper locks. AppKit must still service main-queue calls here.
+        std::exit(result);
     }).detach();
 }
 
