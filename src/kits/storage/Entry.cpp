@@ -1005,6 +1005,16 @@ BEntry::_SetTo(int dirFD, const char* path, bool traverse)
 	status_t error = BPrivate::Storage::check_entry_name(path);
 	if (error != B_OK)
 		return error;
+#ifdef __APPLE__
+	// openat can reach a directory whose full path F_GETPATH cannot
+	// represent. Don't construct an entry that cannot return its ref.
+	char parent[PATH_MAX];
+	if (fcntl(dirFD, F_GETPATH, parent) == 0) {
+		if (strlen(parent) + (strcmp(parent, "/") != 0) + strlen(path) >= B_PATH_NAME_LENGTH)
+			return B_NAME_TOO_LONG;
+	} else if (errno == ENAMETOOLONG || errno == ENOSPC || errno == ERANGE)
+		return B_NAME_TOO_LONG;
+#endif
 	// Check whether the entry is abstract or concrete.
 	// We try traversing concrete entries only.
 	BPrivate::Storage::LongDirEntry dirEntry;

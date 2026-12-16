@@ -68,6 +68,12 @@ struct TestEntry {
 static list<TestEntry*> allTestEntries;
 
 static TestEntry badTestEntry;
+#ifdef __APPLE__
+static const char* const kTestRoot = "/private/tmp/";
+#else
+static const char* const kTestRoot = "/tmp/";
+#endif
+
 static TestEntry testDir;
 static TestEntry dir1;
 static TestEntry dir2;
@@ -1415,7 +1421,12 @@ EntryTest::SpecialGetCasesTest()
 		CPPUNIT_ASSERT( entry.GetPath(&path) == B_OK );
 		CPPUNIT_ASSERT( path == tooLongDir16.cpath );
 	}
-	entry.Unset();	
+#ifdef __APPLE__
+	BDirectory deepDir(tooLongDir16.cpath);
+	CPPUNIT_ASSERT( deepDir.InitCheck() == B_OK );
+	CPPUNIT_ASSERT( entry.SetTo(&deepDir, tooLongDir17.cname) == B_NAME_TOO_LONG );
+#endif
+	entry.Unset();
 #endif
 
 	// 3. GetName()
@@ -2436,8 +2447,7 @@ isHarmlessPathname(const char *path)
 {
 	bool result = false;
 	if (path) {
-		const char *harmlessDir = "/tmp/";
-		result = (string(path).find(harmlessDir) == 0);
+		result = (string(path).find(kTestRoot) == 0);
 	}
 if (!result)
 printf("WARNING: `%s' is not a harmless pathname.\n", path);
@@ -2558,9 +2568,14 @@ EntryTest::MiscTest()
 	
 
 
-// directory name for too long path name (70 characters)
+// Level 16 must exist for relative lookups. Keep it just below Darwin's
+// 1024-byte limit. Level 60 exceeds the path limit on both platforms.
 static const char *tooLongDirname =
-	"1234567890123456789012345678901234567890123456789012345678901234567890";
+	"123456789012345678901234567890123456789012345678901234567890"
+#ifndef __APPLE__
+	"1234567890"
+#endif
+	;
 
 // too long entry name (257 characters)
 static const char *tooLongEntryname = 
@@ -2575,7 +2590,7 @@ init_entry_test()
 {
 	// root dir for testing
 	testDir.initDir(badTestEntry, "testDir");
-	string uniqueTestRoot = string("/tmp/") + testDir.name + "-"
+	string uniqueTestRoot = string(kTestRoot) + testDir.name + "-"
 		+ string() + std::to_string((long long)getpid());
 	testDir.initPath(uniqueTestRoot.c_str());
 	allTestEntries.pop_back();
@@ -2715,9 +2730,9 @@ get_setup_command_for_entry(TestEntry *entry)
 		{
 			if (entry->path.length() < B_PATH_NAME_LENGTH) {
 				command = string("mkdir ") + entry->path;
-			} else {
+			} else if (entry->super->super->path.length() < B_PATH_NAME_LENGTH) {
 				command = string("( ")
-					+ "cd " + entry->super->super->path + " ; "
+					+ "cd " + entry->super->super->path + " && "
 					+ " mkdir " + entry->super->name + "/" + entry->name
 					+ " )";
 			}

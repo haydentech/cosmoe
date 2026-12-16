@@ -124,8 +124,22 @@ CheckVolume(BVolume &volume, dev_t device, status_t error)
 		CHK(rootStat.st_dev == device);
 		CHK(rootStat.st_ino == info.root);
 		// capacity, free bytes
+#ifdef __APPLE__
+		// APFS volumes share space. Sample each count immediately before
+		// its API call and retry if another process changed it meanwhile.
+		bool capacityMatches = false;
+		bool freeMatches = false;
+		for (int i = 0; i < 5 && (!capacityMatches || !freeMatches); i++) {
+			CHK(fs_stat_dev(device, &info) == 0);
+			capacityMatches |= volume.Capacity() == info.total_blocks * info.block_size;
+			CHK(fs_stat_dev(device, &info) == 0);
+			freeMatches |= volume.FreeBytes() == info.free_blocks * info.block_size;
+		}
+		CHK(capacityMatches && freeMatches);
+#else
 		CHK(volume.Capacity() == info.total_blocks * info.block_size);
 		CHK(volume.FreeBytes() == info.free_blocks * info.block_size);
+#endif
 		// name
 		char name[B_FILE_NAME_LENGTH];
 		CHK(volume.GetName(name) == B_OK);

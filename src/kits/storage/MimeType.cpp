@@ -949,6 +949,11 @@ BMimeType::GetIcon(BBitmap* icon, icon_size size) const
 #ifdef __linux__
 	if (err != B_OK)
 		err = get_xdg_icon_for_type(Type(), icon, size);
+#elif defined(__APPLE__)
+	// The shipped MIME database stores Tracker's generic file icon on
+	// the application supertype. macOS has no XDG icon theme to fall back to.
+	if (err != B_OK && InitCheck() == B_OK && strcmp(Type(), B_FILE_MIME_TYPE) == 0)
+		err = default_database_location()->GetIcon("application", *icon, size);
 #endif
 
 	return err;

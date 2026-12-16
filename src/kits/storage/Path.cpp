@@ -14,6 +14,7 @@
 #include <new>
 
 #include <Directory.h>
+#include <MessageUtils.h>
 #include <Entry.h>
 #include <StorageDefs.h>
 #include <String.h>
@@ -373,13 +374,6 @@ BPath::operator=(const char* path)
 //	#pragma mark - BFlattenable functionality
 
 
-// that's the layout of a flattened entry_ref
-struct flattened_entry_ref {
-	dev_t device;
-	ino_t directory;
-	char name[1];
-};
-
 // base size of a flattened entry ref
 static const size_t flattened_entry_ref_size
 	= sizeof(dev_t) + sizeof(ino_t);
@@ -444,14 +438,10 @@ BPath::Flatten(void* buffer, ssize_t size) const
 			return status;
 	}
 
-	// store the entry_ref in the buffer
-	flattened_entry_ref& fref = *(flattened_entry_ref*)buffer;
-	fref.device = ref.device;
-	fref.directory = ref.directory;
-	if (ref.name)
-		strcpy(fref.name, ref.name);
-
-	return B_OK;
+	// The message wire format has no padding between dev_t and ino_t.
+	// These have different sizes and alignments on Darwin.
+	size_t capacity = size;
+	return BPrivate::entry_ref_flatten((char*)buffer, &capacity, &ref);
 }
 
 
@@ -479,12 +469,10 @@ BPath::Unflatten(type_code code, const void* buffer, ssize_t size)
 		if (size == (ssize_t)flattened_entry_ref_size) {
 			// already Unset();
 		} else {
-			// reconstruct the entry_ref from the buffer
-			const flattened_entry_ref& fref
-				= *(const flattened_entry_ref*)buffer;
-			BString name(fref.name, size - flattened_entry_ref_size);
-			entry_ref ref(fref.device, fref.directory, name.String());
-			error = SetTo(&ref);
+			entry_ref ref;
+			error = BPrivate::entry_ref_unflatten(&ref, (const char*)buffer, size);
+			if (error == B_OK)
+				error = SetTo(&ref);
 		}
 	}
 	if (error != B_OK)

@@ -56,8 +56,25 @@ const char* kBadMissingEntryPath = "C:/this/doesn't/exist";
 const char* kRootPath = "/";
 const char* kRootMessyPath = "/.///.";
 const char* kRootTrailingMessyPath = "/.///";
+#ifdef __APPLE__
+const char* kHomeLeaf = "Users";
+const char* kHomePath = "/Users";
+const char* kRelativeHomePath = "Users";
+const char* kRelativeHomeTrailingPath = "Users/";
+const char* kHomeParentFromRootLeaf = "Users/..";
+const char* kHomeNonExistingFromRootLeaf = "Users/non-existing";
+const char* kAbstractEntryPath = "/Users/shouldn't exist";
+const char* kBadAbsoluteLeaf = "/Users";
+#else
 const char* kHomeLeaf = "home";
 const char* kHomePath = "/home";
+const char* kRelativeHomePath = "home";
+const char* kRelativeHomeTrailingPath = "home/";
+const char* kHomeParentFromRootLeaf = "home/..";
+const char* kHomeNonExistingFromRootLeaf = "home/non-existing";
+const char* kAbstractEntryPath = "/home/shouldn't exist";
+const char* kBadAbsoluteLeaf = "/home";
+#endif
 const char* kUsrLeaf = "usr";
 const char* kUsrPath = "/usr";
 const char* kUsrTrailingPath = "/usr/";
@@ -67,21 +84,15 @@ const char* kUsrLibLeaf = "lib";
 const char* kUsrLibPath = "/usr/lib";
 const char* kUsrLibParentPath = "/usr";
 const char* kUsrLibLinuxPath = "/usr/lib/linux";
-const char* kRelativeHomePath = "home";
-const char* kRelativeHomeTrailingPath = "home/";
 const char* kRelativeUsrPath = "usr";
 const char* kRelativeUsrTrailingPath = "usr/";
 const char* kUsrLibFromRootLeaf = "usr/lib";
 const char* kUsrLibLinuxFromUsrLeaf = "lib/linux";
 const char* kUsrLibMessyFromUsrLeaf = "lib//";
 const char* kUsrParentFromUsrLeaf = "lib/..";
-const char* kHomeParentFromRootLeaf = "home/..";
-const char* kHomeNonExistingFromRootLeaf = "home/non-existing";
 const char* kNonExistingAbsPath = "/doesn't/exist/but/who/cares";
 const char* kNonExistingAbsMessyPath = "/doesn't/exist/but///who/cares";
 const char* kNonExistingAbsBasePath = "/doesn't/exist";
-const char* kAbstractEntryPath = "/home/shouldn't exist";
-const char* kBadAbsoluteLeaf = "/home";
 const char* kAbsoluteAppendPath = "/tmp";
 const char* kDoubleSlashRootPath = "//";
 const char* kBadMissingDirPath = "/this/dir/doesn't/exists";
@@ -537,7 +548,7 @@ PathTest::InitTest1()
 	NextSubTest();
 	{
 		const char *pathName = kRootPath;
-		const char *leafName = "home/..";
+		const char *leafName = kHomeParentFromRootLeaf;
 		const char *absolutePathName = kRootPath;
 		BDirectory dir(pathName);
 		BPath path(&dir, leafName);
@@ -1608,17 +1619,16 @@ PathTest::FlattenableTest()
 		entry_ref ref;
 		CPPUNIT_ASSERT( entry.GetRef(&ref) == B_OK );
 		// flatten the path
-		struct flattened_ref { dev_t device; ino_t directory; char name[1]; };
 		size = path.FlattenedSize();
 		ssize_t expectedSize
 			= sizeof(dev_t) + sizeof(ino_t) + strlen(ref.name) + 1;
 		CPPUNIT_ASSERT( size ==  expectedSize);
 		CPPUNIT_ASSERT( path.Flatten(buffer, sizeof(buffer)) == B_OK );
 		// check the flattened data
-		const flattened_ref &fref = *(flattened_ref*)buffer;
-		CPPUNIT_ASSERT( ref.device == fref.device );
-		CPPUNIT_ASSERT( ref.directory == fref.directory );
-		CPPUNIT_ASSERT( strcmp(ref.name, fref.name) == 0 );
+		// Fields are consecutive on the wire, without native struct padding.
+		CPPUNIT_ASSERT( memcmp(buffer, &ref.device, sizeof(dev_t)) == 0 );
+		CPPUNIT_ASSERT( memcmp(buffer + sizeof(dev_t), &ref.directory, sizeof(ino_t)) == 0 );
+		CPPUNIT_ASSERT( strcmp(ref.name, buffer + sizeof(dev_t) + sizeof(ino_t)) == 0 );
 		// unflatten the path 
 		path.Unset();
 		CPPUNIT_ASSERT( path.InitCheck() == B_NO_INIT );

@@ -266,6 +266,12 @@ _kern_open(int fd, const char *path, uint32 flags, uint32 creationFlags)
 		}
 	}
 
+#ifdef __APPLE__
+	// Darwin can open the link itself, including dangling and cyclic links.
+	if ((flags & O_NOTRAVERSE) != 0)
+		flags = (flags & ~O_NOTRAVERSE) | O_SYMLINK;
+#endif
+
 	// Open/Create the file and return the proper error code
 	if (fd >= 0)
 		result = ::openat(fd, path, flags, creationFlags);
@@ -803,13 +809,13 @@ _kern_read_link(int fd, const char* path, char* buffer, size_t* _bufferSize)
 	size_t requestedSize = *_bufferSize;
 	int baseFD = AT_FDCWD;
 	const char* linkPath = path;
+	char symlinkPath[B_PATH_NAME_LENGTH];
 
 	// Match Haiku semantics: absolute paths ignore fd, relative paths use
 	// fd when valid, otherwise they are interpreted relative to CWD.
 	if (path != NULL) {
 		baseFD = (path[0] == '/') ? AT_FDCWD : (fd >= 0 ? fd : AT_FDCWD);
 	} else {
-		char symlinkPath[B_PATH_NAME_LENGTH];
 		if (BPrivate::Storage::get_symlink_fd_path(fd, symlinkPath,
 			sizeof(symlinkPath)) == B_OK) {
 			baseFD = AT_FDCWD;
@@ -823,6 +829,10 @@ _kern_read_link(int fd, const char* path, char* buffer, size_t* _bufferSize)
 			// Linux readlinkat() supports empty path to operate on the FD itself.
 			baseFD = fd;
 			linkPath = "";
+#elif defined(__APPLE__)
+			if (fcntl(fd, F_GETPATH, symlinkPath) != 0)
+				return convertErrno(errno);
+			linkPath = symlinkPath;
 #else
 			char fdPath[64];
 
@@ -906,11 +916,10 @@ BPrivate::Storage::dir_to_path(int dir, char *result, size_t size)
 		return B_BAD_VALUE;
 
 #ifdef __APPLE__
-	// On macOS, use fcntl with F_GETPATH
-	if (fcntl(dir, F_GETPATH, result) == 0) {
-		return B_OK;
-	}
-	return B_ERROR;
+	char path[PATH_MAX];
+	if (fcntl(dir, F_GETPATH, path) != 0)
+		return convertErrno(errno);
+	return strlcpy(result, path, size) < size ? B_OK : B_NAME_TOO_LONG;
 #elif defined(__FreeBSD__)
 	int mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_FILEDESC, getpid() };
 	size_t length = 0;
