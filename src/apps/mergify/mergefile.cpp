@@ -182,21 +182,25 @@ LineSimilarity(const TextLine& left, const TextLine& right)
 
 
 void
+AppendAbsoluteRange(std::vector<LineRange>& ranges, int32 start, int32 end)
+{
+	if (start >= end)
+		return;
+	if (!ranges.empty() && ranges.back().end == start) {
+		ranges.back().end = end;
+		return;
+	}
+	ranges.push_back({start, end});
+}
+
+
+void
 AppendCharacterRange(std::vector<LineRange>& ranges, const TextLine& line,
 	int32 start, int32 end)
 {
 	start = std::max(0, std::min(start, line.length));
 	end = std::max(start, std::min(end, line.length));
-	if (start == end)
-		return;
-
-	int32 absoluteStart = line.offset + start;
-	int32 absoluteEnd = line.offset + end;
-	if (!ranges.empty() && ranges.back().end == absoluteStart) {
-		ranges.back().end = absoluteEnd;
-		return;
-	}
-	ranges.push_back({absoluteStart, absoluteEnd});
+	AppendAbsoluteRange(ranges, line.offset + start, line.offset + end);
 }
 
 
@@ -573,12 +577,105 @@ BuildLineMap(int32 sourceCount, int32 targetCount,
 }
 
 
+struct FilteredLineSet {
+	std::vector<std::string> storage;
+	std::vector<std::vector<int32>> originalOffsets;
+	std::vector<TextLine> lines;
+};
+
+
+void
+BuildFilteredLineSet(const std::vector<TextLine>& original,
+	const TextFilterEngine& engine, FilteredLineSet& result)
+{
+	result.storage.reserve(original.size());
+	result.originalOffsets.reserve(original.size());
+	for (const TextLine& line : original) {
+		result.storage.emplace_back();
+		result.originalOffsets.emplace_back();
+		engine.ApplyLine(line.text, line.length, result.storage.back(),
+			result.originalOffsets.back());
+	}
+
+	result.lines.reserve(original.size());
+	for (size_t i = 0; i < original.size(); i++) {
+		const std::string& text = result.storage[i];
+		result.lines.push_back({text.data(), (int32)text.size(),
+			original[i].offset, original[i].terminated});
+	}
+}
+
+
+void
+FindFilteredCharacterDifferences(const TextLine& leftFiltered,
+	const TextLine& rightFiltered, const std::vector<int32>& leftOffsets,
+	const std::vector<int32>& rightOffsets,
+	const TextLine& leftOriginal, const TextLine& rightOriginal,
+	std::vector<LineRange>& leftRanges,
+	std::vector<LineRange>& rightRanges)
+{
+	TextLine left = leftFiltered;
+	TextLine right = rightFiltered;
+	left.offset = 0;
+	right.offset = 0;
+
+	std::vector<LineRange> leftLocal;
+	std::vector<LineRange> rightLocal;
+	FindCharacterDifferences(left, right, leftLocal, rightLocal);
+
+	auto appendMapped = [](const std::vector<LineRange>& localRanges,
+		const std::vector<int32>& offsets, int32 originalLineOffset,
+		std::vector<LineRange>& output) {
+		for (const LineRange& range : localRanges) {
+			bool haveRun = false;
+			int32 runStart = 0;
+			int32 runEnd = 0;
+			for (int32 i = range.start; i < range.end; i++) {
+				if (i < 0 || i >= (int32)offsets.size())
+					continue;
+				int32 position = originalLineOffset + offsets[i];
+				if (haveRun && position == runEnd) {
+					runEnd++;
+					continue;
+				}
+				if (haveRun)
+					AppendAbsoluteRange(output, runStart, runEnd);
+				runStart = position;
+				runEnd = position + 1;
+				haveRun = true;
+			}
+			if (haveRun)
+				AppendAbsoluteRange(output, runStart, runEnd);
+		}
+	};
+
+	appendMapped(leftLocal, leftOffsets, leftOriginal.offset, leftRanges);
+	appendMapped(rightLocal, rightOffsets, rightOriginal.offset, rightRanges);
+}
+
+
 DiffResult
 ComputeLineDiff(const char* leftText, int32 leftLength,
-	const char* rightText, int32 rightLength, bool ignoreWhitespace)
+	const char* rightText, int32 rightLength, bool ignoreWhitespace,
+	const TextFilterList& textFilters)
 {
-	std::vector<TextLine> left = SplitIntoLines(leftText, leftLength);
-	std::vector<TextLine> right = SplitIntoLines(rightText, rightLength);
+	std::vector<TextLine> leftOriginal = SplitIntoLines(leftText, leftLength);
+	std::vector<TextLine> rightOriginal = SplitIntoLines(rightText,
+		rightLength);
+
+	TextFilterEngine filterEngine(textFilters);
+	bool filtering = filterEngine.HasActiveFilters();
+	FilteredLineSet leftFiltered;
+	FilteredLineSet rightFiltered;
+	if (filtering) {
+		BuildFilteredLineSet(leftOriginal, filterEngine, leftFiltered);
+		BuildFilteredLineSet(rightOriginal, filterEngine, rightFiltered);
+	}
+	const std::vector<TextLine>& left = filtering
+		? leftFiltered.lines : leftOriginal;
+	const std::vector<TextLine>& right = filtering
+		? rightFiltered.lines : rightOriginal;
+
 	int32 leftCount = (int32)left.size();
 	int32 rightCount = (int32)right.size();
 	std::vector<std::pair<int32, int32>> matches;
@@ -633,8 +730,10 @@ ComputeLineDiff(const char* leftText, int32 leftLength,
 		bool inserted = leftCursor == leftEnd || rightCursor == rightEnd;
 		DifferenceChunk chunk = {
 			{{leftCursor, leftEnd}, {rightCursor, rightEnd}},
-			{{offset(left, leftCursor, leftLength), offset(left, leftEnd, leftLength)},
-				{offset(right, rightCursor, rightLength), offset(right, rightEnd, rightLength)}},
+			{{offset(leftOriginal, leftCursor, leftLength),
+					offset(leftOriginal, leftEnd, leftLength)},
+				{offset(rightOriginal, rightCursor, rightLength),
+					offset(rightOriginal, rightEnd, rightLength)}},
 			inserted ? kInsertedChunk : kChangedChunk
 		};
 		result.chunks.push_back(chunk);
@@ -686,9 +785,10 @@ ComputeLineDiff(const char* leftText, int32 leftLength,
 
 		for (int32 i = 0; i < chunkLeft; i++) {
 			const TextLine& line = left[leftCursor + i];
+			const TextLine& originalLine = leftOriginal[leftCursor + i];
 			if (leftPair[i] < 0) {
-				AppendCharacterRange(result.leftCharacterDifferences, line, 0,
-					line.length);
+				AppendCharacterRange(result.leftCharacterDifferences,
+					originalLine, 0, originalLine.length);
 				continue;
 			}
 			const TextLine& other = right[rightCursor + leftPair[i]];
@@ -697,14 +797,31 @@ ComputeLineDiff(const char* leftText, int32 leftLength,
 					|| memcmp(line.text, other.text, line.length) == 0)) {
 				continue;
 			}
-			FindCharacterDifferences(line, other,
-				result.leftCharacterDifferences,
-				result.rightCharacterDifferences);
+			if (!filtering) {
+				FindCharacterDifferences(line, other,
+					result.leftCharacterDifferences,
+					result.rightCharacterDifferences);
+				continue;
+			}
+
+			int32 otherIndex = rightCursor + leftPair[i];
+			std::vector<LineRange> leftLocal;
+			std::vector<LineRange> rightLocal;
+			FindFilteredCharacterDifferences(line, other,
+				leftFiltered.originalOffsets[leftCursor + i],
+				rightFiltered.originalOffsets[otherIndex],
+				originalLine, rightOriginal[otherIndex], leftLocal, rightLocal);
+			for (const LineRange& range : leftLocal)
+				AppendAbsoluteRange(result.leftCharacterDifferences,
+					range.start, range.end);
+			for (const LineRange& range : rightLocal)
+				AppendAbsoluteRange(result.rightCharacterDifferences,
+					range.start, range.end);
 		}
 		for (int32 i = 0; i < chunkRight; i++) {
 			if (rightPair[i] >= 0)
 				continue;
-			const TextLine& line = right[rightCursor + i];
+			const TextLine& line = rightOriginal[rightCursor + i];
 			AppendCharacterRange(result.rightCharacterDifferences, line, 0,
 				line.length);
 		}
@@ -887,8 +1004,19 @@ public:
 	void MakeFocus(bool focus = true) override
 	{
 		BTextView::MakeFocus(focus);
-		if (focus && IsFocus() && fOwner != NULL)
+		if (fOwner == NULL)
+			return;
+		if (focus && IsFocus())
 			fOwner->_SetActiveTextView(this);
+		else
+			fOwner->_UpdateNavigationState();
+	}
+
+	void Select(int32 startOffset, int32 endOffset) override
+	{
+		BTextView::Select(startOffset, endOffset);
+		if (fOwner != NULL)
+			fOwner->_UpdateNavigationState();
 	}
 
 	void Merge(int32 start, int32 end, const std::string& text)
@@ -1827,6 +1955,7 @@ MergeFileView::MergeFileView(const char* name)
 	fDiffUpdatePending(false),
 	fDiffNeedsUpdate(false),
 	fIgnoreWhitespace(false),
+	fTextFilters(DefaultTextFilters()),
 	fShowWhitespace(false),
 	fShowLineNumbers(false),
 	fShowOverviewMaps(true),
@@ -2049,6 +2178,17 @@ MergeFileView::SetIgnoreWhitespace(bool ignoreWhitespace)
 
 
 void
+MergeFileView::SetTextFilters(const TextFilterList& filters)
+{
+	if (TextFilterListsEqual(fTextFilters, filters))
+		return;
+
+	fTextFilters = filters;
+	_RequestDiffUpdate();
+}
+
+
+void
 MergeFileView::SetShowWhitespace(bool showWhitespace)
 {
 	if (fShowWhitespace == showWhitespace)
@@ -2138,6 +2278,80 @@ MergeFileView::HasDifferences() const
 {
 	return !fDiffUpdatePending && !fDiffNeedsUpdate && fLinksView != NULL
 		&& !fLinksView->Chunks().empty();
+}
+
+
+int32
+MergeFileView::_ChunkAtCaret(int32 side) const
+{
+	if (fDiffUpdatePending || fDiffNeedsUpdate || fLinksView == NULL
+		|| side < 0 || side > 1 || fTextViews[side] == NULL) {
+		return -1;
+	}
+	const std::vector<DifferenceChunk>& chunks = fLinksView->Chunks();
+	if (chunks.empty())
+		return -1;
+
+	DifferenceTextView* view = fTextViews[side];
+	int32 start;
+	int32 end;
+	view->GetSelection(&start, &end);
+	int32 offset = start;
+	int32 length = view->TextLength();
+	for (size_t i = 0; i < chunks.size(); i++) {
+		const LineRange& range = chunks[i].bytes[side];
+		if (range.start < 0 || range.end < range.start || range.end > length)
+			continue;
+		if (range.start == range.end) {
+			if (offset == range.start)
+				return (int32)i;
+			continue;
+		}
+		if (offset >= range.start && offset < range.end)
+			return (int32)i;
+		if (offset == range.end && range.end == length
+			&& view->ByteAt(range.end - 1) != '\n') {
+			return (int32)i;
+		}
+	}
+	return -1;
+}
+
+
+bool
+MergeFileView::CanCopyFromSide(int32 side) const
+{
+	if (fDiffUpdatePending || fDiffNeedsUpdate || fLinksView == NULL
+		|| side < 0 || side > 1 || fTextViews[side] == NULL) {
+		return false;
+	}
+	if (Window() == NULL || Window()->CurrentFocus() != fTextViews[side])
+		return false;
+	return _ChunkAtCaret(side) >= 0;
+}
+
+
+bool
+MergeFileView::CopyFromSide(int32 side)
+{
+	if (!CanCopyFromSide(side)) {
+		fprintf(stderr, "No difference at insertion point to copy\n");
+		return false;
+	}
+	int32 index = _ChunkAtCaret(side);
+	if (index < 0)
+		return false;
+	_MergeChunk(index, side);
+	return true;
+}
+
+
+void
+MergeFileView::_UpdateNavigationState()
+{
+	MergeWindow* window = dynamic_cast<MergeWindow*>(Window());
+	if (window != NULL)
+		window->UpdateNavigationState();
 }
 
 
@@ -2345,8 +2559,10 @@ MergeFileView::_SetActiveTextView(DifferenceTextView* view)
 		if (fTextViews[side] == view) {
 			fActiveSide = side;
 			MergeWindow* window = dynamic_cast<MergeWindow*>(Window());
-			if (window != NULL)
+			if (window != NULL) {
 				window->UpdateSaveState();
+				window->UpdateNavigationState();
+			}
 			return;
 		}
 	}
@@ -2386,7 +2602,7 @@ MergeFileView::_RecomputeDiff()
 {
 	DiffResult result = ComputeLineDiff(fTextViews[0]->Text(),
 		fTextViews[0]->TextLength(), fTextViews[1]->Text(),
-		fTextViews[1]->TextLength(), fIgnoreWhitespace);
+		fTextViews[1]->TextLength(), fIgnoreWhitespace, fTextFilters);
 	fTextViews[0]->SetDifferenceData(result.leftDifferences,
 		result.leftInsertions, result.leftCharacterDifferences,
 		result.leftToRight);

@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "OverviewMapView.h"
+#include "TextFilters.h"
 
 #define M_RECORD_RECENT_FILE_DIFF 'RcFd'
 
@@ -31,6 +32,7 @@ public:
 			void		LoadFiles(const char* leftPath,
 							const char* rightPath);
 			void		SetIgnoreWhitespace(bool ignoreWhitespace);
+			void		SetTextFilters(const TextFilterList& filters);
 			void		SetShowWhitespace(bool showWhitespace);
 			void		SetShowLineNumbers(bool showLineNumbers);
 			void		SetShowOverviewMaps(bool showOverviewMaps);
@@ -44,6 +46,8 @@ public:
 			bool		HasDifferences() const;
 			void		NavigateDifference(bool forward);
 			void		SwapPanes();
+			bool		CanCopyFromSide(int32 side) const;
+			bool		CopyFromSide(int32 side);
 
 private:
 	friend class DifferenceTextView;
@@ -53,6 +57,8 @@ private:
 	void				_RequestDiffUpdate();
 	void				_RecomputeDiff();
 	void				_MergeChunk(int32 index, int32 sourceSide);
+	int32				_ChunkAtCaret(int32 side) const;
+	void				_UpdateNavigationState();
 	void				_InvalidateLinks();
 	void				_TextChanged();
 	void				_SetActiveTextView(DifferenceTextView* view);
@@ -70,6 +76,7 @@ private:
 	bool				fDiffUpdatePending;
 	bool				fDiffNeedsUpdate;
 	bool				fIgnoreWhitespace;
+	TextFilterList		fTextFilters;
 	bool				fShowWhitespace;
 	bool				fShowLineNumbers;
 	bool				fShowOverviewMaps;

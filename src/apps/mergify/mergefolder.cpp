@@ -35,6 +35,7 @@
 #include <ScrollView.h>
 #include <SplitView.h>
 #include <String.h>
+#include <SymLink.h>
 #include <TextControl.h>
 #include <View.h>
 #include <sys/stat.h>
@@ -136,6 +137,11 @@ public:
 		return fAppearance;
 	}
 
+	void SetAppearance(Appearance appearance)
+	{
+		fAppearance = appearance;
+	}
+
 private:
 	BString fRelativePath;
 	bool fIsDirectory;
@@ -212,23 +218,39 @@ public:
 	void SelectionChanged() override
 	{
 		BIconOutlineListView::SelectionChanged();
-		if (fOther == NULL || fSyncing || fOther->fSyncing)
+		if (fSyncing || (fOther != NULL && fOther->fSyncing))
 			return;
-		MergeOutlineItem* selected
-			= dynamic_cast<MergeOutlineItem*>(ItemAt(CurrentSelection()));
-		fSyncing = true;
-		if (selected == NULL)
-			fOther->DeselectAll();
-		else {
-			BListItem* peer = fOther->FindItem(selected->RelativePath());
-			int32 index = fOther->IndexOf(peer);
-			if (index >= 0)
-				fOther->Select(index);
+		if (fOther != NULL) {
+			MergeOutlineItem* selected
+				= dynamic_cast<MergeOutlineItem*>(ItemAt(CurrentSelection()));
+			fSyncing = true;
+			if (selected == NULL)
+				fOther->DeselectAll();
+			else {
+				BListItem* peer = fOther->FindItem(selected->RelativePath());
+				int32 index = fOther->IndexOf(peer);
+				if (index >= 0)
+					fOther->Select(index);
+			}
+			fSyncing = false;
 		}
-		fSyncing = false;
+		_NotifyNavigationState();
+	}
+
+	void MakeFocus(bool focus = true) override
+	{
+		BIconOutlineListView::MakeFocus(focus);
+		_NotifyNavigationState();
 	}
 
 private:
+	void _NotifyNavigationState()
+	{
+		MergeWindow* window = dynamic_cast<MergeWindow*>(Window());
+		if (window != NULL)
+			window->UpdateNavigationState();
+	}
+
 	BListItem* FindItem(const BString& relativePath) const
 	{
 		for (int32 i = 0; i < FullListCountItems(); i++) {
@@ -396,6 +418,226 @@ ReadDirectoryEntries(BDirectory* directory,
 		});
 
 	return B_OK;
+}
+
+
+status_t
+RemoveEntryRecursive(const char* path)
+{
+	struct stat entryStat;
+	if (lstat(path, &entryStat) != 0) {
+		if (errno == ENOENT)
+			return B_OK;
+		fprintf(stderr, "Unable to inspect '%s': %d\n", path, errno);
+		return B_ERROR;
+	}
+
+	if (S_ISDIR(entryStat.st_mode)) {
+		BDirectory directory(path);
+		status_t status = directory.InitCheck();
+		if (status != B_OK)
+			return status;
+		std::vector<DirectoryEntry> entries;
+		status = ReadDirectoryEntries(&directory, entries);
+		if (status != B_OK)
+			return status;
+		for (const DirectoryEntry& entry : entries) {
+			std::string childPath(path);
+			childPath += "/";
+			childPath += entry.name;
+			status = RemoveEntryRecursive(childPath.c_str());
+			if (status != B_OK)
+				return status;
+		}
+	}
+
+	BEntry entry(path, false);
+	status_t status = entry.InitCheck();
+	if (status != B_OK)
+		return status;
+	return entry.Remove();
+}
+
+
+status_t
+EnsureDirectory(const char* path, mode_t mode)
+{
+	struct stat entryStat;
+	if (lstat(path, &entryStat) == 0) {
+		if (S_ISDIR(entryStat.st_mode))
+			return B_OK;
+		status_t status = RemoveEntryRecursive(path);
+		if (status != B_OK)
+			return status;
+	} else if (errno != ENOENT) {
+		fprintf(stderr, "Unable to inspect '%s': %d\n", path, errno);
+		return B_ERROR;
+	}
+
+	status_t status = create_directory(path, mode & 0777);
+	if (status != B_OK)
+		fprintf(stderr, "Unable to create directory '%s': %d\n", path,
+			status);
+	return status;
+}
+
+
+status_t
+CopySymlink(const char* source, const char* destination)
+{
+	BSymLink link(source);
+	status_t status = link.InitCheck();
+	if (status != B_OK)
+		return status;
+	char target[B_PATH_NAME_LENGTH];
+	ssize_t length = link.ReadLink(target, sizeof(target) - 1);
+	if (length < 0)
+		return (status_t)length;
+	target[length] = '\0';
+
+	status = RemoveEntryRecursive(destination);
+	if (status != B_OK)
+		return status;
+	return BDirectory().CreateSymLink(destination, target, NULL);
+}
+
+
+status_t
+CopyFileContents(const char* source, const char* destination, mode_t mode)
+{
+	status_t status = RemoveEntryRecursive(destination);
+	if (status != B_OK)
+		return status;
+
+	BFile sourceFile(source, B_READ_ONLY);
+	status = sourceFile.InitCheck();
+	if (status != B_OK) {
+		fprintf(stderr, "Unable to open source file '%s': %d\n", source,
+			status);
+		return status;
+	}
+	BFile destinationFile(destination,
+		B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
+	status = destinationFile.InitCheck();
+	if (status != B_OK) {
+		fprintf(stderr, "Unable to create destination file '%s': %d\n",
+			destination, status);
+		return status;
+	}
+
+	char buffer[64 * 1024];
+	while (true) {
+		ssize_t bytesRead = sourceFile.Read(buffer, sizeof(buffer));
+		if (bytesRead < 0)
+			return (status_t)bytesRead;
+		if (bytesRead == 0)
+			break;
+		ssize_t written = 0;
+		while (written < bytesRead) {
+			ssize_t result = destinationFile.Write(buffer + written,
+				bytesRead - written);
+			if (result <= 0)
+				return result < 0 ? (status_t)result : B_IO_ERROR;
+			written += result;
+		}
+	}
+	status = destinationFile.Sync();
+	if (status != B_OK)
+		return status;
+
+	BEntry entry(destination);
+	if (entry.InitCheck() == B_OK)
+		entry.SetPermissions(mode & 0777);
+	return B_OK;
+}
+
+
+status_t
+CopyEntry(const char* source, const char* destination)
+{
+	struct stat sourceStat;
+	if (lstat(source, &sourceStat) != 0) {
+		fprintf(stderr, "Unable to inspect '%s': %d\n", source, errno);
+		return B_ERROR;
+	}
+
+	struct stat destinationStat;
+	if (lstat(destination, &destinationStat) == 0
+		&& destinationStat.st_dev == sourceStat.st_dev
+		&& destinationStat.st_ino == sourceStat.st_ino) {
+		return B_OK;
+	}
+
+	if (S_ISLNK(sourceStat.st_mode))
+		return CopySymlink(source, destination);
+
+	if (S_ISDIR(sourceStat.st_mode)) {
+		size_t sourceLength = strlen(source);
+		if (sourceLength > 0 && strncmp(source, destination, sourceLength) == 0
+			&& destination[sourceLength] == '/') {
+			fprintf(stderr, "Cannot copy directory '%s' into itself\n", source);
+			return B_BAD_VALUE;
+		}
+		status_t status = EnsureDirectory(destination, sourceStat.st_mode);
+		if (status != B_OK)
+			return status;
+
+		BDirectory directory(source);
+		status = directory.InitCheck();
+		if (status != B_OK)
+			return status;
+		std::vector<DirectoryEntry> entries;
+		status = ReadDirectoryEntries(&directory, entries);
+		if (status != B_OK)
+			return status;
+		for (const DirectoryEntry& entry : entries) {
+			std::string sourceChild(source);
+			sourceChild += "/";
+			sourceChild += entry.name;
+			std::string destinationChild(destination);
+			destinationChild += "/";
+			destinationChild += entry.name;
+			status = CopyEntry(sourceChild.c_str(), destinationChild.c_str());
+			if (status != B_OK)
+				return status;
+		}
+		BEntry directoryEntry(destination);
+		if (directoryEntry.InitCheck() == B_OK)
+			directoryEntry.SetPermissions(sourceStat.st_mode & 0777);
+		return B_OK;
+	}
+
+	if (S_ISREG(sourceStat.st_mode))
+		return CopyFileContents(source, destination, sourceStat.st_mode);
+
+	fprintf(stderr, "Skipping unsupported entry '%s'\n", source);
+	return B_OK;
+}
+
+
+void
+SetCopiedAppearance(BIconOutlineListView* list, const BString& relativePath)
+{
+	if (list == NULL)
+		return;
+	const char* base = relativePath.String();
+	size_t baseLength = relativePath.Length();
+	for (int32 i = 0; i < list->FullListCountItems(); i++) {
+		MergeOutlineItem* item = dynamic_cast<MergeOutlineItem*>(
+			list->FullListItemAt(i));
+		if (item == NULL)
+			continue;
+		const char* itemPath = item->RelativePath().String();
+		bool matches = strcmp(itemPath, base) == 0
+			|| (strncmp(itemPath, base, baseLength) == 0
+				&& itemPath[baseLength] == '/');
+		if (!matches || !item->IsDifferent())
+			continue;
+		item->SetAppearance(MergeOutlineItem::NORMAL);
+		int32 index = list->IndexOf(item);
+		if (index >= 0)
+			list->InvalidateItem(index);
+	}
 }
 
 
@@ -1098,6 +1340,71 @@ MergeFolderView::HasDifferences() const
 			return true;
 	}
 	return false;
+}
+
+
+bool
+MergeFolderView::CanCopyFromSide(int32 side) const
+{
+	if (side < 0 || side > 1 || fLists[side] == NULL
+		|| fFolderFields[0] == NULL || fFolderFields[1] == NULL) {
+		return false;
+	}
+	const char* sourceRoot = fFolderFields[side]->Text();
+	const char* destinationRoot = fFolderFields[1 - side]->Text();
+	if (sourceRoot == NULL || sourceRoot[0] == '\0' || destinationRoot == NULL
+		|| destinationRoot[0] == '\0') {
+		return false;
+	}
+	if (Window() == NULL || Window()->CurrentFocus() != fLists[side])
+		return false;
+	int32 selection = fLists[side]->FullListCurrentSelection();
+	return selection >= 0
+		&& fLists[side]->FullListItemAt(selection) != NULL;
+}
+
+
+bool
+MergeFolderView::CopyFromSide(int32 side)
+{
+	if (!CanCopyFromSide(side)) {
+		fprintf(stderr, "No focused folder selection to copy\n");
+		return false;
+	}
+
+	int32 selection = fLists[side]->FullListCurrentSelection();
+	MergeOutlineItem* selected = dynamic_cast<MergeOutlineItem*>(
+		fLists[side]->FullListItemAt(selection));
+	if (selected == NULL)
+		return false;
+
+	BPath sourcePath(fFolderFields[side]->Text());
+	status_t status = sourcePath.InitCheck();
+	if (status == B_OK)
+		status = sourcePath.Append(selected->RelativePath().String());
+	BPath destinationPath(fFolderFields[1 - side]->Text());
+	if (status == B_OK)
+		status = destinationPath.InitCheck();
+	if (status == B_OK)
+		status = destinationPath.Append(selected->RelativePath().String());
+	if (status != B_OK) {
+		fprintf(stderr, "Unable to resolve folder copy paths: %d\n", status);
+		return false;
+	}
+
+	status = CopyEntry(sourcePath.Path(), destinationPath.Path());
+	if (status != B_OK) {
+		fprintf(stderr, "Unable to copy '%s' to '%s': %d\n",
+			sourcePath.Path(), destinationPath.Path(), status);
+		return false;
+	}
+
+	SetCopiedAppearance(fLists[0], selected->RelativePath());
+	SetCopiedAppearance(fLists[1], selected->RelativePath());
+	UpdateOverviewMaps();
+	RequestOverviewUpdate();
+	_UpdateNavigationState();
+	return true;
 }
 
 

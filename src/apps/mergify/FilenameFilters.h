@@ -1,23 +1,16 @@
 #ifndef FILENAME_FILTERS_H
 #define FILENAME_FILTERS_H
 
+#include "PreferenceList.h"
+
 #include <Message.h>
 #include <String.h>
 
 #include <vector>
 
 
-struct FilenameFilter {
-						FilenameFilter();
-						FilenameFilter(bool active, const char* name,
-							const char* pattern);
-
-	bool				active;
-	BString				name;
-	BString				pattern;
-};
-
-typedef std::vector<FilenameFilter> FilenameFilterList;
+typedef PreferenceListItem FilenameFilter;
+typedef PreferenceListItemList FilenameFilterList;
 
 
 FilenameFilterList	DefaultFilenameFilters();

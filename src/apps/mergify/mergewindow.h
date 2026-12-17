@@ -10,6 +10,7 @@
 #include <String.h>
 
 #include "FilenameFilters.h"
+#include "TextFilters.h"
 
 class BBitmap;
 class BListView;
@@ -22,9 +23,12 @@ class MergeFileView;
 #define FIND_TEXT 'FndT'
 #define NEXT_CHANGE 'NChg'
 #define PREV_CHANGE 'PChg'
+#define MOVE_RIGHT 'MvRt'
+#define MOVE_LEFT 'MvLt'
 #define SAVE_FILE 'SvFl'
 #define SWAP_PANES 'SwPn'
 #define SHOW_FILENAME_FILTERS 'ShFl'
+#define SHOW_TEXT_FILTERS 'ShTf'
 
 class MergeWindow : public BWindow
 {
@@ -65,6 +69,7 @@ private:
 		bool			fShowLineNumbers = false;
 		bool			fShowOverviewMaps = true;
 		FilenameFilterList fFilenameFilters;
+		TextFilterList fTextFilters;
 		BListView*		fRecentFileList = NULL;
 		BListView*		fRecentFolderList = NULL;
 		BString			fRecentFileLeft[kRecentDiffLimit];

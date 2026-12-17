@@ -5,6 +5,7 @@
 #include "mergefile.h"
 #include "mergefolder.h"
 #include "FilenameFiltersWindow.h"
+#include "TextFiltersWindow.h"
 #include "VectorImageButton.h"
 
 #include <AppFileInfo.h>
@@ -394,6 +395,8 @@ void MergeWindow::SetupMenus()
 	optionsMenu->AddSeparatorItem();
 	optionsMenu->AddItem(new BMenuItem("Filename Filters" B_UTF8_ELLIPSIS,
 		new BMessage(SHOW_FILENAME_FILTERS)));
+	optionsMenu->AddItem(new BMenuItem("Text Filters" B_UTF8_ELLIPSIS,
+		new BMessage(SHOW_TEXT_FILTERS)));
 	mMenuBar->AddItem(optionsMenu);
 
 	mMenuBar->SetTargetForItems(this);
@@ -424,10 +427,15 @@ void MergeWindow::SetupToolBar()
 	mToolBar->AddSeparator();
 	addAction("find_icon", "Find", FIND_TEXT);
 	mToolBar->SetActionEnabled(FIND_TEXT, false);
-	addAction("back_icon", "Previous difference", PREV_CHANGE);
+	addAction("up_icon", "Previous difference", PREV_CHANGE);
 	mToolBar->SetActionEnabled(PREV_CHANGE, false);
-	addAction("fwd_icon", "Next difference", NEXT_CHANGE);
+	addAction("down_icon", "Next difference", NEXT_CHANGE);
 	mToolBar->SetActionEnabled(NEXT_CHANGE, false);
+	mToolBar->AddSeparator();
+	addAction("left_icon", "Copy to Left", MOVE_LEFT);
+	mToolBar->SetActionEnabled(MOVE_LEFT, false);
+	addAction("right_icon", "Copy to Right", MOVE_RIGHT);
+	mToolBar->SetActionEnabled(MOVE_RIGHT, false);
 	mToolBar->AddSeparator();
 	addAction("flip_icon", "Swap Panes", SWAP_PANES);
 	mToolBar->SetActionEnabled(SWAP_PANES, false);
@@ -466,11 +474,22 @@ MergeWindow::UpdateNavigationState()
 	bool comparison = fileView != NULL || folderView != NULL;
 	bool differences = fileView != NULL ? fileView->HasDifferences()
 		: folderView != NULL && folderView->HasDifferences();
+	bool copyLeft = false;
+	bool copyRight = false;
+	if (fileView != NULL) {
+		copyLeft = fileView->CanCopyFromSide(1);
+		copyRight = fileView->CanCopyFromSide(0);
+	} else if (folderView != NULL) {
+		copyLeft = folderView->CanCopyFromSide(1);
+		copyRight = folderView->CanCopyFromSide(0);
+	}
 	if (mToolBar != NULL) {
 		mToolBar->SetActionEnabled(FIND_TEXT, comparison);
 		mToolBar->SetActionEnabled(NEXT_CHANGE, differences);
 		mToolBar->SetActionEnabled(PREV_CHANGE, differences);
 		mToolBar->SetActionEnabled(SWAP_PANES, comparison);
+		mToolBar->SetActionEnabled(MOVE_LEFT, copyLeft);
+		mToolBar->SetActionEnabled(MOVE_RIGHT, copyRight);
 	}
 }
 
@@ -509,6 +528,26 @@ void MergeWindow::MessageReceived(BMessage* message)
 		case FIND_TEXT:
 			(new BAlert("Find", "Find is not implemented yet.", "OK"))->Go();
 			break;
+
+		case MOVE_LEFT:
+		case MOVE_RIGHT:
+		{
+			BTabView* tabs = dynamic_cast<BTabView*>(FindView("tab_view"));
+			BView* view = tabs != NULL
+				? tabs->ViewForTab(tabs->Selection()) : NULL;
+			MergeFileView* fileView = dynamic_cast<MergeFileView*>(view);
+			MergeFolderView* folderView = dynamic_cast<MergeFolderView*>(view);
+			int32 sourceSide = message->what == MOVE_RIGHT ? 0 : 1;
+			if (fileView != NULL) {
+				fileView->CopyFromSide(sourceSide);
+			} else if (folderView != NULL) {
+				folderView->CopyFromSide(sourceSide);
+			} else {
+				fprintf(stderr, "Cannot copy without a comparison tab\n");
+			}
+			UpdateNavigationState();
+			break;
+		}
 
 		case SWAP_PANES:
 		{
@@ -557,6 +596,7 @@ void MergeWindow::MessageReceived(BMessage* message)
 			tabView->AddTab(fileView,
 				CreateIconTab("File Comparison", "file_icon", true));
 			fileView->SetIgnoreWhitespace(fIgnoreWhitespace);
+			fileView->SetTextFilters(fTextFilters);
 			fileView->SetShowWhitespace(fShowWhitespace);
 			fileView->SetShowLineNumbers(fShowLineNumbers);
 			fileView->SetShowOverviewMaps(fShowOverviewMaps);
@@ -645,6 +685,43 @@ void MergeWindow::MessageReceived(BMessage* message)
 				break;
 			}
 			dialog->Show();
+			break;
+		}
+
+		case SHOW_TEXT_FILTERS:
+		{
+			TextFiltersWindow* dialog = new TextFiltersWindow(this,
+				fTextFilters);
+			status_t status = dialog->AddToSubset(this);
+			if (status != B_OK) {
+				fprintf(stderr, "Unable to open text filters: %d\n", status);
+				delete dialog;
+				break;
+			}
+			dialog->Show();
+			break;
+		}
+
+		case TEXT_FILTERS_CHANGED:
+		{
+			TextFilterList filters;
+			if (ReadTextFiltersFromMessage(message, filters) != B_OK) {
+				fprintf(stderr, "Ignoring invalid text filter update\n");
+				break;
+			}
+			fTextFilters = filters;
+
+			BIconTabView* tabView
+				= dynamic_cast<BIconTabView*>(FindView("tab_view"));
+			if (tabView != NULL) {
+				for (int32 i = 0; i < tabView->CountTabs(); i++) {
+					MergeFileView* fileView
+						= dynamic_cast<MergeFileView*>(tabView->ViewForTab(i));
+					if (fileView != NULL)
+						fileView->SetTextFilters(fTextFilters);
+				}
+			}
+			_SavePreferences();
 			break;
 		}
 
@@ -922,6 +999,7 @@ void MergeWindow::MessageReceived(BMessage* message)
 void MergeWindow::_LoadPreferences()
 {
 	fFilenameFilters = DefaultFilenameFilters();
+	fTextFilters = DefaultTextFilters();
 
 	BPath path;
 	status_t status = GetRecentSettingsPath(path);
@@ -954,6 +1032,10 @@ void MergeWindow::_LoadPreferences()
 	FilenameFilterList filters;
 	if (ReadFilenameFiltersFromMessage(&settings, filters) == B_OK)
 		fFilenameFilters = filters;
+
+	TextFilterList textFilters;
+	if (ReadTextFiltersFromMessage(&settings, textFilters) == B_OK)
+		fTextFilters = textFilters;
 
 	for (int32 i = 0; i < kRecentDiffLimit; i++) {
 		BMessage entry;
@@ -1008,6 +1090,8 @@ void MergeWindow::_SavePreferences()
 		status = settings.AddBool("show_overview_maps", fShowOverviewMaps);
 	if (status == B_OK)
 		status = AddFilenameFiltersToMessage(&settings, fFilenameFilters);
+	if (status == B_OK)
+		status = AddTextFiltersToMessage(&settings, fTextFilters);
 
 	for (int32 i = 0; status == B_OK && i < fRecentFileCount; i++) {
 		BMessage entry;

@@ -178,25 +178,19 @@ MatchPatternList(const char* patterns, const char* text)
 	return false;
 }
 
-}	// namespace
-
-
-FilenameFilter::FilenameFilter()
-	:
-	active(false),
-	name(),
-	pattern()
+PreferenceListMessageKeys
+FilenameFilterMessageKeys()
 {
+	PreferenceListMessageKeys keys;
+	keys.countKey = "filename_filter_count";
+	keys.entryKey = "filename_filter";
+	keys.activeKey = "active";
+	keys.nameKey = "name";
+	keys.valueKey = "pattern";
+	return keys;
 }
 
-
-FilenameFilter::FilenameFilter(bool active, const char* name, const char* pattern)
-	:
-	active(active),
-	name(name != NULL ? name : ""),
-	pattern(pattern != NULL ? pattern : "")
-{
-}
+} // namespace
 
 
 FilenameFilterList
@@ -240,7 +234,7 @@ FilenameFilterMatches(const FilenameFilter& filter, const char* fileName)
 	if (!filter.active || fileName == NULL || fileName[0] == '\0')
 		return false;
 
-	return MatchPatternList(filter.pattern.String(), fileName);
+	return MatchPatternList(filter.value.String(), fileName);
 }
 
 
@@ -258,22 +252,8 @@ FilenameFiltersExclude(const FilenameFilterList& filters, const char* fileName)
 status_t
 AddFilenameFiltersToMessage(BMessage* message, const FilenameFilterList& filters)
 {
-	if (message == NULL)
-		return B_BAD_VALUE;
-
-	status_t status = message->AddInt32("filename_filter_count",
-		static_cast<int32>(filters.size()));
-	for (size_t i = 0; status == B_OK && i < filters.size(); i++) {
-		BMessage entry;
-		status = entry.AddBool("active", filters[i].active);
-		if (status == B_OK)
-			status = entry.AddString("name", filters[i].name.String());
-		if (status == B_OK)
-			status = entry.AddString("pattern", filters[i].pattern.String());
-		if (status == B_OK)
-			status = message->AddMessage("filename_filter", &entry);
-	}
-	return status;
+	return AddPreferenceListToMessage(message, FilenameFilterMessageKeys(),
+		filters);
 }
 
 
@@ -281,29 +261,6 @@ status_t
 ReadFilenameFiltersFromMessage(const BMessage* message,
 	FilenameFilterList& filters)
 {
-	if (message == NULL)
-		return B_BAD_VALUE;
-
-	int32 count;
-	if (message->FindInt32("filename_filter_count", &count) != B_OK)
-		return B_ENTRY_NOT_FOUND;
-	if (count < 0)
-		count = 0;
-
-	filters.clear();
-	for (int32 i = 0; i < count; i++) {
-		BMessage entry;
-		if (message->FindMessage("filename_filter", i, &entry) != B_OK)
-			break;
-		const char* name = NULL;
-		const char* pattern = NULL;
-		bool active = false;
-		if (entry.FindString("name", &name) != B_OK
-			|| entry.FindString("pattern", &pattern) != B_OK) {
-			continue;
-		}
-		entry.FindBool("active", &active);
-		filters.push_back(FilenameFilter(active, name, pattern));
-	}
-	return B_OK;
+	return ReadPreferenceListFromMessage(message, FilenameFilterMessageKeys(),
+		filters);
 }

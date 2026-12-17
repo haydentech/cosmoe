@@ -32,6 +32,8 @@ public:
 			bool		HasDifferences() const;
 			void		NavigateDifference(bool forward);
 			void		SwapPanes();
+			bool		CanCopyFromSide(int32 side) const;
+			bool		CopyFromSide(int32 side);
 
 private:
 	bool				_IsChangedFile(int32 index) const;
