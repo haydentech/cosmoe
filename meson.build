@@ -31,15 +31,11 @@ is_elf = is_linux or is_bsd
 
 # FreeBSD base system has its own libbe.so (the boot environment library)
 # in /usr/lib. The runtime linker searches /usr/lib before /usr/local/lib,
-# so Cosmoe binaries would load the wrong libbe.so.  To work around this,
-# we add /usr/local/lib as a RUNPATH.
-bsd_rpath_deps = []
-if is_bsd
-	bsd_rpath_deps = [declare_dependency(link_args: [
-		'-Wl,--enable-new-dtags',
-		'-Wl,-rpath,' + dir_lib,
-	])]
-endif
+# so installed Cosmoe binaries must record the install library directory in
+# DT_RUNPATH.  Use install_rpath for this: Meson treats third-party library
+# directories such as /usr/local/lib as build rpaths and removes them again
+# during install, which also removes an rpath that came from link_args.
+bsd_install_rpath = is_bsd ? dir_lib : ''
 
 # Host platform define, matching Haiku's HOST_DEFINES behavior.
 host_platform_defines = []
@@ -641,6 +637,7 @@ libbe_rsrc = custom_target('libbe_rsrc',
 			link_with: [lib_localestub],
             link_whole: [lib_libroot],
             install_dir: dir_lib,
+            install_rpath: bsd_install_rpath,
             install: true,
         )
         
@@ -693,6 +690,7 @@ libbe_rsrc = custom_target('libbe_rsrc',
 			include_directories: [common_inc, tracker_inc],
 			dependencies: [dep_libbe],
 			install_dir: dir_lib,
+			install_rpath: bsd_install_rpath,
 			install: true,
 		)
 
@@ -727,6 +725,7 @@ executable(
     dependencies: dep_libbe,
     include_directories: [common_inc, include_directories('src/bin/rc')],
     install: true,
+    install_rpath: bsd_install_rpath,
     install_dir: get_option('bindir'),
 )
 
@@ -736,6 +735,7 @@ executable(
     dependencies: dep_libbe,
     include_directories: common_inc,
     install: true,
+    install_rpath: bsd_install_rpath,
     install_dir: get_option('bindir'),
 )
 
@@ -745,6 +745,7 @@ executable(
     dependencies: dep_libbe,
     include_directories: common_inc,
     install: true,
+    install_rpath: bsd_install_rpath,
     install_dir: get_option('bindir'),
 )
 
@@ -754,6 +755,7 @@ executable(
     dependencies: dep_libbe,
     include_directories: common_inc,
     install: true,
+    install_rpath: bsd_install_rpath,
     install_dir: get_option('bindir'),
 )
 
@@ -763,6 +765,7 @@ executable(
     dependencies: dep_libbe,
     include_directories: common_inc,
     install: true,
+    install_rpath: bsd_install_rpath,
     install_dir: get_option('bindir'),
 )
 
@@ -772,6 +775,7 @@ executable(
     dependencies: dep_libbe,
     include_directories: common_inc,
     install: true,
+    install_rpath: bsd_install_rpath,
     install_dir: get_option('bindir'),
 )
 
@@ -781,6 +785,7 @@ executable(
 	dependencies: dep_libbe,
 	include_directories: common_inc,
 	install: true,
+	install_rpath: bsd_install_rpath,
 	install_dir: get_option('bindir'),
 )
 
@@ -790,6 +795,7 @@ executable(
     dependencies: dep_libbe,
     include_directories: common_inc,
     install: true,
+    install_rpath: bsd_install_rpath,
     install_dir: get_option('bindir'),
 )
 
@@ -799,6 +805,7 @@ executable(
     dependencies: dep_libbe,
     include_directories: common_inc,
     install: true,
+    install_rpath: bsd_install_rpath,
     install_dir: get_option('bindir'),
 )
 
@@ -808,6 +815,7 @@ executable(
     dependencies: dep_libbe,
     include_directories: common_inc,
     install: true,
+    install_rpath: bsd_install_rpath,
     install_dir: get_option('bindir'),
 )
 
@@ -833,6 +841,7 @@ executable(
 	dependencies: dep_libbe,
 	include_directories: common_inc,
 	install: true,
+	install_rpath: bsd_install_rpath,
 	install_dir: get_option('bindir'),
 )
 
@@ -843,6 +852,7 @@ executable(
     dependencies: dep_libbe,
     include_directories: common_inc,
     install: true,
+    install_rpath: bsd_install_rpath,
     install_dir: get_option('bindir'),
 )
 
@@ -852,6 +862,7 @@ executable(
     dependencies: dep_libbe,
     include_directories: common_inc,
     install: true,
+    install_rpath: bsd_install_rpath,
     install_dir: get_option('bindir'),
 )
 
@@ -861,6 +872,7 @@ executable(
     dependencies: dep_libbe,
     include_directories: common_inc,
     install: true,
+    install_rpath: bsd_install_rpath,
     install_dir: get_option('bindir'),
 )
 
@@ -876,6 +888,7 @@ executable(
     ],
     include_directories: [common_inc, include_directories('src/bin/mkdepend')],
     install: true,
+    install_rpath: bsd_install_rpath,
     install_dir: get_option('bindir'),
 )
 
@@ -899,6 +912,7 @@ executable(
 		'-DDefaultCatalog=ToolsDefaultCatalog',
 	],
 	install: true,
+	install_rpath: bsd_install_rpath,
 )
 
 linkcatkeys_sources = [
@@ -924,6 +938,7 @@ linkcatkeys = executable(
 	include_directories: common_inc,
 	cpp_args: linkcatkeys_cpp_args,
 	install: true,
+	install_rpath: bsd_install_rpath,
 )
 
 # Catalogs are linked at install time, which a cross build cannot do with the
@@ -958,6 +973,7 @@ executable(
 	dependencies: dep_libbe,
 	include_directories: common_inc,
 	install: true,
+	install_rpath: bsd_install_rpath,
 	install_dir: get_option('bindir'),
 )
 

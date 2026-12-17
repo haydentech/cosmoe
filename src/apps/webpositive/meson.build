@@ -30,7 +30,7 @@ foreach candidate : ['WebKitLegacy']
 endforeach
 
 webpositive_build_rpath = ''
-webpositive_install_rpath = ''
+webpositive_install_rpath = bsd_install_rpath
 if is_linux
     prefix = get_option('prefix')
     libdir = get_option('libdir')

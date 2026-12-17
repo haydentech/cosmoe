@@ -182,6 +182,7 @@ foreach app_dir : app_dirs
         dependencies : app_dependencies,
         include_directories : app_include_directories,
         install : app_install_with_meson,
+        install_rpath : bsd_install_rpath,
         link_args : app_link_args,
         win_subsystem : app_win_subsystem,
     )

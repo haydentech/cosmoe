@@ -31,6 +31,7 @@ shared_library(
     link_whole: [lib_translatorsutils],
     install_dir: translator_dir,
 	install: true,
+	install_rpath: bsd_install_rpath,
 )
 
 srcs_translator_resources = [

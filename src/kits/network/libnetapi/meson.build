@@ -60,6 +60,7 @@ lib_libnetapi = shared_library(
     dependencies: libnetapi_deps,
     cpp_args: libnetapi_cpp_args,
     install: true,
+    install_rpath: bsd_install_rpath,
     install_dir: get_option('libdir'),
     version: version_cosmoe,
     soversion: '0',

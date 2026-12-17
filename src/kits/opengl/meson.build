@@ -7,6 +7,7 @@ if dep_egl.found() and cc.has_header('GL/gl.h')
 		include_directories: [common_inc],
 		dependencies: [dep_libbe, dep_egl],
 		install_dir: dir_lib,
+		install_rpath: bsd_install_rpath,
 		install: true,
 	)
 	dep_libopengl = declare_dependency(

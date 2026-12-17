@@ -119,6 +119,7 @@ if is_darwin
 		include_directories: [common_inc, tracker_inc],
 		install_dir: dir_lib,
 		dependencies: deps_libtracker,
+		install_rpath: bsd_install_rpath,
 		install: true,
 	)
 else
@@ -143,6 +144,7 @@ else
 		include_directories: [common_inc, tracker_inc],
 		install_dir: dir_lib,
 		dependencies: deps_libtracker,
+		install_rpath: bsd_install_rpath,
 		install: true,
 	)
 endif

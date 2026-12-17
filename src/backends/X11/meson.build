@@ -33,6 +33,7 @@ shared_module(
     c_args: x11_backend_cflags,
     cpp_args: x11_backend_cflags,
     install: true,
+    install_rpath: bsd_install_rpath,
     install_dir: dir_lib,
     name_prefix: 'lib',
 )

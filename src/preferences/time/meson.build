@@ -113,6 +113,7 @@ executable(
     dependencies: [dep_libbe, dep_libnetapi],
     include_directories: common_inc,
     install: true,
+    install_rpath: bsd_install_rpath,
     link_args: is_windows ? ['-Wl,--disable-stdcall-fixup', '-Wl,--enable-auto-import', '-Wl,--no-insert-timestamp', '-static-libgcc', '-static-libstdc++', '-lmsvcrt'] : [],
     win_subsystem: is_windows ? 'windows' : 'console',
 )

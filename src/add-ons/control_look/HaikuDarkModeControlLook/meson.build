@@ -60,4 +60,5 @@ shared_library(
 	dependencies: deps_libbe,
     install_dir: control_look_dir,
 	install: true,
+	install_rpath: bsd_install_rpath,
 )
