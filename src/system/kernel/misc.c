@@ -67,8 +67,6 @@
 #ifndef CPUSTATES
 #define CPUSTATES 5
 #endif
-#else
-#warning System information not available on this platform
 #endif
 
 #if defined(__GNUC__)

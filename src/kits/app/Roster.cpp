@@ -72,9 +72,11 @@
 #undef OUT
 #endif
 
-// BSD systems (including macOS) do not declare environ in a header
+// BSD systems (including macOS) do not declare environ in a header.
+// On FreeBSD, environ lives in crt1.o, so shared libraries need a weak
+// reference to link with --no-undefined.
 #if defined(__APPLE__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__) || defined(__DragonFly__)
-extern char **environ;
+extern char **environ __attribute__((weak));
 #endif
 
 

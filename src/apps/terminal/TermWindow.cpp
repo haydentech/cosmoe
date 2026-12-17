@@ -263,7 +263,7 @@ TermWindow::TermWindow(const Arguments& args)
 
 	// Announce our window as no longer minimized. That's not true, since it's
 	// still hidden at this point, but it will be shown very soon.
-	//fTerminalRoster.SetWindowInfo(false, Workspaces());
+	fTerminalRoster.SetWindowInfo(false, Workspaces());
 }
 
 

@@ -13,9 +13,10 @@
 #include <stdlib.h>
 #include <stdio.h>
 
-// On BSD and macOS, environ needs to be declared explicitly
+// On BSD and macOS, environ needs to be declared explicitly.
+// On FreeBSD, environ lives in crt1.o, so use a weak reference.
 #if defined(__APPLE__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__) || defined(__DragonFly__)
-extern char **environ;
+extern char **environ __attribute__((weak));
 #endif
 
 
