@@ -145,27 +145,187 @@ fill_encoded_audio_format(media_format& format, const media_format& decoded,
 	format.deny_flags = 0;
 }
 
+static void
+fill_track(BPrivate::media::DecodedTrackInfo& track, ma_uint32 channels,
+	ma_uint32 sampleRate, int64 frames, const char* sourceName)
+{
+	track.frameCount = frames;
+	track.duration = (bigtime_t)((frames * 1000000.0) / sampleRate);
+	fill_audio_format(track.format, channels, sampleRate,
+		frames > 0 ? frames : 1024);
+	fill_encoded_audio_format(track.encodedFormat, track.format, sourceName);
+	std::memset(&track.codecInfo, 0, sizeof(track.codecInfo));
+	set_string_field(track.codecInfo.pretty_name,
+		sizeof(track.codecInfo.pretty_name), "miniaudio decoder");
+	set_string_field(track.codecInfo.short_name,
+		sizeof(track.codecInfo.short_name), "miniaudio");
+}
+
 } // namespace
 
 
 namespace BPrivate { namespace media {
 
+// A source read as it comes. While miniaudio picks its decoder, it reads
+// and rewinds; what it read is kept so it can read it again.
+struct MediaExtractor::Stream {
+	BDataIO*			source;
+	std::vector<uint8>	probe;		// the start of the source, while
+	size_t				replay;		// recording; the next byte of it
+	bool				recording;
+	ma_decoder			decoder;
+};
+
+
+static ma_result
+stream_read(ma_decoder* decoder, void* buffer, size_t size, size_t* _read)
+{
+	MediaExtractor::Stream* stream
+		= (MediaExtractor::Stream*)decoder->pUserData;
+	uint8* out = (uint8*)buffer;
+	size_t done = 0;
+	if (stream->replay < stream->probe.size()) {
+		done = std::min(size, stream->probe.size() - stream->replay);
+		std::memcpy(out, stream->probe.data() + stream->replay, done);
+		stream->replay += done;
+		if (!stream->recording && stream->replay == stream->probe.size()) {
+			std::vector<uint8>().swap(stream->probe);
+			stream->replay = 0;
+		}
+	}
+	while (done < size) {
+		ssize_t bytesRead = stream->source->Read(out + done, size - done);
+		if (bytesRead <= 0)
+			break;
+		if (stream->recording) {
+			stream->probe.insert(stream->probe.end(), out + done,
+				out + done + bytesRead);
+			stream->replay += bytesRead;
+		}
+		done += bytesRead;
+	}
+	*_read = done;
+	return done == 0 && size > 0 ? MA_AT_END : MA_SUCCESS;
+}
+
+
+// Back only within what was recorded; forward by reading.
+static ma_result
+stream_seek(ma_decoder* decoder, ma_int64 offset, ma_seek_origin origin)
+{
+	MediaExtractor::Stream* stream
+		= (MediaExtractor::Stream*)decoder->pUserData;
+	ma_int64 skip;
+	if (stream->recording && origin != ma_seek_origin_end) {
+		ma_int64 target = origin == ma_seek_origin_start
+			? offset : (ma_int64)stream->replay + offset;
+		if (target < 0)
+			return MA_INVALID_ARGS;
+		if (target <= (ma_int64)stream->probe.size()) {
+			stream->replay = target;
+			return MA_SUCCESS;
+		}
+		stream->replay = stream->probe.size();
+		skip = target - stream->replay;
+	} else if (origin == ma_seek_origin_current && offset >= 0)
+		skip = offset;
+	else
+		return MA_NOT_IMPLEMENTED;
+
+	uint8 buffer[4096];
+	while (skip > 0) {
+		size_t read;
+		stream_read(decoder, buffer,
+			(size_t)std::min<ma_int64>(skip, sizeof(buffer)), &read);
+		if (read == 0)
+			return MA_AT_END;
+		skip -= read;
+	}
+	return MA_SUCCESS;
+}
+
+
 MediaExtractor::MediaExtractor()
 	:	fInitStatus(B_NO_INIT),
-		fFileFormat{}
+		fFileFormat{},
+		fStream(NULL)
 {
+}
+
+
+MediaExtractor::~MediaExtractor()
+{
+	if (fStream != NULL)
+		ma_decoder_uninit(&fStream->decoder);
+	delete fStream;
 }
 
 
 status_t
 MediaExtractor::InitFromDataIO(BDataIO* source, const char* sourceName)
 {
+	// A file is decoded whole; a stream as it's read, as it may not end
+	if (dynamic_cast<BPositionIO*>(source) == NULL)
+		return fInitStatus = _InitStream(source, sourceName);
+
 	std::vector<uint8> encoded;
 	status_t status = read_all(source, encoded);
 	if (status != B_OK)
 		return fInitStatus = status;
 
 	return fInitStatus = _DecodeMemory(encoded.data(), encoded.size(), sourceName);
+}
+
+
+status_t
+MediaExtractor::_InitStream(BDataIO* source, const char* sourceName)
+{
+	if (source == NULL)
+		return B_BAD_VALUE;
+	Stream* stream = new(std::nothrow) Stream();
+	if (stream == NULL)
+		return B_NO_MEMORY;
+	stream->source = source;
+	stream->replay = 0;
+	stream->recording = true;
+
+	ma_decoder_config config = ma_decoder_config_init(ma_format_f32, 0, 0);
+	if (ma_decoder_init(stream_read, stream_seek, stream, &config,
+			&stream->decoder) != MA_SUCCESS
+		|| stream->decoder.outputChannels == 0
+		|| stream->decoder.outputSampleRate == 0) {
+		delete stream;
+		return B_MEDIA_BAD_FORMAT;
+	}
+	// The decoder starts where it left the probe; from there on nothing
+	// rewinds
+	stream->recording = false;
+	if (stream->replay == stream->probe.size()) {
+		std::vector<uint8>().swap(stream->probe);
+		stream->replay = 0;
+	}
+	fStream = stream;
+
+	DecodedTrackInfo track{};
+	track.streaming = true;
+	fill_track(track, stream->decoder.outputChannels,
+		stream->decoder.outputSampleRate, 0, sourceName);
+	fTracks.clear();
+	fTracks.push_back(track);
+	_InitFileFormat(sourceName);
+	fFileFormat.capabilities &= ~media_file_format::B_PERFECTLY_SEEKABLE;
+	return B_OK;
+}
+
+
+int64
+MediaExtractor::ReadStream(void* buffer, int64 frames)
+{
+	if (fStream == NULL || frames <= 0)
+		return 0;
+	ma_uint64 read = 0;
+	ma_decoder_read_pcm_frames(&fStream->decoder, buffer, frames, &read);
+	return (int64)read;
 }
 
 
@@ -298,17 +458,8 @@ MediaExtractor::_DecodeMemory(const void* data, size_t size,
 		return B_ERROR;
 
 	track.decodedData.resize(framesRead * decoder.outputChannels * sizeof(float));
-	track.frameCount = (int64)framesRead;
-	track.duration = (bigtime_t)((framesRead * 1000000.0)
-		/ decoder.outputSampleRate);
-	fill_audio_format(track.format, decoder.outputChannels,
-		decoder.outputSampleRate, framesRead);
-	fill_encoded_audio_format(track.encodedFormat, track.format, sourceName);
-	std::memset(&track.codecInfo, 0, sizeof(track.codecInfo));
-	set_string_field(track.codecInfo.pretty_name,
-		sizeof(track.codecInfo.pretty_name), "miniaudio decoder");
-	set_string_field(track.codecInfo.short_name,
-		sizeof(track.codecInfo.short_name), "miniaudio");
+	fill_track(track, decoder.outputChannels, decoder.outputSampleRate,
+		(int64)framesRead, sourceName);
 
 	fTracks.clear();
 	fTracks.push_back(track);

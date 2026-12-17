@@ -22,12 +22,16 @@ struct DecodedTrackInfo {
 	std::vector<uint8>	decodedData;
 	int64				frameCount;
 	bigtime_t			duration;
+	// Decoded as it's read (MediaExtractor::ReadStream()): a source that
+	// can't seek, such as a radio stream. Its length is unknown (0).
+	bool				streaming;
 };
 
 
 class MediaExtractor {
 public:
 							MediaExtractor();
+							~MediaExtractor();
 
 	status_t				InitFromDataIO(BDataIO* source,
 								const char* sourceName);
@@ -43,7 +47,18 @@ public:
 	const media_file_format&	FileFormat() const;
 	const char*				Copyright() const;
 
+	// The next frames of a streaming track, in its format; fewer (0) at
+	// the end of the stream.
+	int64					ReadStream(void* buffer, int64 frames);
+
+	struct Stream;
+
 private:
+							MediaExtractor(const MediaExtractor&);
+			MediaExtractor&	operator=(const MediaExtractor&);
+
+	status_t				_InitStream(BDataIO* source,
+								const char* sourceName);
 	status_t				_DecodeMemory(const void* data, size_t size,
 								const char* sourceName);
 	void					_InitFileFormat(const char* sourceName);
@@ -53,6 +68,7 @@ private:
 	media_file_format		fFileFormat;
 	BMessage			fMetaData;
 	std::vector<DecodedTrackInfo>	fTracks;
+	Stream*					fStream;
 };
 
 

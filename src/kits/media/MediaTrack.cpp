@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <vector>
 
 
 namespace {
@@ -153,6 +154,17 @@ BMediaTrack::BMediaTrack()
 {
 	std::memset(_reserved_BMediaTrack_, 0, sizeof(_reserved_BMediaTrack_));
 }
+
+
+// Decoded as it's read: no seeking (see MediaExtractor::ReadStream())
+static bool
+is_streaming(BPrivate::media::MediaExtractor* extractor, int32 stream)
+{
+	const BPrivate::media::DecodedTrackInfo* track = extractor != NULL
+		? extractor->TrackInfoAt(stream) : NULL;
+	return track != NULL && track->streaming;
+}
+
 
 /*************************************************************
  * protected BMediaTrack
@@ -429,8 +441,22 @@ BMediaTrack::ReadFrames(void* buffer, int64* _frameCount,
 			requested = 1;
 	}
 
-	int64 available = std::max<int64>(0, track->frameCount - fCurrentFrame);
-	int64 toRead = std::min(requested, available);
+	// The decoded data is in the decoder's format; the caller may have
+	// asked for another sample format (DecodedFormat()).
+	size_t sourceFrame = frame_size(track->format);
+	const uint8* source;
+	std::vector<uint8> decoded;
+	int64 toRead;
+	if (track->streaming) {
+		decoded.resize(requested * sourceFrame);
+		toRead = fExtractor->ReadStream(decoded.data(), requested);
+		source = decoded.data();
+	} else {
+		int64 available = std::max<int64>(0,
+			track->frameCount - fCurrentFrame);
+		toRead = std::min(requested, available);
+		source = track->decodedData.data() + fCurrentFrame * sourceFrame;
+	}
 	*_frameCount = toRead;
 	clear_header(_header, fFormat, fCurrentFrame, toRead);
 	if (info != NULL)
@@ -439,13 +465,8 @@ BMediaTrack::ReadFrames(void* buffer, int64* _frameCount,
 	if (toRead == 0)
 		return B_LAST_BUFFER_ERROR;
 
-	// The decoded data is in the decoder's format; the caller may have
-	// asked for another sample format (DecodedFormat()).
 	const media_raw_audio_format& from = track->format.u.raw_audio;
 	const media_raw_audio_format& to = fFormat.u.raw_audio;
-	size_t sourceFrame = frame_size(track->format);
-	const uint8* source = track->decodedData.data()
-		+ fCurrentFrame * sourceFrame;
 	if (track->format.type != B_MEDIA_RAW_AUDIO || from.format == to.format) {
 		std::memcpy(buffer, source, toRead * sourceFrame);
 	} else {
@@ -487,6 +508,12 @@ BMediaTrack::SeekToTime(bigtime_t* _time, int32 flags)
 	if (fInitStatus != B_OK)
 		return fInitStatus;
 
+	if (is_streaming(fExtractor, fStream)) {
+		// Only where it is: a stream doesn't go back, or skip ahead
+		*_time = fCurrentTime;
+		return B_NOT_SUPPORTED;
+	}
+
 	bigtime_t requested = std::max<bigtime_t>(0, *_time);
 	bigtime_t duration = Duration();
 	if (requested > duration)
@@ -510,6 +537,13 @@ BMediaTrack::SeekToFrame(int64* _frame, int32 flags)
 		return B_BAD_VALUE;
 	if (fInitStatus != B_OK)
 		return fInitStatus;
+
+	if (is_streaming(fExtractor, fStream)) {
+		if (*_frame == fCurrentFrame)
+			return B_OK;
+		*_frame = fCurrentFrame;
+		return B_NOT_SUPPORTED;
+	}
 
 	int64 requested = std::max<int64>(0, *_frame);
 	if (requested > CountFrames())
