@@ -9,6 +9,8 @@
 #include <FilePanel.h>
 #include <String.h>
 
+#include "FilenameFilters.h"
+
 class BBitmap;
 class BListView;
 class BMenuItem;
@@ -22,6 +24,7 @@ class MergeFileView;
 #define PREV_CHANGE 'PChg'
 #define SAVE_FILE 'SvFl'
 #define SWAP_PANES 'SwPn'
+#define SHOW_FILENAME_FILTERS 'ShFl'
 
 class MergeWindow : public BWindow
 {
@@ -40,8 +43,8 @@ private:
 		void			SetupMenus();
 		void			SetupToolBar();
 		MergeFileView*	_ActiveFileView() const;
-		void			_LoadRecentDiffs();
-		void			_SaveRecentDiffs();
+		void			_LoadPreferences();
+		void			_SavePreferences();
 		void			_UpdateRecentLists();
 		void			_RecordRecentFileDiff(const char* leftPath,
 												const char* rightPath);
@@ -61,6 +64,7 @@ private:
 		bool			fShowWhitespace = false;
 		bool			fShowLineNumbers = false;
 		bool			fShowOverviewMaps = true;
+		FilenameFilterList fFilenameFilters;
 		BListView*		fRecentFileList = NULL;
 		BListView*		fRecentFolderList = NULL;
 		BString			fRecentFileLeft[kRecentDiffLimit];

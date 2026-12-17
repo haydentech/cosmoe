@@ -3,6 +3,8 @@
 
 #include <View.h>
 
+#include "FilenameFilters.h"
+
 #define M_RECORD_RECENT_FOLDER_DIFF 'RcFo'
 
 class BBitmap;
@@ -23,6 +25,7 @@ public:
 			void		LoadFolders(const char* leftPath,
 							const char* rightPath);
 			void		SetShowOverviewMaps(bool showOverviewMaps);
+			void		SetFilenameFilters(const FilenameFilterList& filters);
 			void		UpdateOverviewMaps();
 			void		UpdateOverviewViewport();
 			void		RequestOverviewUpdate();
@@ -48,6 +51,7 @@ private:
 	BBitmap*			fFileIcon;
 	OverviewMapView*	fOverviewMaps[2];
 	bool				fShowOverviewMaps;
+	FilenameFilterList	fFilenameFilters;
 	bool				fOverviewUpdatePending;
 };
 

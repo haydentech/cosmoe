@@ -474,7 +474,8 @@ status_t
 AddComparedDirectoryContents(BIconOutlineListView* leftList,
 	BIconOutlineListView* rightList, BDirectory* leftDirectory,
 	BDirectory* rightDirectory, const BString& parentPath, int32 outlineLevel,
-	const BBitmap* folderIcon, const BBitmap* fileIcon)
+	const BBitmap* folderIcon, const BBitmap* fileIcon,
+	const FilenameFilterList& filenameFilters)
 {
 	std::vector<DirectoryEntry> leftEntries;
 	std::vector<DirectoryEntry> rightEntries;
@@ -505,6 +506,13 @@ AddComparedDirectoryContents(BIconOutlineListView* leftList,
 
 		const std::string& name = leftEntry != NULL
 			? leftEntry->name : rightEntry->name;
+		if (FilenameFiltersExclude(filenameFilters, name.c_str())) {
+			if (leftEntry != NULL)
+				leftIndex++;
+			if (rightEntry != NULL)
+				rightIndex++;
+			continue;
+		}
 		BString relativePath(parentPath);
 		if (relativePath.Length() > 0)
 			relativePath << "/";
@@ -594,7 +602,7 @@ AddComparedDirectoryContents(BIconOutlineListView* leftList,
 
 		status = AddComparedDirectoryContents(leftList, rightList,
 			leftChild, rightChild, relativePath, outlineLevel + 1,
-			folderIcon, fileIcon);
+			folderIcon, fileIcon, filenameFilters);
 		if (status != B_OK)
 			return status;
 	}
@@ -700,6 +708,7 @@ MergeFolderView::MergeFolderView(const char* name)
 	fFileIcon(NULL),
 	fOverviewMaps{NULL, NULL},
 	fShowOverviewMaps(true),
+	fFilenameFilters(DefaultFilenameFilters()),
 	fOverviewUpdatePending(false)
 {
 	SetResizingMode(B_FOLLOW_ALL);
@@ -949,6 +958,28 @@ MergeFolderView::LoadFolders(const char* leftPath, const char* rightPath)
 
 
 void
+MergeFolderView::SetFilenameFilters(const FilenameFilterList& filters)
+{
+	fFilenameFilters = filters;
+	if (fFolderFields[0] == NULL || fFolderFields[1] == NULL)
+		return;
+
+	const char* leftPath = fFolderFields[0]->Text();
+	const char* rightPath = fFolderFields[1]->Text();
+	if (leftPath[0] == '\0' && rightPath[0] == '\0')
+		return;
+
+	BLooper* looper = Looper();
+	if (looper != NULL) {
+		status_t status = looper->PostMessage(LOAD_DIRECTORY, this);
+		if (status != B_OK)
+			fprintf(stderr, "Unable to post folder comparison reload: %d\n",
+				status);
+	}
+}
+
+
+void
 MergeFolderView::SetShowOverviewMaps(bool showOverviewMaps)
 {
 	if (fShowOverviewMaps == showOverviewMaps)
@@ -1179,7 +1210,7 @@ MergeFolderView::_LoadComparison()
 	fLists[0]->MakeEmpty();
 	fLists[1]->MakeEmpty();
 	status = AddComparedDirectoryContents(fLists[0], fLists[1], leftRoot,
-		rightRoot, BString(), 0, fFolderIcon, fFileIcon);
+		rightRoot, BString(), 0, fFolderIcon, fFileIcon, fFilenameFilters);
 	UpdateOverviewMaps();
 	RequestOverviewUpdate();
 	_UpdateNavigationState();

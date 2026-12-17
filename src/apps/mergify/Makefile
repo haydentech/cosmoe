@@ -10,6 +10,8 @@ SRCS = \
 	IconTab.cpp \
 	IconTabView.cpp \
 	IconOutlineListView.cpp \
+	FilenameFilters.cpp \
+	FilenameFiltersWindow.cpp \
 	mergeapp.cpp \
 	app.cpp \
 	VectorImageButton.cpp

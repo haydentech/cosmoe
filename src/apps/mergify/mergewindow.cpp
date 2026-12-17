@@ -4,6 +4,7 @@
 #include "IconTabView.h"
 #include "mergefile.h"
 #include "mergefolder.h"
+#include "FilenameFiltersWindow.h"
 #include "VectorImageButton.h"
 
 #include <AppFileInfo.h>
@@ -269,7 +270,7 @@ MergeWindow::MergeWindow(BRect rect)
 
 bool MergeWindow::QuitRequested()
 {
-	_SaveRecentDiffs();
+	_SavePreferences();
 	be_app->PostMessage(B_QUIT_REQUESTED);
 	return (true);
 }
@@ -277,7 +278,7 @@ bool MergeWindow::QuitRequested()
 
 void MergeWindow::Populate()
 {
-	_LoadRecentDiffs();
+	_LoadPreferences();
 	SetupMenus();
 	SetupToolBar();
 
@@ -376,17 +377,23 @@ void MergeWindow::SetupMenus()
 	BMenu* optionsMenu = new BMenu("Options");
 	fIgnoreWhitespaceItem = new BMenuItem("Ignore Whitespace",
 		new BMessage(TOGGLE_IGNORE_WHITESPACE));
+	fIgnoreWhitespaceItem->SetMarked(fIgnoreWhitespace);
 	optionsMenu->AddItem(fIgnoreWhitespaceItem);
 	fShowWhitespaceItem = new BMenuItem("Show Whitespace",
 		new BMessage(TOGGLE_SHOW_WHITESPACE));
+	fShowWhitespaceItem->SetMarked(fShowWhitespace);
 	optionsMenu->AddItem(fShowWhitespaceItem);
 	fShowLineNumbersItem = new BMenuItem("Show Line Numbers",
 		new BMessage(TOGGLE_SHOW_LINE_NUMBERS));
+	fShowLineNumbersItem->SetMarked(fShowLineNumbers);
 	optionsMenu->AddItem(fShowLineNumbersItem);
 	fShowOverviewMapsItem = new BMenuItem("Show Overview Maps",
 		new BMessage(TOGGLE_SHOW_OVERVIEW_MAPS));
 	fShowOverviewMapsItem->SetMarked(fShowOverviewMaps);
 	optionsMenu->AddItem(fShowOverviewMapsItem);
+	optionsMenu->AddSeparatorItem();
+	optionsMenu->AddItem(new BMenuItem("Filename Filters" B_UTF8_ELLIPSIS,
+		new BMessage(SHOW_FILENAME_FILTERS)));
 	mMenuBar->AddItem(optionsMenu);
 
 	mMenuBar->SetTargetForItems(this);
@@ -576,6 +583,7 @@ void MergeWindow::MessageReceived(BMessage* message)
 			MergeFolderView* folderView = new MergeFolderView("Folder Comparison");
 			tabView->AddTab(folderView, CreateIconTab("Folder Comparison", "folder_icon", true));
 			folderView->SetShowOverviewMaps(fShowOverviewMaps);
+			folderView->SetFilenameFilters(fFilenameFilters);
 			tabView->Select(tabView->CountTabs() - 1);
 			const char* leftPath = "";
 			const char* rightPath = "";
@@ -626,10 +634,48 @@ void MergeWindow::MessageReceived(BMessage* message)
 			break;
 		}
 
+		case SHOW_FILENAME_FILTERS:
+		{
+			FilenameFiltersWindow* dialog = new FilenameFiltersWindow(this,
+				fFilenameFilters);
+			status_t status = dialog->AddToSubset(this);
+			if (status != B_OK) {
+				fprintf(stderr, "Unable to open filename filters: %d\n", status);
+				delete dialog;
+				break;
+			}
+			dialog->Show();
+			break;
+		}
+
+		case FILENAME_FILTERS_CHANGED:
+		{
+			FilenameFilterList filters;
+			if (ReadFilenameFiltersFromMessage(message, filters) != B_OK) {
+				fprintf(stderr, "Ignoring invalid filename filter update\n");
+				break;
+			}
+			fFilenameFilters = filters;
+
+			BIconTabView* tabView
+				= dynamic_cast<BIconTabView*>(FindView("tab_view"));
+			if (tabView != NULL) {
+				for (int32 i = 0; i < tabView->CountTabs(); i++) {
+					MergeFolderView* folderView
+						= dynamic_cast<MergeFolderView*>(tabView->ViewForTab(i));
+					if (folderView != NULL)
+						folderView->SetFilenameFilters(fFilenameFilters);
+				}
+			}
+			_SavePreferences();
+			break;
+		}
+
 		case TOGGLE_IGNORE_WHITESPACE:
 		{
 			fIgnoreWhitespace = !fIgnoreWhitespace;
 			fIgnoreWhitespaceItem->SetMarked(fIgnoreWhitespace);
+			_SavePreferences();
 
 			BIconTabView* tabView
 				= dynamic_cast<BIconTabView*>(FindView("tab_view"));
@@ -651,6 +697,7 @@ void MergeWindow::MessageReceived(BMessage* message)
 		{
 			fShowWhitespace = !fShowWhitespace;
 			fShowWhitespaceItem->SetMarked(fShowWhitespace);
+			_SavePreferences();
 
 			BIconTabView* tabView
 				= dynamic_cast<BIconTabView*>(FindView("tab_view"));
@@ -672,6 +719,7 @@ void MergeWindow::MessageReceived(BMessage* message)
 		{
 			fShowOverviewMaps = !fShowOverviewMaps;
 			fShowOverviewMapsItem->SetMarked(fShowOverviewMaps);
+			_SavePreferences();
 
 			BIconTabView* tabView
 				= dynamic_cast<BIconTabView*>(FindView("tab_view"));
@@ -697,6 +745,7 @@ void MergeWindow::MessageReceived(BMessage* message)
 		{
 			fShowLineNumbers = !fShowLineNumbers;
 			fShowLineNumbersItem->SetMarked(fShowLineNumbers);
+			_SavePreferences();
 
 			BIconTabView* tabView
 				= dynamic_cast<BIconTabView*>(FindView("tab_view"));
@@ -870,8 +919,10 @@ void MergeWindow::MessageReceived(BMessage* message)
 }
 
 
-void MergeWindow::_LoadRecentDiffs()
+void MergeWindow::_LoadPreferences()
 {
+	fFilenameFilters = DefaultFilenameFilters();
+
 	BPath path;
 	status_t status = GetRecentSettingsPath(path);
 	if (status != B_OK) {
@@ -894,6 +945,15 @@ void MergeWindow::_LoadRecentDiffs()
 		fprintf(stderr, "Unable to read Mergify preferences: %d\n", status);
 		return;
 	}
+
+	settings.FindBool("ignore_whitespace", &fIgnoreWhitespace);
+	settings.FindBool("show_whitespace", &fShowWhitespace);
+	settings.FindBool("show_line_numbers", &fShowLineNumbers);
+	settings.FindBool("show_overview_maps", &fShowOverviewMaps);
+
+	FilenameFilterList filters;
+	if (ReadFilenameFiltersFromMessage(&settings, filters) == B_OK)
+		fFilenameFilters = filters;
 
 	for (int32 i = 0; i < kRecentDiffLimit; i++) {
 		BMessage entry;
@@ -929,7 +989,7 @@ void MergeWindow::_LoadRecentDiffs()
 }
 
 
-void MergeWindow::_SaveRecentDiffs()
+void MergeWindow::_SavePreferences()
 {
 	BPath path;
 	status_t status = GetRecentSettingsPath(path);
@@ -939,6 +999,16 @@ void MergeWindow::_SaveRecentDiffs()
 	}
 
 	BMessage settings('MRct');
+	status = settings.AddBool("ignore_whitespace", fIgnoreWhitespace);
+	if (status == B_OK)
+		status = settings.AddBool("show_whitespace", fShowWhitespace);
+	if (status == B_OK)
+		status = settings.AddBool("show_line_numbers", fShowLineNumbers);
+	if (status == B_OK)
+		status = settings.AddBool("show_overview_maps", fShowOverviewMaps);
+	if (status == B_OK)
+		status = AddFilenameFiltersToMessage(&settings, fFilenameFilters);
+
 	for (int32 i = 0; status == B_OK && i < fRecentFileCount; i++) {
 		BMessage entry;
 		status = entry.AddString("left_path", fRecentFileLeft[i].String());

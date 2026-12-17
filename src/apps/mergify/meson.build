@@ -12,6 +12,8 @@ app_srcs = files(
     'IconTab.cpp',
     'IconTabView.cpp',
     'IconOutlineListView.cpp',
+	'FilenameFilters.cpp',
+	'FilenameFiltersWindow.cpp',
  	'VectorImageButton.cpp'
 )
 
