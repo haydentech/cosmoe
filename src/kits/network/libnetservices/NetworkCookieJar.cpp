@@ -10,6 +10,7 @@
 
 #include <new>
 #include <stdio.h>
+#include <stdlib.h>
 
 #include <HashMap.h>
 #include <HashString.h>

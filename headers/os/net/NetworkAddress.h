@@ -6,7 +6,9 @@
 #define _NETWORK_ADDRESS_H
 
 
-#ifdef __APPLE__
+#if defined(__APPLE__) || defined(__FreeBSD__) || defined(__NetBSD__) \
+	|| defined(__OpenBSD__) || defined(__DragonFly__)
+#include <sys/types.h>
 #include <net/if_dl.h>
 #elif defined(_WIN32) || defined(__linux__)
 #include "sockaddr_dl_compat.h"  // Windows and Linux need BSD compatibility shim

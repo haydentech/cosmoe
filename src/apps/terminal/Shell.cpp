@@ -439,7 +439,25 @@ initialize_termios(struct termios &tio)
 	tio.c_iflag &= ~ISTRIP;
 
 	/* output: cr->cr, nl in not retrun, no delays, ln->cr/ln */
-	tio.c_oflag &= ~(OCRNL|ONLRET|NLDLY|CRDLY|TABDLY|BSDLY|VTDLY|FFDLY);
+	tio.c_oflag &= ~(OCRNL|ONLRET);
+#ifdef NLDLY
+	tio.c_oflag &= ~NLDLY;
+#endif
+#ifdef CRDLY
+	tio.c_oflag &= ~CRDLY;
+#endif
+#ifdef TABDLY
+	tio.c_oflag &= ~TABDLY;
+#endif
+#ifdef BSDLY
+	tio.c_oflag &= ~BSDLY;
+#endif
+#ifdef VTDLY
+	tio.c_oflag &= ~VTDLY;
+#endif
+#ifdef FFDLY
+	tio.c_oflag &= ~FFDLY;
+#endif
 	tio.c_oflag |= ONLCR;
 	tio.c_oflag |= OPOST;
 

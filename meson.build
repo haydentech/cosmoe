@@ -195,6 +195,14 @@ if is_windows
 endif
 
 
+# On FreeBSD, iconv is part of libc. Other package include paths can make
+# <iconv.h> resolve to the GNU libiconv port header, which renames iconv* to
+# libiconv*. LIBICONV_PLUG makes that header expose the libc iconv names.
+if build_system == 'freebsd'
+	add_project_arguments('-DLIBICONV_PLUG', language: ['c', 'cpp'])
+endif
+
+
 public_inc_entries = [
 	'build/config_headers',
 	'headers',

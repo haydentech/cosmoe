@@ -10,6 +10,7 @@
 
 #include <iostream>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string>
 #include <string.h>
 #include <vector>
@@ -17,7 +18,7 @@
 #include <algorithm>
 #include <String.h>
 
-#if defined(__linux__) || defined(__APPLE__)
+#if defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__)
 #include <unistd.h>
 #include <sys/types.h>
 #include <sys/wait.h>
@@ -1155,7 +1156,7 @@ IconView::IconView(BRect rect, uint32 followFlags)
 	auto add_app = [&](const char* name, const char* description = "") {
 		std::string fullPath = std::string("./") + name;
 		std::string resourcePath = std::string("./") + name;
-#ifdef __unix__
+#if defined(__unix__) || defined(__FreeBSD__)
 		BPath systemBinDirectory;
 		if (find_directory(B_SYSTEM_BIN_DIRECTORY, &systemBinDirectory) == B_OK)
 			fullPath = std::string(systemBinDirectory.Path()) + "/" + name;
@@ -1498,7 +1499,7 @@ IconView::MouseUp(BPoint where)
 		const AppEntry& app = fApps[fHoveredAppIndex];
 		printf("Launching: %s\n", app.name.c_str());
 		
-#if defined(__unix__) || defined(__HAIKU__) 
+#if defined(__unix__) || defined(__FreeBSD__) || defined(__HAIKU__) 
 		// Linux: use fork/exec
 		pid_t pid = fork();
 		if (pid == 0) {

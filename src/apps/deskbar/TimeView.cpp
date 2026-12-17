@@ -39,6 +39,7 @@ All rights reserved.
 #include <algorithm>
 
 #include <string.h>
+#include <time.h>
 
 #include <Application.h>
 #include <Catalog.h>

@@ -35,11 +35,7 @@
 #ifdef __linux__
 #include <mntent.h>
 #include <sys/statvfs.h>
-#elif defined(__APPLE__)
-#include <sys/param.h>
-#include <sys/ucred.h>
-#include <sys/mount.h>
-#elif defined(__FreeBSD__)
+#elif defined(__APPLE__) || defined(__FreeBSD__)
 #include <sys/param.h>
 #include <sys/ucred.h>
 #include <sys/mount.h>
@@ -60,8 +56,15 @@
 
 #include "../../../config.h"
 
+#if !defined(_WIN32) && (defined(HAVE_SYS_XATTR_H) \
+	|| (defined(__FreeBSD__) && defined(HAVE_SYS_EXTATTR_H)))
+#define COSMOE_HAS_XATTR
 #if defined(HAVE_SYS_XATTR_H)
 #include <sys/xattr.h>
+#endif
+#if defined(__FreeBSD__) && defined(HAVE_SYS_EXTATTR_H)
+#include <sys/extattr.h>
+#endif
 #else
 #if !defined(_WIN32)
 #warning Cosmoe does not support attributes on this platform
@@ -81,8 +84,40 @@ typedef struct attr_type_entry {
 static pthread_mutex_t sAttrTypeLock = PTHREAD_MUTEX_INITIALIZER;
 static attr_type_entry* sAttrTypeHead = NULL;
 
-#if defined(HAVE_SYS_XATTR_H) && !defined(_WIN32)
+#if defined(COSMOE_HAS_XATTR)
 static const char* kAttrTypeMapXattr = "user.COSMOE:ATTR_TYPES";
+
+#if defined(__FreeBSD__) && defined(HAVE_SYS_EXTATTR_H)
+static const char*
+_freebsd_attr_name(const char* name)
+{
+	if (name != NULL && strncmp(name, "user.", 5) == 0)
+		return name + 5;
+	return name;
+}
+
+static ssize_t
+fgetxattr(int fd, const char* name, void* value, size_t size)
+{
+	return extattr_get_fd(fd, EXTATTR_NAMESPACE_USER,
+		_freebsd_attr_name(name), value, size);
+}
+
+static int
+fsetxattr(int fd, const char* name, const void* value, size_t size, int flags)
+{
+	(void)flags;
+	return extattr_set_fd(fd, EXTATTR_NAMESPACE_USER,
+		_freebsd_attr_name(name), value, size) < 0 ? -1 : 0;
+}
+
+static int
+fremovexattr(int fd, const char* name)
+{
+	return extattr_delete_fd(fd, EXTATTR_NAMESPACE_USER,
+		_freebsd_attr_name(name));
+}
+#endif
 
 typedef struct persistent_attr_type_record {
 	uint32 nameLength;
@@ -568,7 +603,7 @@ _RemoveAttrTypeForFD(int fd, const char* attribute)
 }
 
 
-#if defined(HAVE_SYS_XATTR_H) && !defined(_WIN32)
+#if defined(COSMOE_HAS_XATTR)
 static int
 _ReadPersistentAttrTypeBlob(int fd, char** buffer, size_t* size)
 {
@@ -1422,7 +1457,7 @@ ssize_t	fs_write_attr(int fd, const char *attribute, uint32 type, off_t pos, con
 		return -1;
 	}
 
-#if defined(HAVE_SYS_XATTR_H)
+#if defined(COSMOE_HAS_XATTR)
 	char attrName[B_ATTR_NAME_LENGTH];
 	snprintf(attrName, sizeof(attrName), "user.%s", attribute);
 #ifdef __APPLE__
@@ -1507,7 +1542,7 @@ ssize_t	fs_read_attr(int fd, const char *attribute, uint32 type, off_t pos, void
 		return -1;
 	}
 
-#if defined(HAVE_SYS_XATTR_H)
+#if defined(COSMOE_HAS_XATTR)
 	char attrName[B_ATTR_NAME_LENGTH];
 	snprintf(attrName, sizeof(attrName), "user.%s", attribute);
 
@@ -1578,7 +1613,7 @@ int	fs_remove_attr(int fd, const char *attribute)
 		return -1;
 	}
 
-#if defined(HAVE_SYS_XATTR_H)
+#if defined(COSMOE_HAS_XATTR)
 	char attrName[B_ATTR_NAME_LENGTH];
 	snprintf(attrName, sizeof(attrName), "user.%s", attribute);
 #ifdef __APPLE__
@@ -1635,7 +1670,7 @@ int	fs_stat_attr(int fd, const char *attribute, struct attr_info *attrInfo)
 		return -1;
 	}
 	
-#if defined(HAVE_SYS_XATTR_H)
+#if defined(COSMOE_HAS_XATTR)
 	char attrName[B_ATTR_NAME_LENGTH];
 	snprintf(attrName, sizeof(attrName), "user.%s", attribute);
 

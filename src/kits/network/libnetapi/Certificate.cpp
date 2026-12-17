@@ -6,6 +6,9 @@
 
 #include <Certificate.h>
 
+#include <stdio.h>
+#include <time.h>
+
 #include <String.h>
 
 #include "CertificatePrivate.h"

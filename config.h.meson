@@ -63,6 +63,9 @@
 /* Define to 1 if you have the <stdlib.h> header file. */
 #mesondefine HAVE_STDLIB_H
 
+/* Define to 1 if you have the <sys/extattr.h> header file. */
+#mesondefine HAVE_SYS_EXTATTR_H
+
 /* Define to 1 if you have the <sys/xattr.h> header file. */
 #mesondefine HAVE_SYS_XATTR_H
 

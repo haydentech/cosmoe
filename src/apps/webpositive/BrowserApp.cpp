@@ -42,6 +42,7 @@
 #include <debugger.h>
 
 #include <stdio.h>
+#include <stdlib.h>
 
 #include "BrowserWindow.h"
 #include "BrowsingHistory.h"

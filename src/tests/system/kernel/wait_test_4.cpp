@@ -34,7 +34,7 @@ child1()
 		return child2();
 
 	sleep(1);
-	setpgrp();
+	setpgid(0, 0);
 		// put us into a new process group
 	sleep(1);
 	return 1;

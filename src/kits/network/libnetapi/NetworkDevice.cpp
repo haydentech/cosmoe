@@ -26,6 +26,7 @@
 #endif
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <NetworkAddress.h>
@@ -37,9 +38,13 @@
 #if defined(__linux__)
 #	include <net/if_arp.h>
 #endif
-#if defined(__APPLE__)
+#if defined(__APPLE__) || defined(__FreeBSD__)
+#	include <sys/types.h>
 #	include <ifaddrs.h>
 #	include <net/if_dl.h>
+#endif
+#if defined(__FreeBSD__)
+#	include <net/if_types.h>
 #endif
 
 
@@ -248,7 +253,7 @@ BNetworkDevice::Index() const
 	if (do_request(request, Name(), SIOCGIFINDEX) != B_OK)
 		return 0;
 
-#if defined(__APPLE__)
+#if defined(__APPLE__) || defined(__FreeBSD__)
 	return request.ifr_index;
 #else
 	return request.ifr_ifindex;
@@ -362,7 +367,7 @@ BNetworkDevice::GetHardwareAddress(BNetworkAddress& address)
 		adapter.hardwareAddressLength);
 	address.SetLinkLevelIndex(adapter.index);
 	return B_OK;
-#elif defined(__APPLE__)
+#elif defined(__APPLE__) || defined(__FreeBSD__)
 	ifaddrs* list = NULL;
 	if (getifaddrs(&list) != 0)
 		return errno;
@@ -410,7 +415,7 @@ BNetworkDevice::IsEthernet()
 	WindowsAdapter adapter;
 	return find_adapter(Name(), adapter)
 		&& adapter.type == IF_TYPE_ETHERNET_CSMACD;
-#elif defined(__APPLE__)
+#elif defined(__APPLE__) || defined(__FreeBSD__)
 	ifaddrs* list = NULL;
 	if (getifaddrs(&list) != 0)
 		return false;

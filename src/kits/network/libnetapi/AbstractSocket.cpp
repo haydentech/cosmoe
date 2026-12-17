@@ -19,7 +19,7 @@
 #include <fcntl.h>
 #include <sys/time.h>
 
-#if defined(__APPLE__)
+#ifndef _WIN32
 #include <unistd.h>
 #endif
 

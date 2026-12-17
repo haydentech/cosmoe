@@ -7,6 +7,8 @@
 
 #include <Geolocation.h>
 
+#include <pthread.h>
+
 #include <HttpRequest.h>
 #include <Json.h>
 #include <NetworkDevice.h>

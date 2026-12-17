@@ -9,6 +9,7 @@
 #include <HttpRequest.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <ctype.h>
 #include <sstream>
 #include <utility>

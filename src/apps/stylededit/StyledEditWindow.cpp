@@ -54,6 +54,7 @@
 #include <UTF8.h>
 #include <Volume.h>
 
+#include <sys/stat.h>
 #include <unistd.h>
 
 

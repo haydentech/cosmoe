@@ -8,6 +8,8 @@
 
 #include <cstdio>
 
+#include <string.h>
+
 #include <UrlSynchronousRequest.h>
 
 using namespace BPrivate::Network;

@@ -14,6 +14,7 @@
 #endif
 
 #ifndef _WIN32
+#include <arpa/inet.h>
 #include <netdb.h>
 #endif
 #include <stdio.h>

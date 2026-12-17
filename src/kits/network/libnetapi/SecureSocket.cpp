@@ -9,6 +9,9 @@
 
 #include <SecureSocket.h>
 
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <vector>
 
 #ifdef OPENSSL_ENABLED
@@ -18,6 +21,10 @@
 #endif
 
 #include <pthread.h>
+
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
 #include <Certificate.h>
 #include <FindDirectory.h>

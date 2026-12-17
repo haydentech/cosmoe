@@ -443,7 +443,9 @@ read_bsd_routes(int family, std::vector<RouteData>& routes)
 			route.flags |= RTF_DEFAULT;
 		}
 		route.mtu = (uint32)header->rtm_rmx.rmx_mtu;
-		route.metric = (uint32)header->rtm_rmx.rmx_metric;
+		// Older FreeBSD releases have no rmx_metric; hop count is the BSD
+		// route metric.
+		route.metric = (uint32)header->rtm_rmx.rmx_hopcount;
 		routes.push_back(route);
 	}
 

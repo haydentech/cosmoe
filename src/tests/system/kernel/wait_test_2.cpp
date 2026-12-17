@@ -29,7 +29,7 @@ child2()
 int
 child1()
 {
-	setpgrp();
+	setpgid(0, 0);
 		// put us into a new process group
 
 	pid_t child = fork();

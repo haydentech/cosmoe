@@ -14,6 +14,10 @@
 #include <optional>
 #include <vector>
 
+#ifndef _WIN32
+#	include <fcntl.h>
+#endif
+
 #include <AutoLocker.h>
 #include <DataIO.h>
 #include <ErrorsExt.h>
