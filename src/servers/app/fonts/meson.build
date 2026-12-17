@@ -32,11 +32,24 @@ if is_darwin
     ''')
 endif
 
-# Linux fontconfig scans /usr/share/fonts. Install Cosmoe's bundled fonts
-if is_linux
+# On Linux and BSD, fontconfig scans the system fonts directory.
+# Install Cosmoe's bundled fonts there. FreeBSD uses a capital TTF directory.
+if is_elf
+    font_dir = is_bsd ? 'TTF' : 'ttf'
     install_subdir(
         'ttfonts',
-        install_dir: join_paths(get_option('datadir'), 'fonts', 'ttf', 'cosmoe'),
+        install_dir: join_paths(get_option('datadir'), 'fonts', font_dir, 'cosmoe'),
         strip_directory: true,
     )
+
+    # Refresh the fontconfig cache so new fonts show up right away.
+    # Staged (DESTDIR) installs must not touch the host cache.
+    meson.add_install_script('sh', '-c',
+        'if [ "$MESON_INSTALL_DESTDIR_PREFIX" = "$MESON_INSTALL_PREFIX" ]; then ' +
+        'if command -v fc-cache >/dev/null 2>&1; then ' +
+        'if [ "$(id -u)" -eq 0 ]; then fc-cache -f; ' +
+        'elif command -v sudo >/dev/null 2>&1; then sudo fc-cache -f; ' +
+        'else echo "Run sudo fc-cache -f to refresh the font cache." >&2; fi; ' +
+        'else echo "fc-cache is unavailable; the font cache was not refreshed." >&2; fi; ' +
+        'fi')
 endif

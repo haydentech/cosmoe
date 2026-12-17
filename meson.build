@@ -1081,7 +1081,7 @@ if unit_tests_enabled
   subdir('src/tests')
 endif
 subdir('headers')
-subdir('src/servers/app/fonts')  # Font installation (macOS only)
+subdir('src/servers/app/fonts')  # Font installation
 
 configure_file(input : 'config.h.meson',
     output : 'config.h',

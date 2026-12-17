@@ -381,7 +381,11 @@ find_directory(directory_which which, BPath &path, bool createIt, dev_t device)
 			// Windows fonts directory - works both native and under Wine
 			error = path.SetTo("C:/Windows/Fonts");
 #else
-			error = path.SetTo("/usr/share/fonts/ttf/cosmoe");
+#ifdef HAIKU_HOST_PLATFORM_BSD
+			error = path.SetTo(DATADIR "/fonts/TTF/cosmoe");
+#else
+			error = path.SetTo(DATADIR "/fonts/ttf/cosmoe");
+#endif
 #endif
 			break;
 
