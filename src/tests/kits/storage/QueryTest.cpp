@@ -602,9 +602,7 @@ QueryTest::tearDown()
 	BasicTest::tearDown();
 	if (fApplication) {
 		fApplication->Terminate();
-		// The application thread finishes Run() with the looper still locked,
-		// and destroying a BApplication in that state deadlocks in this port,
-		// so the object is left alive; the test process is short-lived.
+		delete fApplication;
 		fApplication = NULL;
 	}
 	if (fTestDirectoryCreated) {
@@ -882,6 +880,9 @@ QueryTest::PredicateTest()
 		BVolume volume(dev_for_path("/"));
 		CPPUNIT_ASSERT( volume.InitCheck() == B_OK );
 		CPPUNIT_ASSERT( query.SetVolume(&volume) == B_OK );
+#ifdef __APPLE__
+		CPPUNIT_ASSERT( query.Fetch() == B_NOT_SUPPORTED );
+#else
 		CPPUNIT_ASSERT( query.Fetch() == B_OK );
 		CPPUNIT_ASSERT( query.SetPredicate("name=\"ThisShouldNotExistEither\"")
 						== B_NOT_ALLOWED );
@@ -908,6 +909,7 @@ QueryTest::PredicateTest()
 		CPPUNIT_ASSERT( query.PushValue("hello") == B_NOT_ALLOWED );
 		CPPUNIT_ASSERT( query.PushAttr("attribute") == B_NOT_ALLOWED );
 		CPPUNIT_ASSERT( query.PushOp(B_EQ) == B_NOT_ALLOWED );
+#endif
 #endif
 	}
 	// SetPredicate(): bad args
@@ -1004,11 +1006,15 @@ QueryTest::ParameterTest()
 		BVolume volume(dev_for_path("/"));
 		CPPUNIT_ASSERT( volume.InitCheck() == B_OK );
 		CPPUNIT_ASSERT( query.SetVolume(&volume) == B_OK );
+#ifdef __APPLE__
+		CPPUNIT_ASSERT( query.Fetch() == B_NOT_SUPPORTED );
+#else
 		CPPUNIT_ASSERT( query.Fetch() == B_OK );
 		CPPUNIT_ASSERT( query.SetVolume(&volume) == B_NOT_ALLOWED );
 		BMessenger messenger(&fApplication->Handler());
 		CPPUNIT_ASSERT( messenger.IsValid() == true );
 		CPPUNIT_ASSERT( query.SetTarget(messenger) == B_NOT_ALLOWED );
+#endif
 	}
 
 	// Fetch() fails without a valid volume set
@@ -1193,7 +1199,14 @@ QueryTest::FetchTest()
 		BVolume volume(dev_for_path("/"));
 		CPPUNIT_ASSERT( volume.InitCheck() == B_OK );
 		CPPUNIT_ASSERT( query.SetVolume(&volume) == B_OK );
+#ifdef __APPLE__
+		// Darwin has no Linux query engine. Check its documented failure
+		// before exercising the Linux-only scan and live update paths.
+		CPPUNIT_ASSERT( query.Fetch() == B_NOT_SUPPORTED );
+		return;
+#else
 		CPPUNIT_ASSERT( query.Fetch() == B_BAD_VALUE );
+#endif
 	}
 	// initialized BQuery, Fetch() twice
 	NextSubTest();
@@ -1452,7 +1465,12 @@ QueryTest::LiveTest()
 		CPPUNIT_ASSERT( volume.InitCheck() == B_OK );
 		CPPUNIT_ASSERT( query.SetVolume(&volume) == B_OK );
 		CPPUNIT_ASSERT( query.SetTarget(target) == B_OK );
+#ifdef __APPLE__
+		CPPUNIT_ASSERT( query.Fetch() == B_NOT_SUPPORTED );
+		return;
+#else
 		CPPUNIT_ASSERT( query.Fetch() == B_OK );
+#endif
 		BEntry entry;
 		CPPUNIT_ASSERT( query.GetNextEntry(&entry) == B_ENTRY_NOT_FOUND );
 		// the test entries

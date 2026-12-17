@@ -47,7 +47,7 @@ Cosmoe has been compiled and successfully tested under the following operating s
  - Ubuntu 24.04 and 26.04
  - Arch Linux
  - Fedora Core 40 through 44
- - macOS 14 and 15
+ - macOS 14, 15 and 27.2.1 (Apple silicon)
  - WINE 9.0
  - Windows 11
 
@@ -86,7 +86,7 @@ xcode-select --install
 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
 
 # Install build dependencies
-brew install meson ninja pkg-config cairo pango libpng jpeg-turbo webp icu4c freetype fontconfig glib
+brew install meson ninja pkg-config bison flex cairo pango libpng jpeg-turbo webp icu4c freetype fontconfig glib
 ```
 
 ### Windows Prerequisites
@@ -123,13 +123,21 @@ Programs are installed to `/usr/local/bin`.
 MAC BUILD
 ---------
 
-The Mac build and install is also performed with ```make``` and ```make install```.
+Run `make` to build directly in the checkout, including on case-insensitive APFS.
+Use `make install` to install Cosmoe. Meson generates
+a Clang header overlay in `builddir` to distinguish Cosmoe's `String.h` from the SDK's
+`string.h` and other headers that differ only by case. To change the install prefix,
+run `make configure PREFIX="$HOME/.local"` before building.
 
-Since the build requires a case-sensitive volume, ```make``` creates a suitable disk image and
-does the compilation there.  You may notice this volume mounted in the Finder.
+Run `make test` to check the library, Cocoa backend loading, shared areas, FIFO
+semaphores and image enumeration. In a logged-in desktop session, run
+`builddir/src/tests/macos_window_test` to draw a window and exit after its first redraw.
+See [Unit testing](UNIT_TESTING.md) to run the kit and kernel suites.
 
-Command-line programs are installed to `/usr/local/bin` and graphical programs are installed to
-`/usr/local/Applications`.  Fonts are installed to `~/Library/Fonts/Cosmoe`.
+By default, command-line programs go to `/usr/local/bin`, graphical apps to
+`/usr/local/Applications` and fonts to `~/Library/Fonts/Cosmoe`. To inspect the bundles
+without installing them on the system, run `DESTDIR="$PWD/builddir/stage" make install`.
+Staged installs leave the user font directory untouched.
 
 
 WINDOWS BUILD

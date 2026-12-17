@@ -93,7 +93,8 @@ void
 LocalSMTarget::Init(bigtime_t unblockTime, bigtime_t replyDelay)
 {
 	fLooper->SetReplyDelay(replyDelay);
-	fLooper->BlockUntil(unblockTime);
+	if (unblockTime > 0)
+		fLooper->BlockUntil(unblockTime);
 }
 
 // Handler

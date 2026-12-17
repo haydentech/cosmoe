@@ -51,8 +51,13 @@ UnitTesterShell::LoadDynamicSuites()
 // #pragma mark -
 
 
+#ifdef __APPLE__
+int
+run_unit_tests(int argc, char *argv[])
+#else
 int
 main(int argc, char *argv[])
+#endif
 {
 	UnitTesterShell shell("Haiku Unit Testing Framework",
 		new SemaphoreSyncObject);

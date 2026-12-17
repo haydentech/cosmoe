@@ -80,6 +80,9 @@ void test_get_image_info()
 #ifdef _WIN32
 	const char* lib_name = "libbe.dll";
 	const char* sym_name = "create_sem";
+#elif defined(__APPLE__)
+	const char* lib_name = "/usr/lib/system/libsystem_m.dylib";
+	const char* sym_name = "cos";
 #else
 	const char* lib_name = "libm.so.6";
 	const char* sym_name = "cos";
@@ -159,6 +162,10 @@ void test_get_next_image_info()
 	image_id libm = load_add_on("msvcrt.dll");
 	image_id libpthread = load_add_on("libwinpthread-1.dll");
 	image_id libdl = load_add_on("kernel32.dll");
+#elif defined(__APPLE__)
+	image_id libm = load_add_on("/usr/lib/system/libsystem_m.dylib");
+	image_id libpthread = load_add_on("/usr/lib/system/libsystem_pthread.dylib");
+	image_id libdl = load_add_on("/usr/lib/system/libdyld.dylib");
 #else
 	image_id libm = load_add_on("libm.so.6");
 	image_id libpthread = load_add_on("libpthread.so.0");
@@ -190,8 +197,8 @@ void test_get_next_image_info()
 		count++;
 		
 		// Safety check - don't iterate forever
-		if (count > 100) {
-			printf("WARNING: stopped after 100 images\n");
+		if (count > 4096) {
+			printf("WARNING: stopped after 4096 images\n");
 			break;
 		}
 	}
@@ -266,7 +273,7 @@ void test_get_next_image_info()
 		}
 		expected_seq++;
 		
-		if (expected_seq > 100) break;  // Safety
+		if (expected_seq > 4096) break;  // Safety
 	}
 	
 	if (sequences_valid) {

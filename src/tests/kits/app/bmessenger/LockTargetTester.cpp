@@ -128,7 +128,7 @@ void LockTargetTester::LockTargetTest3()
 void LockTargetTester::LockTargetTest4A()
 {
 	CHK(fLooper->Lock() == true);
-	snooze(100000);
+	snooze(MessengerTestDelay(100000));
 	fLooper->Unlock();
 }
 
@@ -145,12 +145,12 @@ void LockTargetTester::LockTargetTest4A()
  */
 void LockTargetTester::LockTargetTest4B()
 {
-	enum { JITTER = 10000 };	// Maybe critical on slow machines.
-	snooze(50000);
+	const bigtime_t JITTER = MessengerTestDelay(10000);
+	snooze(MessengerTestDelay(50000));
 	BMessenger messenger(NULL, fLooper);
 	bigtime_t time = system_time();
 	CHK(messenger.LockTarget() == true);
-	time = system_time() - time - 50000;
+	time = system_time() - time - MessengerTestDelay(50000);
 	CHK(fLooper->IsLocked() == true);
 	fLooper->Unlock();
 	CHK(fLooper->IsLocked() == false);
@@ -170,7 +170,7 @@ void LockTargetTester::LockTargetTest4B()
 void LockTargetTester::LockTargetTest5A()
 {
 	CHK(fLooper->Lock() == true);
-	snooze(100000);
+	snooze(MessengerTestDelay(100000));
 	fLooper->Unlock();
 }
 
@@ -187,12 +187,12 @@ void LockTargetTester::LockTargetTest5A()
  */
 void LockTargetTester::LockTargetTest5B()
 {
-	enum { JITTER = 10000 };	// Maybe critical on slow machines.
-	snooze(50000);
+	const bigtime_t JITTER = MessengerTestDelay(10000);
+	snooze(MessengerTestDelay(50000));
 	BMessenger messenger(fHandler, NULL);
 	bigtime_t time = system_time();
 	CHK(messenger.LockTarget() == true);
-	time = system_time() - time - 50000;
+	time = system_time() - time - MessengerTestDelay(50000);
 	CHK(fLooper->IsLocked() == true);
 	fLooper->Unlock();
 	CHK(fLooper->IsLocked() == false);

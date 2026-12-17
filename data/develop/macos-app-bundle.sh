@@ -62,7 +62,9 @@ fi
 # rest from Homebrew.
 COSMOE_BUNDLE_LIBRARY_PATHS=${COSMOE_BUNDLE_LIBRARY_PATHS:-$prefix/lib:/opt/homebrew/lib:/usr/local/lib}
 COSMOE_BUNDLE_DESTDIR=$destdir
-export COSMOE_BUNDLE_LIBRARY_PATHS COSMOE_BUNDLE_DESTDIR
+# The backend is loaded with dlopen and does not appear in otool -L.
+COSMOE_BUNDLE_EXTRA_LIBRARIES="$staging_path/lib/libcosmoe-cocoa.dylib ${COSMOE_BUNDLE_EXTRA_LIBRARIES:-}"
+export COSMOE_BUNDLE_LIBRARY_PATHS COSMOE_BUNDLE_DESTDIR COSMOE_BUNDLE_EXTRA_LIBRARIES
 
 sh "$bundle_script" "$bundle_path" "$executable_path"
 

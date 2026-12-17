@@ -6,6 +6,8 @@ if is_darwin
     # Install fonts to user's Library/Fonts directory
     # Use install script to handle ~/Library/Fonts correctly (even when using sudo)
     meson.add_install_script('sh', '-c', '''
+        # Staged installs must not modify the invoking user’s font library.
+        if [ -n "$DESTDIR" ]; then exit 0; fi
         # Determine the actual user (not root when using sudo)
         if [ -n "$SUDO_USER" ]; then
             ACTUAL_USER="$SUDO_USER"

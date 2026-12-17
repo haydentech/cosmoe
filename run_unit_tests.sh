@@ -140,13 +140,16 @@ while IFS= read -r -d '' lib; do
 	rel_path="${lib#src/tests/kits/}"
 	dest_dir="src/tests/lib/$(dirname "$rel_path")"
 	mkdir -p "$dest_dir"
-	cp -f "$lib" "$dest_dir/"
+	# Replace the inode so dyld cannot reuse an older signature for a rebuilt add-on.
+	tmp=$(mktemp "$dest_dir/.addon.XXXXXX")
+	cp -p "$lib" "$tmp"
+	mv -f "$tmp" "$dest_dir/$(basename "$lib")"
 done
 
 UNITTESTER_LIB_ARGS=()
 while IFS= read -r addon_dir; do
 	UNITTESTER_LIB_ARGS+=("-l${addon_dir}")
-done < <(find "$PWD/src/tests/lib" -type f \( -name '*kittest.so' -o -name '*kittest.dylib' -o -name '*kittest.dll' \) -printf '%h\n' | sort -u)
+done < <(find "$PWD/src/tests/lib" -type f \( -name '*kittest.so' -o -name '*kittest.dylib' -o -name '*kittest.dll' \) -exec dirname {} \; | sort -u)
 
 # If we have been requested to run BMessageRunner tests in separate processes
 # use the dedicated runner script instead of UnitTester (enabled by env):

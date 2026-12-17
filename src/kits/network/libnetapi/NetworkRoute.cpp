@@ -14,7 +14,7 @@
 #include <netinet/in.h>
 #endif
 #include <errno.h>
-#ifdef __FreeBSD__
+#if defined(__FreeBSD__) || defined(__APPLE__)
 #include <sys/param.h>
 #include <sys/socket.h>
 #include <sys/sysctl.h>
@@ -31,7 +31,10 @@
 #include <AutoDeleter.h>
 
 
-#if defined(__FreeBSD__)
+#if defined(__APPLE__)
+// Darwin reserves 0x40000000 for RTF_GLOBAL.
+#define RTF_DEFAULT 0x80000000u
+#elif defined(__FreeBSD__)
 #ifndef RTF_DEFAULT
 #define RTF_DEFAULT 0x40000000
 #endif
@@ -321,7 +324,7 @@ struct RouteData {
 };
 
 
-#if defined(__FreeBSD__)
+#if defined(__FreeBSD__) || defined(__APPLE__)
 static void
 copy_route_address(sockaddr_storage& storage, const struct sockaddr* address,
 	int family)
@@ -404,13 +407,12 @@ read_bsd_routes(int family, std::vector<RouteData>& routes)
 		for (int i = 0; i < RTAX_MAX; i++) {
 			if ((header->rtm_addrs & (1 << i)) == 0)
 				continue;
-			if (address + sizeof(struct sockaddr) > end)
+			// Route netmasks may omit the family and trailing zero bytes.
+			if (end - address < 2)
 				break;
 			const struct sockaddr* sa = (const struct sockaddr*)address;
-			if (sa->sa_len < sizeof(struct sockaddr)
-				|| address + sa->sa_len > end) {
+			if (sa->sa_len > end - address)
 				break;
-			}
 			if (i == RTAX_DST)
 				destination = sa;
 			else if (i == RTAX_GATEWAY)
@@ -418,12 +420,19 @@ read_bsd_routes(int family, std::vector<RouteData>& routes)
 			else if (i == RTAX_NETMASK)
 				mask = sa;
 
-			size_t step = (sa->sa_len + sizeof(long) - 1)
-				& ~(sizeof(long) - 1);
+#ifdef __APPLE__
+			const size_t alignment = sizeof(uint32);
+#else
+			const size_t alignment = sizeof(long);
+#endif
+			size_t step = sa->sa_len == 0 ? alignment
+				: (sa->sa_len + alignment - 1) & ~(alignment - 1);
+			if (step > (size_t)(end - address))
+				break;
 			address += step;
 		}
 
-		if (destination != NULL && destination->sa_family != family)
+		if (destination == NULL || destination->sa_family != family)
 			continue;
 
 		RouteData route;
@@ -432,6 +441,10 @@ read_bsd_routes(int family, std::vector<RouteData>& routes)
 			route.interface[0] = '\0';
 		copy_route_address(route.destination, destination, family);
 		copy_route_address(route.mask, mask, family);
+		if (mask != NULL && mask->sa_family == AF_UNSPEC && mask->sa_len > 2) {
+			memcpy((char*)&route.mask + 2, (const char*)mask + 2,
+				std::min((size_t)mask->sa_len, sizeof(route.mask)) - 2);
+		}
 
 		bool hasGateway = gateway != NULL && gateway->sa_family == family;
 		copy_route_address(route.gateway, hasGateway ? gateway : NULL, family);
@@ -443,7 +456,12 @@ read_bsd_routes(int family, std::vector<RouteData>& routes)
 			route.flags |= RTF_DEFAULT;
 		}
 		route.mtu = (uint32)header->rtm_rmx.rmx_mtu;
+#ifdef __APPLE__
+		// Prefer a system-wide route over one scoped to a single interface.
+		route.metric = (header->rtm_flags & RTF_IFSCOPE) != 0;
+#else
 		route.metric = (uint32)header->rtm_rmx.rmx_metric;
+#endif
 		routes.push_back(route);
 	}
 
@@ -602,7 +620,7 @@ BNetworkRoute::GetRoutes(int family, const char* interfaceName,
 	(void)routes;
 	return B_NOT_SUPPORTED;
 #else
-	// Haiku asks the stack with SIOCGRTTABLE; Linux uses /proc and FreeBSD
+	// Haiku asks the stack with SIOCGRTTABLE; Linux uses /proc and BSD hosts
 	// uses a NET_RT_DUMP sysctl.
 	std::vector<RouteData> found;
 	if (family == AF_INET)

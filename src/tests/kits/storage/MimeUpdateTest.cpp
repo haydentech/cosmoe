@@ -318,7 +318,7 @@ MimeUpdateTest::CreateAppMetaMimeTest()
 
 	char shortDescription[B_MIME_TYPE_LENGTH + 1];
 	CHK(mimeType.GetShortDescription(shortDescription) == B_OK);
-	CHK(file.name == shortDescription);
+	CHK(strcmp(appPath.Path(), shortDescription) == 0);
 
 	char preferredApp[B_MIME_TYPE_LENGTH + 1];
 	CHK(mimeType.GetPreferredApp(preferredApp) == B_OK);

@@ -10,6 +10,22 @@
 
 // System Includes -------------------------------------------------------------
 #include <Looper.h>
+#include <OS.h>
+
+// Darwin can coalesce timers by more than the shortest 10 ms test interval.
+// Scale the entire schedule, including the timeouts and expected durations,
+// so the same relative timing assertions apply.
+#ifdef __APPLE__
+static const int kMessengerTimeScale = 4;
+#else
+static const int kMessengerTimeScale = 1;
+#endif
+
+inline bigtime_t
+MessengerTestDelay(bigtime_t delay)
+{
+	return delay == B_INFINITE_TIMEOUT ? delay : delay * kMessengerTimeScale;
+}
 
 // Project Includes ------------------------------------------------------------
 

@@ -358,6 +358,8 @@ BQuery::Fetch()
 		parsedPredicate.String(), parsedPredicate.Length(),
 		fFlags | ((fPort >= 0) ? B_LIVE_QUERY : 0),
 		fPort, fToken);
+	if (fQueryFd == B_UNSUPPORTED)
+		return B_NOT_SUPPORTED;
 	if (fQueryFd < 0)
 		return fQueryFd;
 

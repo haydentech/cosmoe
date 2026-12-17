@@ -8,6 +8,7 @@
 #include <cstring>
 #include <unistd.h>
 
+#include <OS.h>
 #include <StopWatch.h>
 
 #include <TestSuiteAddon.h>
@@ -131,6 +132,7 @@ public:
 
 	void ElapsedTimeAfterMultipleSuspendResume_OnlyCountsActivePeriods()
 	{
+		bigtime_t start = system_time();
 		BStopWatch sw("multi", true);
 
 		usleep(2000);
@@ -146,10 +148,9 @@ public:
 
 		bigtime_t elapsed = sw.ElapsedTime();
 		CPPUNIT_ASSERT(elapsed >= 6000);
-		// Suspended intervals are intentionally much longer than active intervals.
-		// A generous upper bound tolerates scheduler jitter but still fails if
-		// suspended time is incorrectly counted.
-		CPPUNIT_ASSERT(elapsed < 50000);
+		// Sleep can overshoot under load. Both 30 ms pauses must be
+		// excluded regardless of how long the active periods took.
+		CPPUNIT_ASSERT(system_time() - start - elapsed >= 60000);
 	}
 };
 

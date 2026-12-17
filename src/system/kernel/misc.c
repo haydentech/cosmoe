@@ -514,7 +514,7 @@ status_t _get_cpu_info_etc(uint32 firstCPU, uint32 cpuCount, cpu_info* info, siz
 		// Deallocate the memory allocated by host_processor_info
 		vm_deallocate(mach_task_self(),
 		              (vm_address_t)cpu_load_info,
-		              (vm_size_t)(cpu_load_info_count * sizeof(*cpu_load_info)));
+		              (vm_size_t)(cpu_load_info_count * sizeof(integer_t)));
 	}
 #elif defined(_WIN32)
 	/* Windows: Use GetSystemInfo and GetProcessTimes to get CPU information */
@@ -900,7 +900,7 @@ status_t get_system_info(system_info* psInfo)
 		
 		if (host_statistics64(host_port, HOST_VM_INFO64, (host_info64_t)&vm_stat, &host_size) == KERN_SUCCESS) {
 			// Calculate used pages: total - (free + inactive)
-			unsigned long long free_bytes = (unsigned long long)(vm_stat.free_count + vm_stat.inactive_count) * B_PAGE_SIZE;
+			unsigned long long free_bytes = (unsigned long long)(vm_stat.free_count + vm_stat.inactive_count) * vm_page_size;
 			psInfo->used_pages = (physical_memory - free_bytes) / B_PAGE_SIZE;
 		} else {
 			// Fallback: assume 50% memory usage

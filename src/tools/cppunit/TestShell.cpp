@@ -146,7 +146,6 @@ BTestShell::LoadSuitesFrom(BDirectory *libDir) {
 
 	while (libDir->GetNextEntry(&addonEntry, true) == B_OK) {
 		status_t err;
-		status_t addonStatus = B_ERROR;
 		bool getTestSuiteFound = false;
 		err = addonEntry.GetPath(&addonPath);
 		if (!err) {
@@ -157,14 +156,13 @@ BTestShell::LoadSuitesFrom(BDirectory *libDir) {
 				continue;
 			}
 			addonImage = load_add_on(addonPath.Path());
-			addonStatus = (addonImage >= 0 ? B_OK : B_ERROR);
-		}
-		if (addonStatus == B_OK) {
-			err = get_image_symbol(addonImage, "getTestSuite",
-				B_SYMBOL_TYPE_TEXT, reinterpret_cast<void **>(&func));
+			if (addonImage < 0)
+				continue;
 		} else {
-			// cout << ", getTestSuite error == " << err << endl;
+			continue;
 		}
+		err = get_image_symbol(addonImage, "getTestSuite",
+			B_SYMBOL_TYPE_TEXT, reinterpret_cast<void **>(&func));
 		if (err == B_OK) {
 			cout << "Found getTestSuite()" << endl;
 			getTestSuiteFound = true;

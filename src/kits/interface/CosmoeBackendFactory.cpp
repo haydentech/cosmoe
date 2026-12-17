@@ -30,7 +30,23 @@
 #else
 	#include <dlfcn.h>
 	#define LIB_HANDLE void*
+	#ifdef __APPLE__
+	// Installed libraries and bundles keep the backend alongside libbe.
+	// In the build tree Meson places it under src/backends/cocoa.
+	static void* LIB_OPEN(const char* name)
+	{
+		char path[512];
+		snprintf(path, sizeof(path), "@loader_path/%s", name);
+		void* handle = dlopen(path, RTLD_NOW | RTLD_GLOBAL);
+		if (!handle) {
+			snprintf(path, sizeof(path), "@loader_path/src/backends/cocoa/%s", name);
+			handle = dlopen(path, RTLD_NOW | RTLD_GLOBAL);
+		}
+		return handle ? handle : dlopen(name, RTLD_NOW | RTLD_GLOBAL);
+	}
+	#else
 	#define LIB_OPEN(name) dlopen(name, RTLD_NOW | RTLD_GLOBAL)
+	#endif
 	#define LIB_CLOSE(handle) dlclose(handle)
 	#define LIB_SYMBOL(handle, name) dlsym(handle, name)
 	#define LIB_ERROR() dlerror()
@@ -247,7 +263,7 @@ CosmoeBackendFactory::LoadBackend(backend_type type)
 #ifdef _WIN32
 		ShowWindowsError("Backend creation function returned NULL\n\nThe backend failed to initialize.");
 #else
-		fprintf(stderr, "CosmoeBackendFactory: Unable to load %s backend\n", backend->GetName());
+		fprintf(stderr, "CosmoeBackendFactory: Unable to load %s backend\n", libName);
 #endif
 		LIB_CLOSE(fBackendLibHandle);
 		fBackendLibHandle = NULL;
@@ -330,7 +346,7 @@ CosmoeBackendFactory::GetBackend(backend_type type)
 #elif defined(__APPLE__)
 	fprintf(stderr, "  Hint: The Cocoa backend library may not be installed or have missing symbols.\n");
 	fprintf(stderr, "  Try: sudo ninja -C builddir install\n");
-	fprintf(stderr, "  Or set: DYLD_LIBRARY_PATH=builddir/src/kits:builddir/src/system/cocoa\n");
+	fprintf(stderr, "  Or set: DYLD_LIBRARY_PATH=builddir:builddir/src/backends/cocoa\n");
 #endif
 	return NULL;
 }

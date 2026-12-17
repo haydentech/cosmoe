@@ -879,11 +879,6 @@ static uint32_t translate_macos_keycode(uint32_t macKeyCode) {
 		fixedDeltaY = deltaY > 0.0 ? 1 : -1;
 	if (fixedDeltaX == 0 && deltaX != 0.0)
 		fixedDeltaX = deltaX > 0.0 ? 1 : -1;
-	printf("cocoa_scrollWheel: widget=%p data=%p x=%.1f y=%.1f precise=%d rawY=%.5f rawX=%.5f fixedY=%d fixedX=%d\n",
-		self.widget, callbackData, x, y,
-		[event hasPreciseScrollingDeltas] ? 1 : 0,
-		deltaY, deltaX, fixedDeltaY, fixedDeltaX);
-	
 	// Send vertical scroll
 	if (fixedDeltaY != 0) {
 		self.widget->axis_handler(self.widget, &inputData, time, 0, fixedDeltaY, callbackData);
@@ -1057,43 +1052,24 @@ struct display* display_create(int* argc, char** argv)
 	if (!display)
 		return NULL;
 	
-	// Initialize NSApplication - ALL Cocoa/AppKit operations must be on main thread
-	@autoreleasepool {
-		// Marshal NSApp initialization to main thread
-		if ([NSThread isMainThread]) {
-			// Already on main thread
-			[NSApplication sharedApplication];
-			display->nsapp = [NSApp retain];
-			[NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
-			[NSApp activateIgnoringOtherApps:YES];
-			[NSApp finishLaunching];
-		} else {
-			// On background thread - marshal to main thread
-			__block void* nsapp_ptr = NULL;
-			dispatch_sync(dispatch_get_main_queue(), ^{
-				[NSApplication sharedApplication];
-				nsapp_ptr = [NSApp retain];
-				[NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
-				[NSApp activateIgnoringOtherApps:YES];
-				[NSApp finishLaunching];
-			});
-			display->nsapp = nsapp_ptr;
-		}
-		
-		// Note: We cannot call [NSApp run] here because:
-		// 1. It must be on the main thread
-		// 2. It blocks forever
-		// Instead, we'll process events manually in display_run()
-		printf("NSApp initialized, will process events manually in display_run\n");
-		
-		// Get screen dimensions
-		NSScreen* screen = [NSScreen mainScreen];
-		NSRect screenRect = [screen frame];
+	// mac_main has already launched AppKit when it starts cosmoe_main.
+	// Calling finishLaunching again can deliver a second launch notification.
+	void (^initialize)(void) = ^{
+		[NSApplication sharedApplication];
+		display->nsapp = [NSApp retain];
+		[NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+		[NSApp activateIgnoringOtherApps:YES];
+		NSRect screenRect = [[NSScreen mainScreen] frame];
 		display->screen_width = (int)screenRect.size.width;
 		display->screen_height = (int)screenRect.size.height;
-	}
-	
-	display->running = false;
+	};
+	if ([NSThread isMainThread])
+		initialize();
+	else
+		dispatch_sync(dispatch_get_main_queue(), initialize);
+
+	// An immediate Quit can happen before the display thread starts.
+	display->running = true;
 	display->window_list = NULL;
 	display->backend_port = -1;
 	display->app_port = -1;
@@ -1120,15 +1096,8 @@ void display_run(struct display* display)
 	if (!display)
 		return;
 	
-	display->running = true;
-	
-	printf("display_run: Starting on background thread (main=%d)\n", [NSThread isMainThread]);
-	
-	// Cosmoe runs on a background thread
-	// NSApp event loop runs on main thread (via NSApplicationMain in macmain.mm)
-	// This function just keeps the Cosmoe thread alive while windows exist
 	int clipboardPollTick = 0;
-	while (display->running) {
+	while (__atomic_load_n(&display->running, __ATOMIC_ACQUIRE)) {
 		@autoreleasepool {
 			if (display->backend_port >= 0)
 				cocoa_process_backend_messages(display->backend_port, display->app_port);
@@ -1152,31 +1121,12 @@ void display_run(struct display* display)
 			usleep(10000); // 10ms
 		}
 	}
-	
-	printf("display_run: Exiting\n");
 }
 
 void display_exit(struct display* display)
 {
-	if (!display)
-		return;
-	
-	display->running = false;
-	
-	@autoreleasepool {
-		[NSApp stop:nil];
-		// Post a dummy event to wake up the event loop
-		NSEvent* event = [NSEvent otherEventWithType:NSEventTypeApplicationDefined
-						    location:NSMakePoint(0, 0)
-					       modifierFlags:0
-						   timestamp:0.0
-						windowNumber:0
-						     context:nil
-						     subtype:0
-						       data1:0
-						       data2:0];
-		[NSApp postEvent:event atStart:YES];
-	}
+	if (display)
+		__atomic_store_n(&display->running, false, __ATOMIC_RELEASE);
 }
 
 void display_flush(struct display* display)

@@ -34,6 +34,9 @@
 	#include <unistd.h>   // For getpid(), fork(), etc. on POSIX
 #endif
 
+#ifdef __APPLE__
+#include <mach/mach_time.h>
+#endif
 #include <errno.h>
 #include <pthread.h>
 #include <signal.h>
@@ -705,6 +708,31 @@ set_thread_priority(thread_id id, int32 priority)
 }
 
 
+// Darwin can coalesce usleep timers by several milliseconds. Use a
+// Mach deadline so closely spaced looper deadlines stay distinct.
+static int
+sleep_for_microseconds(bigtime_t duration)
+{
+#ifdef __APPLE__
+	static const mach_timebase_info_data_t base = [] {
+		mach_timebase_info_data_t info;
+		mach_timebase_info(&info);
+		return info;
+	}();
+	if (duration <= 0)
+		return 0;
+	uint64 ticks = (unsigned __int128)duration * 1000 * base.denom / base.numer;
+	if (mach_wait_until(mach_absolute_time() + ticks) != KERN_SUCCESS) {
+		errno = EINTR;
+		return -1;
+	}
+	return 0;
+#else
+	return usleep((unsigned long)duration);
+#endif
+}
+
+
 // Internal helper: performs the actual sleep with thread state management
 static status_t
 _do_snooze(bigtime_t duration, bool canInterrupt)
@@ -719,7 +747,7 @@ _do_snooze(bigtime_t duration, bool canInterrupt)
 		{
 			thread_table[i].state = B_THREAD_ASLEEP;
 
-			int err = usleep((unsigned long)duration);
+			int err = sleep_for_microseconds(duration);
 
 			thread_table[i].state = B_THREAD_RUNNING;
 
@@ -830,7 +858,7 @@ snooze_until(bigtime_t time, int timeBase)
 			}
 
 			// Sleep for the calculated duration
-			int err = usleep((unsigned long)duration);
+			int err = sleep_for_microseconds(duration);
 
 			thread_table[i].state = B_THREAD_RUNNING;
 

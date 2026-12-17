@@ -1389,6 +1389,10 @@ DirectoryTest::MergedDirectoryCompareTest()
 {
 	const char* testDir1 = testDirname1;
 	string mergedRoot = string(testDir1) + "_merged";
+#ifdef __APPLE__
+	// F_GETPATH returns the physical path of /tmp on macOS.
+	mergedRoot = "/private" + mergedRoot;
+#endif
 	string firstDirectory = mergedRoot + "/first";
 	string secondDirectory = mergedRoot + "/second";
 	string leafName = "shared";

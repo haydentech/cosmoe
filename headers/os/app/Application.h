@@ -131,6 +131,7 @@ private:
 			void				BeginRectTracking(BRect r, bool trackWhole);
 			void				EndRectTracking();
 			status_t			_InitGUIContext();
+	static	void				_ShutdownDisplay();
 			status_t			_ConnectToServer();
 			void				_ReconnectToServer();
 			bool				_QuitAllWindows(bool force);
