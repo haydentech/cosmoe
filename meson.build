@@ -29,6 +29,18 @@ is_windows = build_system == 'windows' or build_system.startswith('msys') or bui
 # ELF platforms that share the POSIX/X11 build path with Linux
 is_elf = is_linux or is_bsd
 
+# FreeBSD base system has its own libbe.so (the boot environment library)
+# in /usr/lib. The runtime linker searches /usr/lib before /usr/local/lib,
+# so Cosmoe binaries would load the wrong libbe.so.  To work around this,
+# we add /usr/local/lib as a RUNPATH.
+bsd_rpath_deps = []
+if is_bsd
+	bsd_rpath_deps = [declare_dependency(link_args: [
+		'-Wl,--enable-new-dtags',
+		'-Wl,-rpath,' + dir_lib,
+	])]
+endif
+
 # Host platform define, matching Haiku's HOST_DEFINES behavior.
 host_platform_defines = []
 if is_linux

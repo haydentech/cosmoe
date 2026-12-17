@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/bin/sh
 
 # -----------------------------------------------------------------------------
 # Start a Cosmoe desktop in a labwc instance
@@ -10,7 +10,7 @@
 #   labwc
 # -----------------------------------------------------------------------------
 
-set -euo pipefail
+set -eu
 
 # Clean up any stale Tracker and Deskbar instances that might be running
 killall Tracker Deskbar 2>/dev/null || true
@@ -18,21 +18,28 @@ killall Tracker Deskbar 2>/dev/null || true
 if ! command -v labwc >/dev/null 2>&1; then
     install_hint="Install labwc using your distribution's package manager"
 
-    if [[ -r /etc/os-release ]]; then
+    if [ -r /etc/os-release ]; then
         . /etc/os-release
         distro_ids="${ID:-} ${ID_LIKE:-}"
-        if [[ "$distro_ids" == *ubuntu* || "$distro_ids" == *debian* ]]; then
-            install_hint+=":\nsudo apt install labwc"
-        elif [[ "$distro_ids" == *fedora* || "$distro_ids" == *rhel* ]]; then
-            install_hint+=":\nsudo dnf install labwc"
-        elif [[ "$distro_ids" == *arch* ]]; then
-            install_hint+=":\nsudo pacman -S labwc"
-        fi
+        case " $distro_ids " in
+            *" ubuntu "*|*" debian "*)
+                install_hint="$install_hint:\nsudo apt install labwc"
+                ;;
+            *" fedora "*|*" rhel "*)
+                install_hint="$install_hint:\nsudo dnf install labwc"
+                ;;
+            *" arch "*)
+                install_hint="$install_hint:\nsudo pacman -S labwc"
+                ;;
+            *" freebsd "*)
+                install_hint="$install_hint:\nsudo pkg install labwc"
+                ;;
+        esac
     fi
 
     echo "labwc is required, but was not found." >&2
     echo >&2
-    echo -e "$install_hint" >&2
+    printf '%b\n' "$install_hint" >&2
     exit 1
 fi
 
@@ -41,81 +48,85 @@ STARTUP_SCRIPT="$(mktemp "${XDG_RUNTIME_DIR:-/tmp}/labwc-startup.XXXXXX")"
 APP_PID_FILE="$(mktemp "${XDG_RUNTIME_DIR:-/tmp}/labwc-app-pids.XXXXXX")"
 
 kill_pid_if_alive() {
-    local pid="$1"
-    local signal="${2:-TERM}"
+    _kill_pid="$1"
+    _kill_signal="${2:-TERM}"
 
-    if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
-        kill "-$signal" "$pid" 2>/dev/null || true
+    if [ -n "$_kill_pid" ] && kill -0 "$_kill_pid" 2>/dev/null; then
+        kill "-$_kill_signal" "$_kill_pid" 2>/dev/null || true
     fi
 }
 
 kill_wayland_processes() {
-    local target_display="$1"
-    local pid
+    _target_display="$1"
+    _pid=
 
-    [[ -n "$target_display" ]] || return 0
+    [ -n "$_target_display" ] || return 0
 
     for env_file in /proc/[0-9]*/environ; do
-        [[ -r "$env_file" ]] || continue
+        [ -r "$env_file" ] || continue
 
-        if ! cat "$env_file" 2>/dev/null | tr '\0' '\n' | grep -qx "WAYLAND_DISPLAY=$target_display"; then
+        if ! cat "$env_file" 2>/dev/null | tr '\0' '\n' | grep -qx "WAYLAND_DISPLAY=$_target_display"; then
             continue
         fi
 
-        pid="${env_file#/proc/}"
-        pid="${pid%/environ}"
+        _pid="${env_file#/proc/}"
+        _pid="${_pid%/environ}"
 
         # Skip our own shell process and avoid noisy failures.
-        [[ "$pid" == "$$" ]] && continue
-        kill_pid_if_alive "$pid" "TERM"
+        [ "$_pid" = "$$" ] && continue
+        kill_pid_if_alive "$_pid" "TERM"
     done
 
     sleep 0.2
 
     for env_file in /proc/[0-9]*/environ; do
-        [[ -r "$env_file" ]] || continue
+        [ -r "$env_file" ] || continue
 
-        if ! cat "$env_file" 2>/dev/null | tr '\0' '\n' | grep -qx "WAYLAND_DISPLAY=$target_display"; then
+        if ! cat "$env_file" 2>/dev/null | tr '\0' '\n' | grep -qx "WAYLAND_DISPLAY=$_target_display"; then
             continue
         fi
 
-        pid="${env_file#/proc/}"
-        pid="${pid%/environ}"
-        [[ "$pid" == "$$" ]] && continue
-        kill_pid_if_alive "$pid" "KILL"
+        _pid="${env_file#/proc/}"
+        _pid="${_pid%/environ}"
+        [ "$_pid" = "$$" ] && continue
+        kill_pid_if_alive "$_pid" "KILL"
     done
 }
 
 cleanup() {
-    local wayland_display=""
+    wayland_display=""
 
-    if [[ -s "$SOCKET_FILE" ]]; then
+    if [ -s "$SOCKET_FILE" ]; then
         wayland_display="$(head -n 1 "$SOCKET_FILE" || true)"
     fi
 
-    if [[ -s "$APP_PID_FILE" ]]; then
+    if [ -s "$APP_PID_FILE" ]; then
         while IFS= read -r pid; do
-            [[ "$pid" =~ ^[0-9]+$ ]] || continue
+            case "$pid" in
+                ''|*[!0-9]*) continue ;;
+            esac
             kill_pid_if_alive "$pid" "TERM"
         done <"$APP_PID_FILE"
     fi
 
-    if [[ -n "${labwc_pid:-}" ]]; then
+    if [ -n "${labwc_pid:-}" ]; then
         kill "$labwc_pid" 2>/dev/null || true
 
-        for _ in {1..20}; do
-            if ! kill -0 "$labwc_pid" 2>/dev/null; then
-                break
-            fi
+        _cleanup_count=0
+        while [ "$_cleanup_count" -lt 20 ] &&
+              kill -0 "$labwc_pid" 2>/dev/null; do
             sleep 0.1
+            _cleanup_count=$((_cleanup_count + 1))
         done
 
         kill -KILL "$labwc_pid" 2>/dev/null || true
     fi
 
-    if [[ -s "$APP_PID_FILE" ]]; then
+    if [ -s "$APP_PID_FILE" ]; then
         while IFS= read -r pid; do
-            [[ "$pid" =~ ^[0-9]+$ ]] || continue
+            case "$pid" in
+                ''|*[!0-9]*) continue ;;
+            esac
             kill_pid_if_alive "$pid" "KILL"
         done <"$APP_PID_FILE"
     fi
@@ -127,9 +138,9 @@ cleanup() {
 trap cleanup EXIT
 
 cat >"$STARTUP_SCRIPT" <<'EOF'
-#!/bin/bash
+#!/bin/sh
 
-set -euo pipefail
+set -eu
 
 printf '%s\n' "${WAYLAND_DISPLAY:-}" >"$LABWC_SOCKET_FILE"
 
@@ -159,8 +170,9 @@ echo "Starting labwc..."
 LABWC_SOCKET_FILE="$SOCKET_FILE" LABWC_APP_PID_FILE="$APP_PID_FILE" labwc -s "$STARTUP_SCRIPT" &
 labwc_pid=$!
 
-for _ in {1..50}; do
-    if [[ -s "$SOCKET_FILE" ]]; then
+_wait_count=0
+while [ "$_wait_count" -lt 50 ]; do
+    if [ -s "$SOCKET_FILE" ]; then
         break
     fi
     if ! kill -0 "$labwc_pid" 2>/dev/null; then
@@ -168,9 +180,10 @@ for _ in {1..50}; do
         wait "$labwc_pid"
     fi
     sleep 0.1
+    _wait_count=$((_wait_count + 1))
 done
 
-if [[ ! -s "$SOCKET_FILE" ]]; then
+if [ ! -s "$SOCKET_FILE" ]; then
     echo "Timed out waiting for labwc to report WAYLAND_DISPLAY" >&2
     exit 1
 fi

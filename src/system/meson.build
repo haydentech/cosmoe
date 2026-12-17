@@ -57,5 +57,5 @@ endif
 
 dep_libroot = declare_dependency(
 	link_with: [lib_libroot],
-	dependencies: deps_libroot + libroot_extra_deps,
+	dependencies: deps_libroot + libroot_extra_deps + bsd_rpath_deps,
 )

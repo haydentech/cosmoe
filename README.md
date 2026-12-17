@@ -11,10 +11,9 @@ Questions?  Suggestions?  Want to contribute?
 WHAT IS COSMOE
 --------------
 Cosmoe is a C++ library that allows developers to build rich, easy-to-code apps using
-the elegant BeOS API.  You can target Linux (both X11 & Wayland), MacOS, Windows, and
-Haiku with one codebase.  Proof-of-concept code exists for compiling on BSD.  When
-targeting MacOS, you can choose a Mac-native menubar or Cosmoe-native in-window menus
-with a simple compile-time flag.
+the elegant BeOS API.  You can target Linux (both X11 & Wayland), MacOS, Windows,
+FreeBSD (both X11 & Wayland), and Haiku with one codebase.  When targeting MacOS or
+Windows, you get OS-native menus (which you can opt out of easily, if you so choose).
 
 Cosmoe descends from the Haiku operating system, which itself is an open-source
 re-implementation of BeOS.  Whereas Haiku is a standalone operating system, Cosmoe
@@ -50,6 +49,7 @@ Cosmoe has been compiled and successfully tested under the following operating s
  - macOS 14 and 15
  - WINE 9.0
  - Windows 11
+ - FreeBSD 14.4
 
 ### Linux Prerequisites
 
@@ -87,6 +87,14 @@ xcode-select --install
 
 # Install build dependencies
 brew install meson ninja pkg-config cairo pango libpng jpeg-turbo webp icu4c freetype fontconfig glib
+```
+
+### BSD Prerequisites
+
+Under FreeBSD 14.4, prerequisites can be installed with:
+
+```sh
+sudo pkg install labwc bzip2 libxkbcommon icu pango pkgconf gmake
 ```
 
 ### Windows Prerequisites
@@ -130,6 +138,13 @@ does the compilation there.  You may notice this volume mounted in the Finder.
 
 Command-line programs are installed to `/usr/local/bin` and graphical programs are installed to
 `/usr/local/Applications`.  Fonts are installed to `~/Library/Fonts/Cosmoe`.
+
+
+BSD BUILD
+---------
+
+The BSD build and install is performed with ```gmake``` and ```gmake install```.
+By default, is is installed to /usr/local so that it doesn't collide with BSD's own libbe.so.
 
 
 WINDOWS BUILD
