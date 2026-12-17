@@ -1,5 +1,5 @@
 /*
- * Copyright 2007-2024, Haiku, Inc. All Rights Reserved.
+ * Copyright 2007-2026, Haiku, Inc. All rights reserved.
  * Distributed under the terms of the MIT License.
  */
 #ifndef _BE_BUILD_H
@@ -107,9 +107,9 @@
 #define __has_builtin(x) 0
 #endif
 
+
 #define B_DEFINE_SYMBOL_VERSION(function, versionedSymbol)	\
 	__asm__(".symver " function "," versionedSymbol)
-
 
 #ifdef __cplusplus
 #	define B_DEFINE_WEAK_ALIAS(name, alias_name)	\

@@ -14,6 +14,7 @@
 #include <MenuItem.h>
 #include <Message.h>
 #include <Messenger.h>
+#include <Resources.h>
 #include <Roster.h>
 #include <Window.h>
 
@@ -34,6 +35,8 @@
 namespace {
 
 const uint32 kMsgInvokeNativeMenu = 'nMnI';
+const type_code kNativeMenusResourceType = 'CNMN';
+const char* const kNativeMenusResourceName = "native_menus";
 
 struct NativeMenuEntryStorage {
 	std::string label;
@@ -93,6 +96,28 @@ parse_bool_env(const char* value, bool& parsed)
 	}
 
 	return false;
+}
+
+
+bool
+app_native_menus_resource_setting(bool& enabled)
+{
+	BResources* resources = BApplication::AppResources();
+	if (resources == NULL)
+		return false;
+
+	size_t size = 0;
+	const char* data = static_cast<const char*>(resources->LoadResource(
+		kNativeMenusResourceType, kNativeMenusResourceName, &size));
+	if (data == NULL || size == 0)
+		return false;
+
+	size_t length = 0;
+	while (length < size && data[length] != '\0')
+		length++;
+
+	std::string value(data, length);
+	return parse_bool_env(value.c_str(), enabled);
 }
 
 
@@ -238,18 +263,20 @@ namespace BPrivate {
 bool
 app_requests_native_menus()
 {
-	bool envValue;
-	if (parse_bool_env(getenv("COSMOE_NATIVE_MENUS"), envValue))
-		return envValue;
+	bool value;
+	if (parse_bool_env(getenv("COSMOE_NATIVE_MENUS"), value))
+		return value;
 
 	if (be_app == NULL)
 		return false;
 
-	app_info info;
-	if (be_app->GetAppInfo(&info) != B_OK)
-		return false;
+	// Per-app opt-out: a resource with type 'CNMN', name "native_menus",
+	// and value "off" (or 0/false/no). Native menus are on by default.
+	// resource(1, "native_menus") #'CNMN' "off";
+	if (app_native_menus_resource_setting(value))
+		return value;
 
-	return (info.flags & B_NATIVE_MENUS) != 0;
+	return true;
 }
 
 
