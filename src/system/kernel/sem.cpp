@@ -50,6 +50,13 @@ don't queue their waiters, which let it.
 // Still waiting; otherwise the result of the wait
 #define SEM_WAITING 1
 
+// A wait_for_objects() caller watching a semaphore, on its stack: a byte is
+// written to fd when the semaphore is released or deleted
+struct sem_watcher {
+	sem_watcher* next;
+	int fd;
+};
+
 // A thread blocked in acquire_sem_etc(), on its own stack
 struct sem_waiter {
 	sem_waiter* next;
@@ -71,6 +78,7 @@ struct cosmoe_sem {
 	int64 waiting_count;	// the count they wait for, together
 	int64 granted_count;	// grants not yet returned from acquire
 	uint64 generation;
+	sem_watcher* watchers;
 };
 
 static struct cosmoe_sem sem_table[MAX_SEMS];
@@ -105,6 +113,21 @@ dequeue_waiter(cosmoe_sem& sem, sem_waiter* waiter)
 	waiter->next = waiter->previous = NULL;
 	sem.waiter_count--;
 	sem.waiting_count -= waiter->count;
+}
+
+
+// Call with sem_table_lock held
+static void
+notify_watchers(cosmoe_sem& sem)
+{
+#ifndef _WIN32
+	for (sem_watcher* watcher = sem.watchers; watcher != NULL;
+			watcher = watcher->next) {
+		char byte = 0;
+		// Full means it's already awake
+		(void)write(watcher->fd, &byte, 1);
+	}
+#endif
 }
 
 
@@ -160,6 +183,7 @@ sem_id create_sem_etc(int32 count,
 	sem.waiting_count = 0;
 	sem.granted_count = 0;
 	sem.generation++;
+	sem.watchers = NULL;
 	if (name) {
 		strncpy(sem.name, name, B_OS_NAME_LENGTH - 1);
 		sem.name[B_OS_NAME_LENGTH - 1] = '\0';
@@ -213,6 +237,8 @@ status_t delete_sem_etc(sem_id id,
 		waiter->status = B_BAD_SEM_ID;
 		pthread_cond_signal(&waiter->condition);
 	}
+	notify_watchers(sem);
+	sem.watchers = NULL;
 
 	pthread_mutex_unlock(&sem_table_lock);
 
@@ -250,6 +276,8 @@ sem_wait_cancelled(void* data)
 		sem.granted_count -= waiter->count;
 		sem.count += waiter->count;
 		wake_waiters(sem);
+		if (sem.count > 0)
+			notify_watchers(sem);
 	}
 	pthread_mutex_unlock(&sem_table_lock);
 	pthread_cond_destroy(&waiter->condition);
@@ -409,6 +437,8 @@ release_sem_etc(sem_id id, int32 count, uint32 flags)
 
 	sem.count += (int32)releaseCount;
 	wake_waiters(sem);
+	if (sem.count > 0)
+		notify_watchers(sem);
 
 	pthread_mutex_unlock(&sem_table_lock);
 
@@ -639,3 +669,170 @@ int dump_sem_info(int argc, char **argv)
 
 	return 0;
 }
+
+
+#ifndef _WIN32
+
+#include <fcntl.h>
+#include <poll.h>
+
+#include <vector>
+
+
+// Watches the semaphores in infos (fd is written when one changes), or
+// stops watching them.
+static void
+watch_sems(object_wait_info* infos, int count, sem_watcher* watchers, int fd,
+	bool watch)
+{
+	pthread_mutex_lock(&sem_table_lock);
+	for (int i = 0; i < count; i++) {
+		sem_id id = infos[i].object;
+		if (infos[i].type != B_OBJECT_TYPE_SEMAPHORE || id < 0
+			|| id >= MAX_SEMS || !sem_table[id].in_use)
+			continue;
+		cosmoe_sem& sem = sem_table[id];
+		if (watch) {
+			watchers[i].fd = fd;
+			watchers[i].next = sem.watchers;
+			sem.watchers = &watchers[i];
+			continue;
+		}
+		// Deleting the semaphore emptied its list (and the slot may be
+		// another semaphore now): only unlink what's still there
+		for (sem_watcher** link = &sem.watchers; *link != NULL;
+				link = &(*link)->next) {
+			if (*link == &watchers[i]) {
+				*link = watchers[i].next;
+				break;
+			}
+		}
+	}
+	pthread_mutex_unlock(&sem_table_lock);
+}
+
+
+ssize_t
+wait_for_objects(object_wait_info* infos, int numInfos)
+{
+	return wait_for_objects_etc(infos, numInfos, 0, 0);
+}
+
+
+// Semaphores and file descriptors: one poll() on the descriptors and a pipe
+// that releasing or deleting a watched semaphore writes to.
+// shortcut: ports and threads are reported B_EVENT_INVALID; add them when
+// something waits on one.
+ssize_t
+wait_for_objects_etc(object_wait_info* infos, int numInfos, uint32 flags,
+	bigtime_t timeout)
+{
+	if (infos == NULL || numInfos <= 0)
+		return B_BAD_VALUE;
+
+	int wake[2];
+	if (pipe(wake) != 0)
+		return B_ERROR;
+	fcntl(wake[0], F_SETFL, O_NONBLOCK);
+	fcntl(wake[1], F_SETFL, O_NONBLOCK);
+
+	std::vector<uint16> wanted(numInfos);
+	std::vector<sem_watcher> watchers(numInfos);
+	for (int i = 0; i < numInfos; i++)
+		wanted[i] = infos[i].events;
+	watch_sems(infos, numInfos, watchers.data(), wake[1], true);
+
+	bool forever = (flags & (B_RELATIVE_TIMEOUT | B_ABSOLUTE_TIMEOUT)) == 0;
+	bigtime_t deadline = (flags & B_ABSOLUTE_TIMEOUT) != 0
+		? timeout : system_time() + timeout;
+
+	const uint16 kAlways = B_EVENT_INVALID | B_EVENT_ERROR
+		| B_EVENT_DISCONNECTED;
+	std::vector<pollfd> fds(numInfos + 1);
+	ssize_t ready;
+	for (;;) {
+		ready = 0;
+		for (int i = 0; i < numInfos; i++) {
+			infos[i].events = 0;
+			fds[i].fd = -1;
+			fds[i].events = 0;
+			fds[i].revents = 0;
+			if (infos[i].type == B_OBJECT_TYPE_SEMAPHORE) {
+				int32 count;
+				if (get_sem_count(infos[i].object, &count) != B_OK)
+					infos[i].events = B_EVENT_INVALID;
+				else if (count > 0)
+					infos[i].events = wanted[i] & B_EVENT_ACQUIRE_SEMAPHORE;
+			} else if (infos[i].type == B_OBJECT_TYPE_FD) {
+				fds[i].fd = infos[i].object;
+				if (wanted[i] & B_EVENT_READ)
+					fds[i].events |= POLLIN;
+				if (wanted[i] & B_EVENT_WRITE)
+					fds[i].events |= POLLOUT;
+				if (wanted[i] & B_EVENT_PRIORITY_READ)
+					fds[i].events |= POLLPRI;
+			} else
+				infos[i].events = B_EVENT_INVALID;
+			if (infos[i].events != 0)
+				ready++;
+		}
+		fds[numInfos].fd = wake[0];
+		fds[numInfos].events = POLLIN;
+		fds[numInfos].revents = 0;
+
+		int wait = -1;
+		if (ready > 0)
+			wait = 0;
+		else if (!forever) {
+			bigtime_t left = deadline - system_time();
+			wait = left > 0 ? (int)((left + 999) / 1000) : 0;
+		}
+		int polled = poll(fds.data(), fds.size(), wait);
+		if (polled < 0) {
+			if (errno == EINTR) {
+				ready = B_INTERRUPTED;
+				break;
+			}
+			ready = B_ERROR;
+			break;
+		}
+		for (int i = 0; i < numInfos; i++) {
+			short revents = fds[i].revents;
+			if (fds[i].fd < 0 || revents == 0)
+				continue;
+			uint16 events = 0;
+			if (revents & POLLIN)
+				events |= B_EVENT_READ;
+			if (revents & POLLOUT)
+				events |= B_EVENT_WRITE;
+			if (revents & POLLPRI)
+				events |= B_EVENT_PRIORITY_READ;
+			if (revents & POLLERR)
+				events |= B_EVENT_ERROR;
+			if (revents & POLLHUP)
+				events |= B_EVENT_DISCONNECTED;
+			if (revents & POLLNVAL)
+				events |= B_EVENT_INVALID;
+			infos[i].events = events & (wanted[i] | kAlways);
+			if (infos[i].events != 0)
+				ready++;
+		}
+		if (ready > 0)
+			break;
+		if (!forever && system_time() >= deadline) {
+			ready = timeout == 0 ? B_WOULD_BLOCK : B_TIMED_OUT;
+			break;
+		}
+		// A semaphore was released (maybe taken again since): look again
+		char drain[64];
+		while (read(wake[0], drain, sizeof(drain)) > 0)
+			;
+	}
+
+	watch_sems(infos, numInfos, watchers.data(), wake[1], false);
+	close(wake[0]);
+	close(wake[1]);
+	return ready;
+}
+
+#endif	// !_WIN32
