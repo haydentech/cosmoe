@@ -19,7 +19,7 @@
 
 #include <vector>
 
-#ifdef __linux__
+#if defined(__linux__) || defined(HAIKU_HOST_PLATFORM_BSD)
 #include <map>
 #include <string>
 #include <sys/wait.h>
@@ -51,7 +51,7 @@
 #include <TextView.h>
 #include <Window.h>
 
-#ifdef __linux__
+#if defined(__linux__) || defined(HAIKU_HOST_PLATFORM_BSD)
 #include <Keymap.h>
 #endif
 
@@ -117,10 +117,10 @@ static std::vector<BControlLook*> sRetiredControlLooks;
 typedef BControlLook* (*instantiate_control_look_func)(image_id id);
 
 
-#ifdef __linux__
+#if defined(__linux__) || defined(HAIKU_HOST_PLATFORM_BSD)
 namespace {
 
-struct LinuxXkbNames {
+struct XkbNames {
 	std::string rules;
 	std::string model;
 	std::string layout;
@@ -159,13 +159,13 @@ read_command_output(const char* command, std::string& output)
 
 
 static bool
-get_current_xkb_names(LinuxXkbNames& names)
+get_current_xkb_names(XkbNames& names)
 {
 	std::string output;
 	if (!read_command_output("setxkbmap -query 2>/dev/null", output))
 		return false;
 
-	names = LinuxXkbNames();
+	names = XkbNames();
 	std::string::size_type start = 0;
 	while (start < output.size()) {
 		const std::string::size_type end = output.find('\n', start);
@@ -197,7 +197,7 @@ get_current_xkb_names(LinuxXkbNames& names)
 
 
 static bool
-get_backend_xkb_names(LinuxXkbNames& names)
+get_backend_xkb_names(XkbNames& names)
 {
 	char* layout = NULL;
 	char* variant = NULL;
@@ -214,7 +214,7 @@ get_backend_xkb_names(LinuxXkbNames& names)
 		return false;
 	}
 
-	names = LinuxXkbNames();
+	names = XkbNames();
 	names.rules = "evdev";
 	names.layout = layout;
 	if (variant != NULL)
@@ -459,10 +459,9 @@ assign_linux_modifier_keys(key_map* builtMap, xkb_keymap* xkbKeymap,
 
 
 static bool
-linux_build_key_map(key_map** map, char** key_buffer,
-	ssize_t* key_buffer_size)
+_build_key_map(key_map** map, char** key_buffer, ssize_t* key_buffer_size)
 {
-	LinuxXkbNames names;
+	XkbNames names;
 	if (!get_backend_xkb_names(names) && !get_current_xkb_names(names))
 		return false;
 
@@ -1317,8 +1316,15 @@ get_key_map(key_map **map, char **key_buffer)
 void
 _get_key_map(key_map **map, char **key_buffer, ssize_t *key_buffer_size)
 {
-#ifdef __linux__
-	if (linux_build_key_map(map, key_buffer, key_buffer_size))
+	if (map != NULL)
+		*map = NULL;
+	if (key_buffer != NULL)
+		*key_buffer = NULL;
+	if (key_buffer_size != NULL)
+		*key_buffer_size = 0;
+
+#if defined(__linux__) || defined(HAIKU_HOST_PLATFORM_BSD)
+	if (_build_key_map(map, key_buffer, key_buffer_size))
 		return;
 #endif
 }
@@ -1341,7 +1347,7 @@ get_modifier_key(uint32 modifier, uint32 *key)
 	if (key == NULL)
 		return B_BAD_VALUE;
 
-#ifdef __linux__
+#if defined(__linux__) || defined(HAIKU_HOST_PLATFORM_BSD)
 	BKeymap keymap;
 	status_t status = keymap.SetToCurrent();
 	if (status != B_OK)
@@ -1524,7 +1530,7 @@ run_be_about()
         SW_SHOWNORMAL
     );
 
-#else // Linux & Mac
+#else // Linux, BSD, and Mac
 
 	// TODO: support finding the install root, instead of assuming /usr/local
 

@@ -13,7 +13,7 @@
 
 #include <new>
 
-#ifdef __linux__
+#if defined(__linux__) || defined(HAIKU_HOST_PLATFORM_BSD)
 #include <pthread.h>
 #include <OS.h>
 #endif
@@ -49,14 +49,14 @@ static const uint32 kModifierKeys = B_SHIFT_KEY | B_CAPS_LOCK | B_CONTROL_KEY
 	| B_OPTION_KEY | B_COMMAND_KEY | B_MENU_KEY;
 
 
-#ifdef __linux__
-static pthread_mutex_t sLinuxKeymapCacheLock = PTHREAD_MUTEX_INITIALIZER;
-static key_map sLinuxCachedKeymap;
-static char* sLinuxCachedChars = NULL;
-static uint32 sLinuxCachedCharsSize = 0;
-static bigtime_t sLinuxKeymapCacheTime = 0;
-static bool sLinuxKeymapCacheValid = false;
-static const bigtime_t kLinuxKeymapCacheLifetime = 100000;
+#if defined(__linux__) || defined(HAIKU_HOST_PLATFORM_BSD)
+static pthread_mutex_t sKeymapCacheLock = PTHREAD_MUTEX_INITIALIZER;
+static key_map sCachedKeymap;
+static char* sCachedChars = NULL;
+static uint32 sCachedCharsSize = 0;
+static bigtime_t sKeymapCacheTime = 0;
+static bool sKeymapCacheValid = false;
+static const bigtime_t kKeymapCacheLifetime = 100000;
 #endif
 
 
@@ -132,7 +132,7 @@ BKeymap::SetTo(BDataIO& stream)
 status_t
 BKeymap::SetToCurrent()
 {
-	#if defined(__linux__)
+	#if defined(__linux__) || defined(HAIKU_HOST_PLATFORM_BSD)
 	key_map* keys = NULL;
 	char* chars = NULL;
 	ssize_t charsSize = 0;
@@ -142,14 +142,14 @@ BKeymap::SetToCurrent()
 	fChars = NULL;
 	fCharsSize = 0;
 
-	pthread_mutex_lock(&sLinuxKeymapCacheLock);
-	if (!sLinuxKeymapCacheValid
-		|| now - sLinuxKeymapCacheTime > kLinuxKeymapCacheLifetime) {
+	pthread_mutex_lock(&sKeymapCacheLock);
+	if (!sKeymapCacheValid
+		|| now - sKeymapCacheTime > kKeymapCacheLifetime) {
 		_get_key_map(&keys, &chars, &charsSize);
 		if (keys == NULL || chars == NULL || charsSize < 0) {
 			free(keys);
 			free(chars);
-			pthread_mutex_unlock(&sLinuxKeymapCacheLock);
+			pthread_mutex_unlock(&sKeymapCacheLock);
 			return B_ERROR;
 		}
 
@@ -157,32 +157,32 @@ BKeymap::SetToCurrent()
 		if (cachedChars == NULL) {
 			free(keys);
 			free(chars);
-			pthread_mutex_unlock(&sLinuxKeymapCacheLock);
+			pthread_mutex_unlock(&sKeymapCacheLock);
 			return B_NO_MEMORY;
 		}
 
 		memcpy(cachedChars, chars, charsSize);
-		delete[] sLinuxCachedChars;
-		sLinuxCachedChars = cachedChars;
-		sLinuxCachedCharsSize = (uint32)charsSize;
-		sLinuxCachedKeymap = *keys;
-		sLinuxKeymapCacheTime = now;
-		sLinuxKeymapCacheValid = true;
+		delete[] sCachedChars;
+		sCachedChars = cachedChars;
+		sCachedCharsSize = (uint32)charsSize;
+		sCachedKeymap = *keys;
+		sKeymapCacheTime = now;
+		sKeymapCacheValid = true;
 
 		free(keys);
 		free(chars);
 	}
 
-	memcpy(&fKeys, &sLinuxCachedKeymap, sizeof(fKeys));
-	fChars = new (std::nothrow) char[sLinuxCachedCharsSize];
+	memcpy(&fKeys, &sCachedKeymap, sizeof(fKeys));
+	fChars = new (std::nothrow) char[sCachedCharsSize];
 	if (fChars == NULL) {
-		pthread_mutex_unlock(&sLinuxKeymapCacheLock);
+		pthread_mutex_unlock(&sKeymapCacheLock);
 		return B_NO_MEMORY;
 	}
 
-	memcpy(fChars, sLinuxCachedChars, sLinuxCachedCharsSize);
-	fCharsSize = sLinuxCachedCharsSize;
-	pthread_mutex_unlock(&sLinuxKeymapCacheLock);
+	memcpy(fChars, sCachedChars, sCachedCharsSize);
+	fCharsSize = sCachedCharsSize;
+	pthread_mutex_unlock(&sKeymapCacheLock);
 
 	return B_OK;
 	#elif defined(HAIKU_TARGET_PLATFORM_HAIKU)
