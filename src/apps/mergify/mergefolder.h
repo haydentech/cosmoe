@@ -34,9 +34,14 @@ public:
 			void		SwapPanes();
 			bool		CanCopyFromSide(int32 side) const;
 			bool		CopyFromSide(int32 side);
+			void		ShowContextMenu(int32 side, BPoint screenWhere);
 
 private:
 	bool				_IsChangedFile(int32 index) const;
+	bool				_HasSelectedItems(int32 side) const;
+	bool				_CopySelection(int32 side);
+	void				_CopyPathsToClipboard(int32 side);
+	void				_OpenContainingFolder(int32 side);
 	void				_UpdateNavigationState();
 	void				_LoadComparison();
 	void				_UpdateTabLabel();

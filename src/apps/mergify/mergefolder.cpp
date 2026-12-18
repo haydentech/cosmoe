@@ -16,8 +16,10 @@
 #include <string>
 #include <vector>
 
+#include <Application.h>
 #include <AppFileInfo.h>
 #include <Bitmap.h>
+#include <Clipboard.h>
 #include <ControlLook.h>
 #include <Directory.h>
 #include <Entry.h>
@@ -28,9 +30,11 @@
 #include <IconUtils.h>
 #include <LayoutBuilder.h>
 #include <Message.h>
+#include <MenuItem.h>
 #include <MessageFilter.h>
 #include <Messenger.h>
 #include <Path.h>
+#include <PopUpMenu.h>
 #include <ScrollBar.h>
 #include <ScrollView.h>
 #include <SplitView.h>
@@ -39,6 +43,8 @@
 #include <TextControl.h>
 #include <View.h>
 #include <sys/stat.h>
+
+#include <tracker_private.h>
 
 #ifdef __HAIKU__
 extern status_t
@@ -56,6 +62,8 @@ const uint32 LOAD_DIRECTORY = 'LdDr';
 const uint32 OPEN_LEFT_FILE = 'OpLf';
 const uint32 OPEN_RIGHT_FILE = 'OpRt';
 const uint32 UPDATE_OVERVIEW_MAPS = 'UpOv';
+const uint32 COPY_PATH_TO_CLIPBOARD = 'CpPt';
+const uint32 OPEN_CONTAINING_FOLDER = 'OpCf';
 
 
 class MergeOutlineItem : public BIconStringItem {
@@ -153,9 +161,10 @@ class SynchronizedOutlineListView : public BIconOutlineListView {
 public:
 	SynchronizedOutlineListView(const char* name)
 		:
-		BIconOutlineListView(name),
+		BIconOutlineListView(name, B_MULTIPLE_SELECTION_LIST),
 		fOther(NULL),
-		fOverviewOwner(NULL),
+		fOwner(NULL),
+		fSide(0),
 		fSyncing(false)
 	{
 	}
@@ -165,16 +174,45 @@ public:
 		fOther = other;
 	}
 
-	void SetOverviewOwner(MergeFolderView* owner)
+	void SetOwner(MergeFolderView* owner, int32 side)
 	{
-		fOverviewOwner = owner;
+		fOwner = owner;
+		fSide = side;
+	}
+
+	void MouseDown(BPoint where) override
+	{
+		BMessage* message = Window() != NULL ? Window()->CurrentMessage() : NULL;
+		int32 buttons = 0;
+		if (message == NULL
+			|| message->FindInt32("buttons", &buttons) != B_OK) {
+			buttons = B_PRIMARY_MOUSE_BUTTON;
+		}
+		if ((buttons & B_SECONDARY_MOUSE_BUTTON) == 0) {
+			BIconOutlineListView::MouseDown(where);
+			return;
+		}
+
+		MakeFocus();
+		int32 index = IndexOf(where);
+		if (index < 0)
+			return;
+
+		if (!IsItemSelected(index)) {
+			DeselectAll();
+			Select(index);
+		}
+		BPoint screenWhere = ConvertToScreen(where);
+		if (fOwner != NULL)
+			fOwner->ShowContextMenu(fSide, screenWhere);
+		MakeFocus();
 	}
 
 	void ExpandOrCollapse(BListItem* item, bool expand) override
 	{
 		BOutlineListView::ExpandOrCollapse(item, expand);
-		if (fOverviewOwner != NULL)
-			fOverviewOwner->RequestOverviewUpdate();
+		if (fOwner != NULL)
+			fOwner->RequestOverviewUpdate();
 		if (fOther == NULL || fSyncing)
 			return;
 
@@ -190,15 +228,15 @@ public:
 	void FrameResized(float width, float height) override
 	{
 		BIconOutlineListView::FrameResized(width, height);
-		if (fOverviewOwner != NULL)
-			fOverviewOwner->UpdateOverviewViewport();
+		if (fOwner != NULL)
+			fOwner->UpdateOverviewViewport();
 	}
 
 	void ScrollTo(BPoint where) override
 	{
 		BIconOutlineListView::ScrollTo(where);
-		if (fOverviewOwner != NULL)
-			fOverviewOwner->UpdateOverviewViewport();
+		if (fOwner != NULL)
+			fOwner->UpdateOverviewViewport();
 		if (fOther == NULL || fSyncing || fOther->fSyncing)
 			return;
 
@@ -221,16 +259,19 @@ public:
 		if (fSyncing || (fOther != NULL && fOther->fSyncing))
 			return;
 		if (fOther != NULL) {
-			MergeOutlineItem* selected
-				= dynamic_cast<MergeOutlineItem*>(ItemAt(CurrentSelection()));
 			fSyncing = true;
-			if (selected == NULL)
-				fOther->DeselectAll();
-			else {
+			fOther->DeselectAll();
+			for (int32 i = 0; i < CountItems(); i++) {
+				if (!IsItemSelected(i))
+					continue;
+				MergeOutlineItem* selected
+					= dynamic_cast<MergeOutlineItem*>(ItemAt(i));
+				if (selected == NULL)
+					continue;
 				BListItem* peer = fOther->FindItem(selected->RelativePath());
 				int32 index = fOther->IndexOf(peer);
 				if (index >= 0)
-					fOther->Select(index);
+					fOther->Select(index, true);
 			}
 			fSyncing = false;
 		}
@@ -274,7 +315,8 @@ private:
 	}
 
 	SynchronizedOutlineListView* fOther;
-	MergeFolderView* fOverviewOwner;
+	MergeFolderView* fOwner;
+	int32 fSide;
 	bool fSyncing;
 };
 
@@ -1127,7 +1169,7 @@ MergeFolderView::AttachedToWindow()
 		SynchronizedOutlineListView* list
 			= dynamic_cast<SynchronizedOutlineListView*>(fLists[side]);
 		if (list != NULL)
-			list->SetOverviewOwner(this);
+			list->SetOwner(this, side);
 	}
 	UpdateOverviewMaps();
 	RequestOverviewUpdate();
@@ -1344,6 +1386,22 @@ MergeFolderView::HasDifferences() const
 
 
 bool
+MergeFolderView::_HasSelectedItems(int32 side) const
+{
+	if (side < 0 || side > 1 || fLists[side] == NULL)
+		return false;
+	BIconOutlineListView* list = fLists[side];
+	for (int32 i = 0; i < list->CountItems(); i++) {
+		if (!list->IsItemSelected(i))
+			continue;
+		if (dynamic_cast<MergeOutlineItem*>(list->ItemAt(i)) != NULL)
+			return true;
+	}
+	return false;
+}
+
+
+bool
 MergeFolderView::CanCopyFromSide(int32 side) const
 {
 	if (side < 0 || side > 1 || fLists[side] == NULL
@@ -1358,9 +1416,7 @@ MergeFolderView::CanCopyFromSide(int32 side) const
 	}
 	if (Window() == NULL || Window()->CurrentFocus() != fLists[side])
 		return false;
-	int32 selection = fLists[side]->FullListCurrentSelection();
-	return selection >= 0
-		&& fLists[side]->FullListItemAt(selection) != NULL;
+	return _HasSelectedItems(side);
 }
 
 
@@ -1371,40 +1427,263 @@ MergeFolderView::CopyFromSide(int32 side)
 		fprintf(stderr, "No focused folder selection to copy\n");
 		return false;
 	}
+	return _CopySelection(side);
+}
 
-	int32 selection = fLists[side]->FullListCurrentSelection();
-	MergeOutlineItem* selected = dynamic_cast<MergeOutlineItem*>(
-		fLists[side]->FullListItemAt(selection));
-	if (selected == NULL)
+
+bool
+MergeFolderView::_CopySelection(int32 side)
+{
+	if (side < 0 || side > 1 || fLists[side] == NULL
+		|| fFolderFields[0] == NULL || fFolderFields[1] == NULL) {
 		return false;
-
-	BPath sourcePath(fFolderFields[side]->Text());
-	status_t status = sourcePath.InitCheck();
-	if (status == B_OK)
-		status = sourcePath.Append(selected->RelativePath().String());
-	BPath destinationPath(fFolderFields[1 - side]->Text());
-	if (status == B_OK)
-		status = destinationPath.InitCheck();
-	if (status == B_OK)
-		status = destinationPath.Append(selected->RelativePath().String());
-	if (status != B_OK) {
-		fprintf(stderr, "Unable to resolve folder copy paths: %d\n", status);
+	}
+	const char* sourceRoot = fFolderFields[side]->Text();
+	const char* destinationRoot = fFolderFields[1 - side]->Text();
+	if (sourceRoot == NULL || sourceRoot[0] == '\0' || destinationRoot == NULL
+		|| destinationRoot[0] == '\0' || !_HasSelectedItems(side)) {
 		return false;
 	}
 
-	status = CopyEntry(sourcePath.Path(), destinationPath.Path());
-	if (status != B_OK) {
-		fprintf(stderr, "Unable to copy '%s' to '%s': %d\n",
-			sourcePath.Path(), destinationPath.Path(), status);
-		return false;
+	BIconOutlineListView* list = fLists[side];
+	bool success = true;
+	std::vector<BString> copied;
+	for (int32 i = 0; i < list->CountItems(); i++) {
+		if (!list->IsItemSelected(i))
+			continue;
+		MergeOutlineItem* selected
+			= dynamic_cast<MergeOutlineItem*>(list->ItemAt(i));
+		if (selected == NULL)
+			continue;
+
+		BPath sourcePath(sourceRoot);
+		status_t status = sourcePath.InitCheck();
+		if (status == B_OK)
+			status = sourcePath.Append(selected->RelativePath().String());
+		BPath destinationPath(destinationRoot);
+		if (status == B_OK)
+			status = destinationPath.InitCheck();
+		if (status == B_OK)
+			status = destinationPath.Append(selected->RelativePath().String());
+		if (status != B_OK) {
+			fprintf(stderr, "Unable to resolve folder copy paths: %d\n",
+				status);
+			success = false;
+			continue;
+		}
+
+		status = CopyEntry(sourcePath.Path(), destinationPath.Path());
+		if (status != B_OK) {
+			fprintf(stderr, "Unable to copy '%s' to '%s': %d\n",
+				sourcePath.Path(), destinationPath.Path(), status);
+			success = false;
+			continue;
+		}
+		copied.push_back(selected->RelativePath());
 	}
 
-	SetCopiedAppearance(fLists[0], selected->RelativePath());
-	SetCopiedAppearance(fLists[1], selected->RelativePath());
+	for (size_t i = 0; i < copied.size(); i++) {
+		SetCopiedAppearance(fLists[0], copied[i]);
+		SetCopiedAppearance(fLists[1], copied[i]);
+	}
 	UpdateOverviewMaps();
 	RequestOverviewUpdate();
 	_UpdateNavigationState();
-	return true;
+	return success;
+}
+
+
+void
+MergeFolderView::ShowContextMenu(int32 side, BPoint screenWhere)
+{
+	if (side < 0 || side > 1 || fLists[side] == NULL
+		|| fFolderFields[0] == NULL || fFolderFields[1] == NULL) {
+		return;
+	}
+	const char* sourceRoot = fFolderFields[side]->Text();
+	const char* destinationRoot = fFolderFields[1 - side]->Text();
+	bool hasSourceRoot = sourceRoot != NULL && sourceRoot[0] != '\0';
+	bool hasDestinationRoot = destinationRoot != NULL
+		&& destinationRoot[0] != '\0';
+	bool hasSelection = _HasSelectedItems(side);
+
+	BPopUpMenu* menu = new BPopUpMenu("folder_item_context_menu", false,
+		false);
+	BMenuItem* copyItem = new BMenuItem(
+		side == 0 ? "Copy to Right" : "Copy to Left",
+		new BMessage(side == 0 ? MOVE_RIGHT : MOVE_LEFT));
+	copyItem->SetEnabled(hasSelection && hasSourceRoot
+		&& hasDestinationRoot);
+	menu->AddItem(copyItem);
+	menu->AddSeparatorItem();
+	BMenuItem* copyPathItem = new BMenuItem("Copy path to clipboard",
+		new BMessage(COPY_PATH_TO_CLIPBOARD));
+	copyPathItem->SetEnabled(hasSelection && hasSourceRoot);
+	menu->AddItem(copyPathItem);
+	BMenuItem* openItem = new BMenuItem("Open containing folder",
+		new BMessage(OPEN_CONTAINING_FOLDER));
+	openItem->SetEnabled(hasSelection && hasSourceRoot);
+	menu->AddItem(openItem);
+
+	BMenuItem* chosen = menu->Go(screenWhere, false, true, false);
+	if (chosen != NULL && chosen->Message() != NULL) {
+		switch (chosen->Message()->what) {
+			case MOVE_LEFT:
+			case MOVE_RIGHT:
+			{
+				int32 sourceSide = chosen->Message()->what == MOVE_RIGHT
+					? 0 : 1;
+				_CopySelection(sourceSide);
+				break;
+			}
+			case COPY_PATH_TO_CLIPBOARD:
+				_CopyPathsToClipboard(side);
+				break;
+			case OPEN_CONTAINING_FOLDER:
+				_OpenContainingFolder(side);
+				break;
+			default:
+				break;
+		}
+	}
+	delete menu;
+}
+
+
+void
+MergeFolderView::_CopyPathsToClipboard(int32 side)
+{
+	if (side < 0 || side > 1 || fLists[side] == NULL
+		|| fFolderFields[side] == NULL) {
+		return;
+	}
+	const char* root = fFolderFields[side]->Text();
+	if (root == NULL || root[0] == '\0')
+		return;
+
+	BIconOutlineListView* list = fLists[side];
+	BString paths;
+	bool first = true;
+	for (int32 i = 0; i < list->CountItems(); i++) {
+		if (!list->IsItemSelected(i))
+			continue;
+		MergeOutlineItem* selected
+			= dynamic_cast<MergeOutlineItem*>(list->ItemAt(i));
+		if (selected == NULL)
+			continue;
+
+		BPath path(root);
+		status_t status = path.InitCheck();
+		if (status == B_OK)
+			status = path.Append(selected->RelativePath().String());
+		if (status != B_OK) {
+			fprintf(stderr, "Unable to resolve selected path: %d\n", status);
+			continue;
+		}
+		if (!first)
+			paths << "\n";
+		paths << path.Path();
+		first = false;
+	}
+	if (first)
+		return;
+
+	if (!be_clipboard->Lock()) {
+		fprintf(stderr, "Unable to lock the clipboard\n");
+		return;
+	}
+	status_t status = be_clipboard->Clear();
+	BMessage* data = status == B_OK ? be_clipboard->Data() : NULL;
+	if (data != NULL) {
+		status = data->AddData("text/plain", B_MIME_TYPE, paths.String(),
+			paths.Length());
+		if (status == B_OK)
+			status = be_clipboard->Commit();
+	}
+	if (status != B_OK)
+		fprintf(stderr, "Unable to copy paths to clipboard: %d\n", status);
+	be_clipboard->Unlock();
+}
+
+
+void
+MergeFolderView::_OpenContainingFolder(int32 side)
+{
+	if (side < 0 || side > 1 || fLists[side] == NULL
+		|| fFolderFields[side] == NULL) {
+		return;
+	}
+	const char* root = fFolderFields[side]->Text();
+	if (root == NULL || root[0] == '\0')
+		return;
+
+	BIconOutlineListView* list = fLists[side];
+	BString highestPath;
+	int32 highestDepth = -1;
+	bool found = false;
+	for (int32 i = 0; i < list->CountItems(); i++) {
+		if (!list->IsItemSelected(i))
+			continue;
+		MergeOutlineItem* selected
+			= dynamic_cast<MergeOutlineItem*>(list->ItemAt(i));
+		if (selected == NULL)
+			continue;
+
+		const BString& relative = selected->RelativePath();
+		int32 depth = 0;
+		for (int32 j = 0; j < relative.Length(); j++) {
+			if (relative.ByteAt(j) == '/')
+				depth++;
+		}
+		if (found && depth >= highestDepth)
+			continue;
+		highestDepth = depth;
+		highestPath = relative;
+		found = true;
+	}
+	if (!found)
+		return;
+
+	BPath path(root);
+	status_t status = path.InitCheck();
+	if (status == B_OK)
+		status = path.Append(highestPath.String());
+	BPath containing;
+	if (status == B_OK)
+		status = path.GetParent(&containing);
+	if (status != B_OK) {
+		fprintf(stderr, "Unable to determine containing folder: %d\n",
+			status);
+		return;
+	}
+
+	BEntry entry(containing.Path());
+	status = entry.InitCheck();
+	if (status != B_OK) {
+		fprintf(stderr, "Containing folder '%s' is unavailable: %d\n",
+			containing.Path(), status);
+		return;
+	}
+	entry_ref ref;
+	status = entry.GetRef(&ref);
+	if (status != B_OK) {
+		fprintf(stderr, "Unable to resolve containing folder: %d\n", status);
+		return;
+	}
+
+	BMessenger tracker(kTrackerSignature);
+	if (!tracker.IsValid()) {
+		fprintf(stderr, "Tracker is not available\n");
+		return;
+	}
+	BMessage message(B_REFS_RECEIVED);
+	status = message.AddRef("refs", &ref);
+	if (status == B_OK)
+		status = tracker.SendMessage(&message);
+	if (status != B_OK) {
+		fprintf(stderr, "Unable to open containing folder in Tracker: %d\n",
+			status);
+	}
 }
 
 

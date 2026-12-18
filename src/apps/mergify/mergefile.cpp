@@ -2704,7 +2704,9 @@ MergeFileView::_UpdateTabLabel()
 
 		// TODO: should be improved to have the names of the parent directories first, like:
 		// [cosmoe : haiku] ByteOrder.h
-		BString label(leaves[0][0] != '\0' ? leaves[0] : "File Comparison");
+		const char* labelText = leaves[0][0] != '\0' ? leaves[0]
+			: (leaves[1][0] != '\0' ? leaves[1] : "File Comparison");
+		BString label(labelText);
 		if (fTextViews[0]->IsModified() || fTextViews[1]->IsModified())
 			label << "*";
 		tab->SetLabel(label.String());
