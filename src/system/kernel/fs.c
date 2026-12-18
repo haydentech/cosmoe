@@ -71,6 +71,84 @@
 #endif
 #endif
 
+#if defined(__linux__) && defined(HAVE_SYS_XATTR_H)
+/* An attribute is asked for only when its node lists its name. The
+   squashfuse that AppImages run on (0.5.2, in the AppImage type2-runtime)
+   overflows a heap buffer looking up a name a node doesn't have when the
+   node has a longer one, and aborts; the app is then left on a dead mount
+   and dies (SIGBUS). squashfuse 0.6.2 fixed it. Listing names is safe. */
+static int
+xattr_name_listed(const char* list, ssize_t length, const char* name)
+{
+	for (const char* entry = list; entry < list + length;
+			entry += strlen(entry) + 1) {
+		if (strcmp(entry, name) == 0)
+			return 1;
+	}
+	return 0;
+}
+
+
+/* 1: listed, 0: not, -1: the node's names couldn't be listed */
+static int
+xattr_listed(int fd, const char* path, int follow, const char* name)
+{
+	char stack[1024];
+	char* list = stack;
+	ssize_t length = fd >= 0 ? flistxattr(fd, NULL, 0)
+		: follow ? listxattr(path, NULL, 0) : llistxattr(path, NULL, 0);
+	if (length < 0)
+		return -1;
+	if ((size_t)length > sizeof(stack) && (list = malloc(length)) == NULL)
+		return -1;
+	length = fd >= 0 ? flistxattr(fd, list, length)
+		: follow ? listxattr(path, list, length)
+		: llistxattr(path, list, length);
+	int listed = length < 0 ? -1 : xattr_name_listed(list, length, name);
+	if (list != stack)
+		free(list);
+	return listed;
+}
+
+
+static ssize_t
+cosmoe_fgetxattr(int fd, const char* name, void* value, size_t size)
+{
+	if (xattr_listed(fd, NULL, 0, name) == 0) {
+		errno = ENODATA;
+		return -1;
+	}
+	return fgetxattr(fd, name, value, size);
+}
+
+
+static ssize_t
+cosmoe_getxattr(const char* path, const char* name, void* value, size_t size)
+{
+	if (xattr_listed(-1, path, 1, name) == 0) {
+		errno = ENODATA;
+		return -1;
+	}
+	return getxattr(path, name, value, size);
+}
+
+
+static ssize_t
+cosmoe_lgetxattr(const char* path, const char* name, void* value,
+	size_t size)
+{
+	if (xattr_listed(-1, path, 0, name) == 0) {
+		errno = ENODATA;
+		return -1;
+	}
+	return lgetxattr(path, name, value, size);
+}
+
+#define fgetxattr cosmoe_fgetxattr
+#define getxattr cosmoe_getxattr
+#define lgetxattr cosmoe_lgetxattr
+#endif
+
 
 typedef struct attr_type_entry {
 	dev_t device;
