@@ -18,8 +18,10 @@ shared_module(
         dependency('libwebp'),
         dependency('pango'),
         dependency('pangocairo'),
+        dep_epoll_shim,
     ],
     install: true,
+    install_rpath: bsd_install_rpath,
     install_dir: dir_lib,
     name_prefix: 'lib',
 )

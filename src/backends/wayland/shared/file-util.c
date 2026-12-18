@@ -34,6 +34,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* ETIME is not part of POSIX; FreeBSD does not define it. */
+#ifndef ETIME
+#define ETIME ETIMEDOUT
+#endif
+
 #include "file-util.h"
 
 static int

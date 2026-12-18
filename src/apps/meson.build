@@ -46,7 +46,7 @@ app_dirs = [
 	'webpositive'
 ]
 
-if is_linux
+if is_elf
     app_dirs += ['tracker']
 endif
 

@@ -50,7 +50,13 @@
 #endif
 #include <wayland-cursor.h>
 
-#include <linux/input.h>
+/* Wayland pointer buttons use the Linux input event codes. */
+#ifndef BTN_LEFT
+#define BTN_LEFT 0x110
+#endif
+#ifndef BTN_RIGHT
+#define BTN_RIGHT 0x111
+#endif
 #include <wayland-client.h>
 #include "shared/cairo-util.h"
 #include "shared/helpers.h"

@@ -71,13 +71,16 @@ elif is_darwin
 elif is_bsd
 	windows_enabled = false
 	cocoa_enabled = false
-	# Wayland on BSD needs epoll/timerfd/eventfd shims and is not supported yet.
-	wayland_enabled = false
+	wayland_enabled = get_option('enable_wayland_backend')
 	x11_enabled = get_option('enable_x11_backend')
-	if x11_enabled
+	if wayland_enabled and x11_enabled
+		message('BSD detected (' + build_system + '): Building X11 and Wayland backends')
+	elif wayland_enabled
+		message('BSD detected (' + build_system + '): Building Wayland backend only')
+	elif x11_enabled
 		message('BSD detected (' + build_system + '): Building X11 backend only')
 	else
-		warning('BSD detected (' + build_system + ') but the X11 backend is disabled')
+		warning('BSD detected (' + build_system + ') but the X11 and Wayland backends are disabled')
 	endif
 else
 	windows_enabled = false
@@ -413,6 +416,19 @@ else
 	# macOS/Windows - xkbcommon not needed, use disabler to make dependencies happy
 	dep_xkbcommon = disabler()
 	dep_wayland_client = disabler()
+endif
+
+# BSD systems need libepoll-shim for epoll, timerfd and eventfd.
+if is_bsd and wayland_enabled
+	dep_epoll_shim = dependency('epoll-shim', required: false)
+	if not dep_epoll_shim.found()
+		if not cc.has_header('sys/epoll.h')
+			error('Wayland on BSD needs libepoll-shim. Install the libepoll-shim package.')
+		endif
+		dep_epoll_shim = declare_dependency()
+	endif
+else
+	dep_epoll_shim = declare_dependency()
 endif
 
 if is_linux or (is_bsd and wayland_enabled)

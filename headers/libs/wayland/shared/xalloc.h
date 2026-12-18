@@ -36,6 +36,15 @@ extern "C" {
 #include <unistd.h>
 #include <string.h>
 
+/* program_invocation_short_name is a glibc extension. */
+#ifdef __GLIBC__
+#define xalloc_program_name program_invocation_short_name
+#elif defined(HAIKU_HOST_PLATFORM_BSD)
+#define xalloc_program_name getprogname()
+#else
+#define xalloc_program_name "cosmoe"
+#endif
+
 static inline void *
 abort_oom_if_null(void *p)
 {
@@ -45,8 +54,8 @@ abort_oom_if_null(void *p)
 	if (p)
 		return p;
 
-	written = write(STDERR_FILENO, program_invocation_short_name,
-		        strlen(program_invocation_short_name));
+	written = write(STDERR_FILENO, xalloc_program_name,
+		        strlen(xalloc_program_name));
 	written = write(STDERR_FILENO, oommsg, strlen(oommsg));
 
 	abort();
