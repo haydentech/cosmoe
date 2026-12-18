@@ -197,7 +197,7 @@ foreach app_dir : app_dirs
             app_name)
     endif
 
-    if is_linux and linux_desktop_id != ''
+    if (is_linux or is_bsd) and linux_desktop_id != ''
         meson.add_install_script(
             'sh', linux_desktop_entry_install_script,
             get_option('prefix'),

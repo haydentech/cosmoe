@@ -91,10 +91,17 @@ brew install meson ninja pkg-config cairo pango libpng jpeg-turbo webp icu4c fre
 
 ### BSD Prerequisites
 
+<p align="center">
+     <img src="https://cosmoe.org/assets/img/cosmoe_freebsd.png" alt="Cosmoe desktop running on FreeBSD 14.4" />
+</p>
+
 Under FreeBSD 14.4, prerequisites can be installed with:
 
 ```sh
-sudo pkg install labwc bzip2 libxkbcommon icu cairo pango pkgconf gmake
+sudo pkg install gcc labwc bzip2 libxkbcommon icu cairo pango pkgconf gmake meson \
+	ninja git png jpeg-turbo tiff libraw freetype2 fontconfig glib libepoll-shim \
+	wayland pixman xorgproto libX11 libXext libXrender libXfixes libXcursor libxcb \
+	libzip fusefs-libs3 expat webp
 ```
 
 ### Windows Prerequisites

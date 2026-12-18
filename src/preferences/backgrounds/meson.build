@@ -2,7 +2,7 @@ app_name = 'Backgrounds'
 linux_desktop_id = 'x-vnd.Haiku-Backgrounds'
 linux_desktop_categories = 'Settings;Utility;'
 
-if is_linux
+if is_linux or is_bsd
     meson.add_install_script(
         'sh', linux_desktop_entry_install_script,
         get_option('prefix'),

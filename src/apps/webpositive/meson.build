@@ -46,7 +46,7 @@ endif
 if not webkit_headers_found or not webkit_dep_found
     message('Skipping WebPositive: HaikuWebKit headers or library not found')
 else
-    if is_linux
+    if is_linux or is_bsd
         meson.add_install_script(
             'sh', linux_desktop_entry_install_script,
             get_option('prefix'),
