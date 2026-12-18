@@ -285,6 +285,14 @@ VolumeTest::InitTest2()
 		CHK(volume.SetTo(-1) == B_BAD_VALUE);
 		CHK(volume.InitCheck() == B_BAD_VALUE);
 	}
+	// The low endpoint of the Haiku error range must not be accepted as a
+	// device ID, including after conversion to unsigned dev_t.
+	NextSubTest();
+	{
+		BVolume volume;
+		CHK(volume.SetTo((dev_t)B_GENERAL_ERROR_BASE) == B_BAD_VALUE);
+		CHK(volume.InitCheck() == B_BAD_VALUE);
+	}
 	// invalid device ID
 	NextSubTest();
 	{

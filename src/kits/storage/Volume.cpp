@@ -9,6 +9,7 @@
 
 
 #include <errno.h>
+#include <limits>
 #include <string.h>
 
 #ifdef __linux__
@@ -150,10 +151,14 @@ BVolume::SetTo(dev_t device)
 {
 	// uninitialize
 	Unset();
-	// check the parameter: only non-negative device IDs are valid
-	// (dev_t is unsigned on Linux, so a negative BeOS ID arrives as a
-	// huge value; treat anything wider than int32 as invalid)
-	status_t error = (device <= (dev_t)INT32_MAX ? B_OK : B_BAD_VALUE);
+	// (dev_t)-1 is the invalid-device sentinel on all platforms. On unsigned
+	// platforms, negative status_t values become values at or above the
+	// negative error range's low endpoint.
+	status_t error = (device == (dev_t)-1
+		|| (std::numeric_limits<dev_t>::is_signed
+			? device < 0
+			: device >= (dev_t)B_GENERAL_ERROR_BASE))
+			? B_BAD_VALUE : B_OK;
 
 	if (error == B_OK) {
 		fs_info info;
