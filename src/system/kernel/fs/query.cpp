@@ -51,6 +51,13 @@
 #	if defined(HAVE_SYS_XATTR_H)
 #		include <sys/xattr.h>
 #	endif
+#elif defined(__FreeBSD__)
+#	include <sys/mount.h>
+#	include <sys/param.h>
+#	include <sys/stat.h>
+#	if defined(HAVE_SYS_EXTATTR_H)
+#		include <sys/extattr.h>
+#	endif
 #endif
 
 
@@ -59,7 +66,7 @@ namespace Storage {
 namespace Query {
 
 
-#if defined(__linux__)
+#if defined(__linux__) || defined(__FreeBSD__)
 
 namespace {
 
@@ -68,6 +75,7 @@ const int kMaxDepth = 256;
 // Attributes bigger than this are never meaningful to a query.
 const off_t kMaxAttributeSize = 64 * 1024;
 
+#if defined(__linux__)
 // What a live query needs to hear about.
 const uint32 kWatchMask = IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO
 	| IN_ATTRIB | IN_DELETE_SELF | IN_MOVE_SELF | IN_ONLYDIR;
@@ -78,6 +86,7 @@ const uint32 kWatchMask = IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO
 // rest of the desktop -- without watches, so each live query stops adding
 // them once it has used its share and degrades to the snapshot it scanned.
 const size_t kMaxLiveQueryWatches = 8192;
+#endif
 
 
 //	#pragma mark - Predicate tree
@@ -212,7 +221,24 @@ bool
 ReadAttribute(const EntryInfo& entry, const std::string& attribute,
 	std::string& value)
 {
-#if defined(HAVE_SYS_XATTR_H)
+#if defined(__FreeBSD__) && defined(HAVE_SYS_EXTATTR_H)
+	if (attribute.empty() || attribute.size() > B_ATTR_NAME_LENGTH)
+		return false;
+
+	ssize_t size = extattr_get_link(entry.path, EXTATTR_NAMESPACE_USER,
+		attribute.c_str(), NULL, 0);
+	if (size < 0 || size > kMaxAttributeSize)
+		return false;
+
+	value.resize(size);
+	if (size > 0
+			&& extattr_get_link(entry.path, EXTATTR_NAMESPACE_USER,
+				attribute.c_str(), &value[0], size) != size) {
+		return false;
+	}
+
+	return true;
+#elif defined(HAVE_SYS_XATTR_H)
 	if (attribute.empty() || attribute.size() > B_ATTR_NAME_LENGTH)
 		return false;
 
@@ -889,6 +915,8 @@ UpdateSender()
 }
 
 
+#if defined(__linux__)
+
 void
 SendUpdate(const std::shared_ptr<LiveQuery>& live, uint32 opcode,
 	ino_t directory, ino_t node, const char* name)
@@ -1107,12 +1135,54 @@ StartLiveQuery(const std::shared_ptr<LiveQuery>& live)
 }
 
 
+#else	// !__linux__
+
+void
+AddWatch(LiveQuery* live, const std::string& path, ino_t inode)
+{
+	(void)live;
+	(void)path;
+	(void)inode;
+}
+
+#endif	// __linux__
+
+
 //	#pragma mark - Volume traversal
 
 
 bool
 MountPointForDevice(dev_t device, std::string& mountPoint)
 {
+#if defined(__FreeBSD__)
+	int count = getfsstat(NULL, 0, MNT_NOWAIT);
+	if (count <= 0)
+		return false;
+
+	struct statfs* mounts
+		= (struct statfs*)malloc(sizeof(struct statfs) * count);
+	if (mounts == NULL)
+		return false;
+
+	count = getfsstat(mounts, sizeof(struct statfs) * count, MNT_NOWAIT);
+	bool found = false;
+	for (int i = 0; i < count; i++) {
+		struct stat stat;
+		if (::stat(mounts[i].f_mntonname, &stat) != 0)
+			continue;
+		if (stat.st_dev != device)
+			continue;
+
+		// A device can be mounted several times; search the topmost one.
+		if (!found || strlen(mounts[i].f_mntonname) < mountPoint.size()) {
+			mountPoint = mounts[i].f_mntonname;
+			found = true;
+		}
+	}
+
+	free(mounts);
+	return found;
+#else
 	FILE* mounts = setmntent("/proc/mounts", "r");
 	if (mounts == NULL)
 		return false;
@@ -1135,6 +1205,7 @@ MountPointForDevice(dev_t device, std::string& mountPoint)
 
 	endmntent(mounts);
 	return found;
+#endif
 }
 
 
@@ -1255,6 +1326,7 @@ open_query(dev_t device, const char* predicate, size_t length, uint32 flags,
 	unlink(templatePath);
 
 	std::shared_ptr<LiveQuery> live;
+#if defined(__linux__)
 	bool watch = (flags & B_LIVE_QUERY) != 0 && port >= 0;
 	if (watch) {
 		live.reset(new(std::nothrow) LiveQuery);
@@ -1268,8 +1340,10 @@ open_query(dev_t device, const char* predicate, size_t length, uint32 flags,
 				live.reset();
 		}
 	}
+#endif
 
 	bool success = ScanDirectory(mountPoint, device, *root, fd, 0, live.get());
+#if defined(__linux__)
 	if (live != NULL) {
 		live->predicate = root;
 		if (!StartLiveQuery(live)) {
@@ -1279,13 +1353,16 @@ open_query(dev_t device, const char* predicate, size_t length, uint32 flags,
 			delete root;
 		}
 	} else
+#endif
 		delete root;
 
 	if (!success || lseek(fd, 0, SEEK_SET) == (off_t)-1) {
+#if defined(__linux__)
 		if (live != NULL) {
 			live->stopped = true;
 			close(live->inotifyFD);
 		}
+#endif
 		close(fd);
 		errno = EIO;
 		return -1;
@@ -1294,8 +1371,10 @@ open_query(dev_t device, const char* predicate, size_t length, uint32 flags,
 	{
 		std::lock_guard<std::mutex> guard(QueryLock());
 		QueryFDs().insert(fd);
+#if defined(__linux__)
 		if (live != NULL)
 			LiveQueries()[fd] = live;
+#endif
 	}
 
 	return fd;
@@ -1383,10 +1462,9 @@ close_query(int fd)
 }
 
 
-#else	// !__linux__
+#else	// !__linux__ && !__FreeBSD__
 
-// The engine relies on /proc/mounts and the Linux xattr API. Other platforms
-// keep answering queries with "not supported", as before.
+// Unsupported platforms keep answering queries with "not supported".
 
 int
 open_query(dev_t device, const char* predicate, size_t length, uint32 flags,
