@@ -52,7 +52,7 @@ protected:
 			void				_UpdateButtons();
 			void				_SwitchShortcutKeys();
 
-#ifdef __linux__
+#if defined(__linux__) || defined(HAIKU_HOST_PLATFORM_BSD)
 			bool				_GetCurrentXkbSettings(BString& layout,
 									BString& variant, BString& options,
 									BString& model) const;
@@ -111,7 +111,7 @@ private:
 			BFilePanel*			fOpenPanel;
 			BFilePanel*			fSavePanel;
 
-#ifdef __linux__
+#if defined(__linux__) || defined(HAIKU_HOST_PLATFORM_BSD)
 			BString				fCurrentXkbLayout;
 			BString				fCurrentXkbVariant;
 			BString				fCurrentXkbOptions;

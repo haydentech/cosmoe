@@ -194,7 +194,7 @@ else
         win_subsystem : is_windows ? 'windows' : 'console',
     )
 
-    if is_linux
+    if is_linux or is_bsd
         meson.add_install_script(
             'sh', mimeset_install_script,
             meson.global_build_root() / 'mimeset',
@@ -220,9 +220,7 @@ else
             get_option('prefix'),
             meson.current_build_dir() / (app_name + '.icns'),
             version_cosmoe)
-    endif
 
-    if is_linux
         meson.add_install_script('sh', '-c', '''
             RSRC_FILE="''' + meson.current_build_dir() + '/' + app_name + '''.rsrc"
             ICON_DIR="$DESTDIR''' + dir_data + '''/icons"

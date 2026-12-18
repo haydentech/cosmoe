@@ -94,7 +94,7 @@ brew install meson ninja pkg-config cairo pango libpng jpeg-turbo webp icu4c fre
 Under FreeBSD 14.4, prerequisites can be installed with:
 
 ```sh
-sudo pkg install labwc bzip2 libxkbcommon icu pango pkgconf gmake
+sudo pkg install labwc bzip2 libxkbcommon icu cairo pango pkgconf gmake
 ```
 
 ### Windows Prerequisites

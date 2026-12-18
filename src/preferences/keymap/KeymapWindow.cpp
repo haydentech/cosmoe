@@ -17,7 +17,7 @@
 #include <string.h>
 #include <stdio.h>
 
-#ifdef __linux__
+#if defined(__linux__) || defined(HAIKU_HOST_PLATFORM_BSD)
 #include <stdlib.h>
 
 #include <fstream>
@@ -85,10 +85,42 @@ static const char* kDeadKeyTriggerNone = "<none>";
 static const float kDefaultHeight = 440;
 static const float kDefaultWidth = 1000;
 
-#ifdef __linux__
-static const char* kXkbRulesPath = "/usr/share/X11/xkb/rules/base.lst";
-static const char* kXkbSymbolsPath = "/usr/share/X11/xkb/symbols";
+#if defined(__linux__) || defined(HAIKU_HOST_PLATFORM_BSD)
+static const char* kXkbRoots[] = {
+	"/usr/share/X11/xkb",
+	"/usr/local/share/X11/xkb",
+	"/usr/X11R6/share/X11/xkb",
+	"/usr/pkg/share/X11/xkb"
+};
 static const char* kXkbShortcutSwapOption = "ctrl:swap_lalt_lctl";
+
+
+static bool
+find_xkb_data_paths(std::string& rulesPath, std::string& symbolsPath)
+{
+	const char* configuredRoot = getenv("XKB_CONFIG_ROOT");
+	if (configuredRoot != NULL && configuredRoot[0] != '\0') {
+		rulesPath = std::string(configuredRoot) + "/rules/base.lst";
+		symbolsPath = std::string(configuredRoot) + "/symbols";
+		std::ifstream rules(rulesPath.c_str());
+		if (rules.is_open())
+			return true;
+	}
+
+	for (size_t i = 0; i < sizeof(kXkbRoots) / sizeof(kXkbRoots[0]); i++) {
+		std::string candidate = std::string(kXkbRoots[i]) + "/rules/base.lst";
+		std::ifstream rules(candidate.c_str());
+		if (rules.is_open()) {
+			rulesPath = candidate;
+			symbolsPath = std::string(kXkbRoots[i]) + "/symbols";
+			return true;
+		}
+	}
+
+	rulesPath.clear();
+	symbolsPath.clear();
+	return false;
+}
 
 static std::string
 trim_string(const std::string& value)
@@ -240,7 +272,7 @@ KeymapWindow::KeymapWindow()
 	// was read at all)
 	_SelectCurrentMap();
 
-	#ifdef __linux__
+	#if defined(__linux__) || defined(HAIKU_HOST_PLATFORM_BSD)
 	_RefreshCurrentKeymapFromSystem();
 	_SyncCurrentXkbState();
 	fPreviousXkbLayout = fCurrentXkbLayout;
@@ -382,11 +414,11 @@ KeymapWindow::MessageReceived(BMessage* message)
 
 			KeymapListItem* item
 				= static_cast<KeymapListItem*>(listView->ItemAt(index));
-			#ifdef __linux__
+			#if defined(__linux__) || defined(HAIKU_HOST_PLATFORM_BSD)
 			if (item == NULL || listView != fSystemListView)
 				break;
 
-			// The Linux user list is informational only; ignore it without
+			// The XKB user list is informational only; ignore it without
 			// disturbing the system-list selection.
 			otherListView->DeselectAll();
 
@@ -602,7 +634,7 @@ KeymapWindow::_CreateMenu()
 
 	// Create the File menu
 	BMenu* menu = new BMenu(B_TRANSLATE("File"));
-	#ifndef __linux__
+	#if !defined(__linux__) && !defined(HAIKU_HOST_PLATFORM_BSD)
 	menu->AddItem(new BMenuItem(B_TRANSLATE("Open" B_UTF8_ELLIPSIS),
 		new BMessage(kMsgMenuFileOpen), 'O'));
 	menu->AddItem(new BMenuItem(B_TRANSLATE("Save as" B_UTF8_ELLIPSIS),
@@ -864,7 +896,7 @@ KeymapWindow::_UpdateSwitchShortcutButton()
 	fSwitchShortcutsButton->SetLabel(
 		B_TRANSLATE("Swap Left Alt with Left Ctrl"));
 
-#ifdef __linux__
+#if defined(__linux__) || defined(HAIKU_HOST_PLATFORM_BSD)
 	fSwitchShortcutsButton->SetValue(_HasXkbShortcutSwapOption(
 		fCurrentXkbOptions) ? B_CONTROL_ON : B_CONTROL_OFF);
 #else
@@ -1011,7 +1043,12 @@ KeymapWindow::_FillSystemMaps()
 	while ((item = fSystemListView->RemoveItem(static_cast<int32>(0))))
 		delete item;
 
-	std::ifstream stream(kXkbRulesPath);
+	std::string rulesPath;
+	std::string symbolsPath;
+	if (!find_xkb_data_paths(rulesPath, symbolsPath))
+		return;
+
+	std::ifstream stream(rulesPath.c_str());
 	if (!stream.is_open())
 		return;
 
@@ -1037,7 +1074,7 @@ KeymapWindow::_FillSystemMaps()
 		std::getline(parser, description);
 		description = trim_string(description);
 
-		BString path(kXkbSymbolsPath);
+		BString path(symbolsPath.c_str());
 		path << "/" << layout.c_str();
 
 		entry_ref ref;
@@ -1069,7 +1106,12 @@ KeymapWindow::_FillUserMaps()
 
 	fCurrentMapName = first_csv_token(layout.String()).c_str();
 
-	BString path(kXkbSymbolsPath);
+	std::string rulesPath;
+	std::string symbolsPath;
+	if (!find_xkb_data_paths(rulesPath, symbolsPath))
+		return;
+
+	BString path(symbolsPath.c_str());
 	path << "/" << fCurrentMapName;
 
 	entry_ref ref;
@@ -1265,7 +1307,7 @@ KeymapWindow::_GetMarkedKeyboardLayoutPath(BMenu* menu)
 }
 
 
-#ifdef __linux__
+#if defined(__linux__) || defined(HAIKU_HOST_PLATFORM_BSD)
 bool
 KeymapWindow::_GetCurrentXkbSettings(BString& layout, BString& variant,
 	BString& options, BString& model) const

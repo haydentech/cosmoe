@@ -208,7 +208,7 @@ foreach app_dir : app_dirs
             linux_desktop_categories)
     endif
 
-    if is_linux
+    if is_linux or is_bsd
         meson.add_install_script(
             'sh', mimeset_install_script,
             meson.global_build_root() / 'mimeset',
@@ -239,7 +239,7 @@ foreach app_dir : app_dirs
             get_option('prefix'),
             app_icns,
             version_cosmoe)
-    elif is_linux and app_resource_defs.length() > 0
+    elif (is_linux or is_bsd) and app_resource_defs.length() > 0
         meson.add_install_script('sh', '-c', '''
                 RSRC_FILE="''' + meson.current_build_dir() + '/' + app_name + '''.rsrc"
                 ICON_DIR="$DESTDIR''' + dir_data + '''/icons"

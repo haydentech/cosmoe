@@ -1,7 +1,7 @@
 subdir('appearance')
 subdir('time')
 
-if is_linux
+if is_linux or is_bsd
     subdir('backgrounds')
 	subdir('tracker')
 	subdir('deskbar')

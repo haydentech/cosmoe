@@ -1000,8 +1000,8 @@ install_data(
 	install_mode: 'rwxr-xr-x',  # Make it executable
 )
 
-# Cosmoe desktop support for Wayland on Linux
-if is_linux
+# Cosmoe desktop support for Wayland on Linux/BSD
+if (is_linux or is_bsd) and wayland_enabled
     cosmoe_desktop_conf = configuration_data()
     cosmoe_desktop_conf.set('COSMOE_DESKTOP_EXEC',
         dir_bin / 'cosmoe-desktop.sh')
@@ -1016,7 +1016,11 @@ if is_linux
     # that a non-root install doesn't fail halfway through.
     install_prefix = get_option('prefix')
     if install_prefix == '/usr' or install_prefix == '/usr/local'
-        wayland_sessions_dir = '/usr/share/wayland-sessions'
+        if is_linux
+            wayland_sessions_dir = '/usr/share/wayland-sessions'
+        else
+            wayland_sessions_dir = '/usr/local/share/wayland-sessions'
+        endif
     else
         wayland_sessions_dir = get_option('datadir') / 'wayland-sessions'
     endif
@@ -1048,8 +1052,8 @@ else
     vicn2icns_prog = disabler()
 endif
 
-# vicn2png - Convert VICN resources to PNG icons for X11/Wayland (Linux only)
-if is_linux
+# vicn2png - Convert VICN resources to PNG icons for X11/Wayland
+if is_linux or is_bsd
     dep_libpng = dependency('libpng')
     vicn2png_prog = executable(
         'vicn2png',

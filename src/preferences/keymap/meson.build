@@ -129,7 +129,7 @@ if is_darwin
         version_cosmoe)
 endif
 
-if is_linux
+if is_linux or is_bsd
     meson.add_install_script(
         'sh', mimeset_install_script,
         meson.global_build_root() / 'mimeset',
