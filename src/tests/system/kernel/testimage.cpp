@@ -80,6 +80,9 @@ void test_get_image_info()
 #ifdef _WIN32
 	const char* lib_name = "libbe.dll";
 	const char* sym_name = "create_sem";
+#elif defined(HAIKU_HOST_PLATFORM_BSD)
+	const char* lib_name = "libm.so";
+	const char* sym_name = "cos";
 #else
 	const char* lib_name = "libm.so.6";
 	const char* sym_name = "cos";
@@ -159,6 +162,14 @@ void test_get_next_image_info()
 	image_id libm = load_add_on("msvcrt.dll");
 	image_id libpthread = load_add_on("libwinpthread-1.dll");
 	image_id libdl = load_add_on("kernel32.dll");
+#elif defined(__APPLE__)
+	image_id libm = load_add_on("libm.dylib");
+	image_id libpthread = load_add_on("libSystem.B.dylib");
+	image_id libdl = load_add_on("libSystem.B.dylib");
+#elif defined(HAIKU_HOST_PLATFORM_BSD)
+	image_id libm = load_add_on("libm.so");
+	image_id libpthread = load_add_on("libpthread.so");
+	image_id libdl = load_add_on("libdl.so");
 #else
 	image_id libm = load_add_on("libm.so.6");
 	image_id libpthread = load_add_on("libpthread.so.0");
