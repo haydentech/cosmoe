@@ -21,6 +21,7 @@
 #endif
 
 #include <pthread.h>
+#include <unistd.h>
 
 #ifndef _WIN32
 #include <unistd.h>
@@ -339,8 +340,25 @@ BSecureSocket::Private::_CreateContext()
 	// broken stuff (https://wiki.openssl.org/index.php/SSL/TLS_Client)
 	SSL_CTX_set_cipher_list(sContext, "HIGH:!aNULL:!PSK:!SRP:!MD5:!RC4");
 
-	// Setup certificate verification
-	SSL_CTX_set_default_verify_file(sContext);
+	// Setup certificate verification: OpenSSL's own defaults (and
+	// SSL_CERT_FILE, SSL_CERT_DIR). An OpenSSL bundled with an app (an
+	// AppImage's, from Ubuntu) looks where the system it was built on keeps
+	// them, which another distribution doesn't: so also the first of the
+	// usual CA bundles there is.
+	SSL_CTX_set_default_verify_paths(sContext);
+#if !defined (_WIN32)
+	static const char* kBundles[] = {
+		"/etc/ssl/certs/ca-certificates.crt",	// Debian, Ubuntu, Arch, Gentoo
+		"/etc/pki/tls/certs/ca-bundle.crt",		// Fedora, RHEL
+		"/etc/ssl/ca-bundle.pem",				// openSUSE
+		"/etc/ssl/cert.pem",					// Alpine, macOS, the BSDs
+	};
+	for (const char* bundle : kBundles) {
+		if (access(bundle, R_OK) == 0
+			&& SSL_CTX_load_verify_locations(sContext, bundle, NULL) == 1)
+			break;
+	}
+#endif
 
 	// Setup certificate callback
 	// OpenSSL defaults to SSL_VERIFY_NONE, which will trust any certificate

@@ -2016,9 +2016,9 @@ BTextView::OffsetAt(BPoint point) const
 	float location = 0;
 	do {
 		const int32 nextInitial = _NextInitialByte(offset);
-		const int32 saveOffset = offset;
 		float width = 0;
 #if USE_WIDTHBUFFER
+		const int32 saveOffset = offset;
 		if (ByteAt(offset) == B_TAB)
 			width = _ActualTabWidth(location);
 		else
