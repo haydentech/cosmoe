@@ -1067,9 +1067,17 @@ BEntry::_SetTo(int dirFD, const char* path, bool traverse)
 			}
 			// set the new values
 			if (error == B_OK) {
-				if (isLink)
+				if (isLink) {
 					error = B_LINK_LIMIT;
+				}
 				else {
+					BEntry targetEntry(linkPath.Path(), true);
+					if (targetEntry.InitCheck() != B_OK
+						|| !targetEntry.Exists()) {
+						error = B_ENTRY_NOT_FOUND;
+					}
+				}
+				if (error == B_OK) {
 					int newDirFd = -1;
 					error = BPrivate::Storage::open_dir(dirPath.Path(), newDirFd, NULL);
 					if (error == B_OK) {

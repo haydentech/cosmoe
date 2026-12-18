@@ -46,7 +46,7 @@ Cosmoe has been compiled and successfully tested under the following operating s
  - Ubuntu 24.04 and 26.04
  - Arch Linux
  - Fedora Core 40 through 44
- - macOS 14 and 15
+ - macOS 14 through 27
  - WINE 9.0
  - Windows 11
  - FreeBSD 14.4

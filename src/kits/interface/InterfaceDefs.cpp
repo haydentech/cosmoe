@@ -233,7 +233,7 @@ get_backend_xkb_names(XkbNames& names)
 
 
 static void
-configure_linux_xkb_context(xkb_context* context)
+configure_xkb_context(xkb_context* context)
 {
 	if (context == NULL)
 		return;
@@ -248,7 +248,11 @@ configure_linux_xkb_context(xkb_context* context)
 	// Some Cosmoe-hosted app processes fail to use libxkbcommon's default
 	// include-path discovery reliably. Set the system XKB root explicitly.
 	xkb_context_include_path_clear(context);
+#if defined(HAIKU_HOST_PLATFORM_BSD)
+	xkb_context_include_path_append(context, "/usr/local/share/X11/xkb");
+#else
 	xkb_context_include_path_append(context, "/usr/share/X11/xkb");
+#endif
 }
 
 
@@ -468,7 +472,7 @@ _build_key_map(key_map** map, char** key_buffer, ssize_t* key_buffer_size)
 	xkb_context* context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
 	if (context == NULL)
 		return false;
-	configure_linux_xkb_context(context);
+	configure_xkb_context(context);
 
 	xkb_rule_names ruleNames = {};
 	ruleNames.rules = names.rules.empty() ? NULL : names.rules.c_str();

@@ -266,6 +266,44 @@ _kern_open(int fd, const char *path, uint32 flags, uint32 creationFlags)
 		}
 	}
 
+	// On some POSIX hosts, including FreeBSD, opening with O_NOFOLLOW can
+	// still fail to preserve symlink identity at the descriptor level. Detect
+	// the symlink explicitly, open its target for the caller, and remember the
+	// original link path for stat/readlink/attribute operations.
+	if ((flags & O_NOTRAVERSE) != 0) {
+		int baseFD = (path[0] == '/') ? AT_FDCWD : (fd >= 0 ? fd : AT_FDCWD);
+		struct stat st;
+		if (::fstatat(baseFD, path, &st, AT_SYMLINK_NOFOLLOW) == 0
+			&& S_ISLNK(st.st_mode)) {
+			char resolvedPath[B_PATH_NAME_LENGTH];
+			status_t pathError = resolve_open_path(fd, path, resolvedPath,
+				sizeof(resolvedPath));
+
+			int followFlags = flags & ~O_NOTRAVERSE;
+			if (fd >= 0)
+				result = ::openat(fd, resolvedPath, followFlags, creationFlags);
+			else
+				result = ::open(resolvedPath, followFlags, creationFlags);
+
+			if (result < 0 && (followFlags & O_RWMASK) == O_RDWR) {
+				int readOnlyFlags = (followFlags & ~O_RWMASK) | O_RDONLY;
+				if (fd >= 0)
+					result = ::openat(fd, resolvedPath, readOnlyFlags,
+						creationFlags);
+				else
+					result = ::open(resolvedPath, readOnlyFlags,
+						creationFlags);
+			}
+
+			if (result >= 0) {
+				if (pathError == B_OK)
+					BPrivate::Storage::register_symlink_fd_path(result,
+						resolvedPath);
+				return result;
+			}
+		}
+	}
+
 	// Open/Create the file and return the proper error code
 	if (fd >= 0)
 		result = ::openat(fd, path, flags, creationFlags);
@@ -912,6 +950,16 @@ BPrivate::Storage::dir_to_path(int dir, char *result, size_t size)
 	}
 	return B_ERROR;
 #elif defined(__FreeBSD__)
+	// /dev/fd reliably exposes the directory backing a descriptor on FreeBSD.
+	char freebsdFdPath[64];
+	snprintf(freebsdFdPath, sizeof(freebsdFdPath), "/dev/fd/%d", dir);
+	ssize_t freebsdPathLength = ::readlink(freebsdFdPath, result,
+		size > 0 ? size - 1 : 0);
+	if (freebsdPathLength >= 0) {
+		result[freebsdPathLength] = '\0';
+		return B_OK;
+	}
+
 	int mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_FILEDESC, getpid() };
 	size_t length = 0;
 	if (sysctl(mib, 4, NULL, &length, NULL, 0) != 0 || length == 0)
@@ -944,6 +992,7 @@ BPrivate::Storage::dir_to_path(int dir, char *result, size_t size)
 	}
 
 	free(buffer);
+
 	return status;
 #else
 	// On Linux, use /proc/self/fd

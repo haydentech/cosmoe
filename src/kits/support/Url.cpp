@@ -1217,7 +1217,8 @@ BUrl::SetAuthority(const BString& _authority)
 					int32 end_host = char_offset_until_fn_false(
 						authority_c, length, offset, _IsHostChar);
 
-					SetHost(BString(&authority_c[offset], end_host - offset));
+					BString host(&authority_c[offset], end_host - offset);
+					SetHost(UrlDecode(host, true));
 					state = AUTHORITY_PORT;
 					offset = end_host;
 				}
