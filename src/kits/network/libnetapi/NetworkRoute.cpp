@@ -14,7 +14,7 @@
 #include <netinet/in.h>
 #endif
 #include <errno.h>
-#ifdef __FreeBSD__
+#if defined(__FreeBSD__) || defined(__APPLE__)
 #include <sys/param.h>
 #include <sys/socket.h>
 #include <sys/sysctl.h>
@@ -31,10 +31,8 @@
 #include <AutoDeleter.h>
 
 
-#if defined(__FreeBSD__)
 #ifndef RTF_DEFAULT
 #define RTF_DEFAULT 0x40000000
-#endif
 #endif
 
 
@@ -321,7 +319,7 @@ struct RouteData {
 };
 
 
-#if defined(__FreeBSD__)
+#if defined(__FreeBSD__) || defined(__APPLE__)
 static void
 copy_route_address(sockaddr_storage& storage, const struct sockaddr* address,
 	int family)
@@ -443,9 +441,13 @@ read_bsd_routes(int family, std::vector<RouteData>& routes)
 			route.flags |= RTF_DEFAULT;
 		}
 		route.mtu = (uint32)header->rtm_rmx.rmx_mtu;
+#if defined(__FreeBSD__)
 		// Older FreeBSD releases have no rmx_metric; hop count is the BSD
 		// route metric.
 		route.metric = (uint32)header->rtm_rmx.rmx_hopcount;
+#else
+		route.metric = 0;
+#endif
 		routes.push_back(route);
 	}
 

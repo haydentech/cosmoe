@@ -42,8 +42,6 @@
 #	include <sys/types.h>
 #	include <ifaddrs.h>
 #	include <net/if_dl.h>
-#endif
-#if defined(__FreeBSD__)
 #	include <net/if_types.h>
 #endif
 
@@ -229,12 +227,11 @@ BNetworkDevice::Name() const
 bool
 BNetworkDevice::Exists() const
 {
-#if defined(__HAIKU__)
-	struct ifreq request;
-	return do_request(request, Name(), SIOCGIFINDEX) == B_OK;
-#elif defined(_WIN32)
+#if defined(_WIN32)
 	WindowsAdapter adapter;
 	return find_adapter(Name(), adapter);
+#elif defined(__APPLE__)
+	return if_nametoindex(Name()) != 0;
 #else
 	struct ifreq request;
 	return do_request(request, Name(), SIOCGIFINDEX) == B_OK;
@@ -248,12 +245,15 @@ BNetworkDevice::Index() const
 #ifdef _WIN32
 	WindowsAdapter adapter;
 	return find_adapter(Name(), adapter) ? adapter.index : 0;
+#elif defined(__APPLE__)
+	return if_nametoindex(Name());
+
 #else
 	struct ifreq request;
 	if (do_request(request, Name(), SIOCGIFINDEX) != B_OK)
 		return 0;
 
-#if defined(__APPLE__) || defined(__FreeBSD__)
+#if defined(__FreeBSD__)
 	return request.ifr_index;
 #else
 	return request.ifr_ifindex;
