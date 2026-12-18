@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/bin/sh
 # Test runner for BTestSuite-based tests using UnitTester
 
 set -e
@@ -50,26 +50,22 @@ if [ $use_wine -eq 1 ]; then
 	cd "$WIN_TEST_ROOT"
 
 	BUILD_ROOT_WINE="$(winepath -w "$PWD")"
-	WINEPATH_ENTRIES=("$BUILD_ROOT_WINE")
+	WINEPATH_JOINED="$BUILD_ROOT_WINE"
 
 	if [ -f "$CROSS_FILE" ]; then
 		MXE_SYSROOT="$(sed -n "s/^sys_root = '\(.*\)'/\1/p" "$CROSS_FILE" | head -n 1)"
 		if [ -n "$MXE_SYSROOT" ] && [ -d "$MXE_SYSROOT/bin" ]; then
-			WINEPATH_ENTRIES+=("$(winepath -w "$MXE_SYSROOT/bin")")
+			WINEPATH_JOINED="$WINEPATH_JOINED;$(winepath -w "$MXE_SYSROOT/bin")"
 		fi
 	fi
 
 	# Wine needs the DLL lookup path to include the build root and MXE runtime DLLs.
-	WINEPATH_JOINED="${WINEPATH_ENTRIES[0]}"
-	for ((i = 1; i < ${#WINEPATH_ENTRIES[@]}; i++)); do
-		WINEPATH_JOINED+=";${WINEPATH_ENTRIES[$i]}"
-	 done
 	export WINEPATH="$WINEPATH_JOINED${WINEPATH:+;$WINEPATH}"
 	# Some runtimes consult PATH as well.
 	export PATH="$PWD:$PATH"
 
 	run_wine_test() {
-		local test_path="$1"
+		test_path="$1"
 		echo "Running under Wine: ${test_path#$PWD/}"
 		wine "$test_path"
 	}
@@ -135,23 +131,51 @@ mkdir -p src/tests/lib
 
 # Preserve each add-on's relative path under src/tests/lib so any $ORIGIN-based
 # RUNPATH entries continue to resolve sibling kit libraries correctly.
-find src/tests/kits -type f \( -name '*kittest.so' -o -name '*kittest.dylib' -o -name '*kittest.dll' \) -print0 | \
-while IFS= read -r -d '' lib; do
+find src/tests/kits -type f \( -name '*kittest.so' -o -name '*kittest.dylib' -o -name '*kittest.dll' \) -print | \
+while IFS= read -r lib; do
 	rel_path="${lib#src/tests/kits/}"
 	dest_dir="src/tests/lib/$(dirname "$rel_path")"
 	mkdir -p "$dest_dir"
 	cp -f "$lib" "$dest_dir/"
 done
 
-UNITTESTER_LIB_ARGS=()
-while IFS= read -r addon_dir; do
-	UNITTESTER_LIB_ARGS+=("-l${addon_dir}")
-done < <(find "$PWD/src/tests/lib" -type f \( -name '*kittest.so' -o -name '*kittest.dylib' -o -name '*kittest.dll' \) -printf '%h\n' | sort -u)
+run_unittester() {
+	for addon_dir in $(find "$PWD/src/tests/lib" -type f \
+			\( -name '*kittest.so' -o -name '*kittest.dylib' -o -name '*kittest.dll' \) \
+			-exec dirname '{}' ';' | sort -u); do
+		set -- "-l${addon_dir}" "$@"
+	done
+
+	exec "$PWD/src/tests/UnitTester" "$@"
+}
+
+run_unittester_timeout() {
+	__timeout_kill_after="$1"
+	__timeout_duration="$2"
+	shift 2
+
+	for addon_dir in $(find "$PWD/src/tests/lib" -type f \
+			\( -name '*kittest.so' -o -name '*kittest.dylib' -o -name '*kittest.dll' \) \
+			-exec dirname '{}' ';' | sort -u); do
+		set -- "-l${addon_dir}" "$@"
+	done
+
+	exec timeout --preserve-status -k "$__timeout_kill_after" "$__timeout_duration" \
+		"$PWD/src/tests/UnitTester" "$@"
+}
 
 # If we have been requested to run BMessageRunner tests in separate processes
 # use the dedicated runner script instead of UnitTester (enabled by env):
 # Set RUN_BMESSAGERUNNER_SINGLE=1 to enable. This helps isolate threads/loopers.
-if [ -n "${RUN_BMESSAGERUNNER_SINGLE:-}" ] && echo " $@ " | grep -q " App::BMessageRunner "; then
+if [ -n "${RUN_BMESSAGERUNNER_SINGLE:-}" ]; then
+	__bmessagerunner_requested=0
+	for arg in "$@"; do
+		if [ "$arg" = "App::BMessageRunner" ]; then
+			__bmessagerunner_requested=1
+		fi
+	done
+fi
+if [ "${__bmessagerunner_requested:-0}" = "1" ]; then
 	echo "Running BMessageRunner tests in single-process mode via run_bmessagerunner_single_tests.sh"
 	exec "$(dirname "$0")/src/tests/kits/app/bmessagerunner/run_bmessagerunner_single_tests.sh"
 fi
@@ -164,11 +188,11 @@ if [ -n "${UNIT_TEST_TIMEOUT}" ]; then
 		# Default to killing after 5 seconds if timeout triggers
 		TIMEOUT_KILL_AFTER=${UNIT_TEST_KILL_AFTER:-5s}
 		echo "Running UnitTester under timeout ${UNIT_TEST_TIMEOUT} (kill after ${TIMEOUT_KILL_AFTER})"
-		exec timeout --preserve-status -k ${TIMEOUT_KILL_AFTER} ${UNIT_TEST_TIMEOUT} "$PWD/src/tests/UnitTester" "${UNITTESTER_LIB_ARGS[@]}" "$@"
+		run_unittester_timeout "$TIMEOUT_KILL_AFTER" "$UNIT_TEST_TIMEOUT" "$@"
 	else
 		echo "Warning: UNIT_TEST_TIMEOUT set but 'timeout' command not found, running without timeout"
-		exec "$PWD/src/tests/UnitTester" "${UNITTESTER_LIB_ARGS[@]}" "$@"
+		run_unittester "$@"
 	fi
 else
-	exec "$PWD/src/tests/UnitTester" "${UNITTESTER_LIB_ARGS[@]}" "$@"
+	run_unittester "$@"
 fi

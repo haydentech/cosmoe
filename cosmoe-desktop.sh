@@ -1,6 +1,6 @@
-#!/bin/bash
+#!/bin/sh
 
-set -euo pipefail
+set -eu
 
 # Essential environment
 export XDG_SESSION_TYPE=wayland
