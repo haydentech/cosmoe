@@ -177,6 +177,14 @@ window_set_screen_handler(struct window *window, window_screen_handler_t handler
 void
 window_set_focus_handler(struct window *window, void (*handler)(struct window*, bool, void*), void *user_data);
 
+/* Hokku: files dropped from other applications (XDND): the "text/uri-list"
+ * dropped at (x, y) in the window */
+typedef void (*window_uri_drop_handler_t)(struct window *window, int x, int y,
+	const char *data, size_t length, void *user_data);
+void
+window_set_uri_drop_handler(struct window *window,
+	window_uri_drop_handler_t handler, void *user_data);
+
 void
 window_set_move_handler(struct window *window, void (*handler)(struct window*, int, int, void*), void *user_data);
 

@@ -6,8 +6,10 @@
  */
 
 #include "CosmoeBackend.h"
+#include "FileURIList.h"
 #include <Rect.h>
 #include <cstdlib>
+#include <map>
 #include <sstream>
 #include <string>
 #include <string.h>
@@ -27,6 +29,37 @@ extern "C" {
 // class before the shim is defined below.
 extern "C" void x11_move_shim(struct window* w, int x, int y, void* user_data);
 extern "C" void x11_focus_shim(struct window* w, bool focused, void* user_data);
+
+// Hokku: files dropped from other applications (XDND), as Wayland's
+struct X11FileDropTarget {
+	BPrivate::file_drop_handler_t	handler;
+	BPrivate::backend_widget_t	widget;
+	void*				userData;
+};
+
+// (only the display thread sets them and receives drops)
+static std::map<struct window*, X11FileDropTarget*> sFileDropTargets;
+
+
+static void
+x11_uri_dropped(struct window* window, int x, int y, const char* data,
+	size_t length, void* userData)
+{
+	(void)window;
+	X11FileDropTarget* target = (X11FileDropTarget*)userData;
+	if (target == NULL || target->handler == NULL)
+		return;
+	std::vector<std::string> paths = BPrivate::paths_for_uri_list(data,
+		length);
+	if (paths.empty())
+		return;
+	std::vector<const char*> list;
+	for (size_t i = 0; i < paths.size(); i++)
+		list.push_back(paths[i].c_str());
+	target->handler(target->widget, (float)x, (float)y, list.data(),
+		(int32_t)list.size(), target->userData);
+}
+
 
 static std::string
 single_quote(const char* value)
@@ -423,6 +456,13 @@ public:
 
 	virtual void WindowDestroy(backend_window_t window)
 	{
+		std::map<struct window*, X11FileDropTarget*>::iterator target
+			= sFileDropTargets.find((struct window*)window);
+		if (target != sFileDropTargets.end()) {
+			window_set_uri_drop_handler(target->first, NULL, NULL);
+			delete target->second;
+			sFileDropTargets.erase(target);
+		}
 		window_deferred_destroy((struct window*)window);
 	}
 
@@ -636,6 +676,27 @@ public:
 		if (!w) return;
 
 		window_set_focus_handler(w, (void (*)(struct window*, bool, void*))handler, user_data);
+	}
+
+	virtual void WindowSetFileDropHandler(backend_window_t window,
+		backend_widget_t widget, file_drop_handler_t handler, void* user_data)
+	{
+		struct window* w = (struct window*)window;
+		if (w == NULL)
+			return;
+		X11FileDropTarget*& target = sFileDropTargets[w];
+		if (handler == NULL) {
+			delete target;
+			sFileDropTargets.erase(w);
+			window_set_uri_drop_handler(w, NULL, NULL);
+			return;
+		}
+		if (target == NULL)
+			target = new X11FileDropTarget;
+		target->handler = handler;
+		target->widget = widget;
+		target->userData = user_data;
+		window_set_uri_drop_handler(w, x11_uri_dropped, target);
 	}
 
 	virtual void* WindowGetUserData(backend_window_t window)

@@ -215,6 +215,10 @@ struct window {
 	bool nonrepeating_keys_down[256];
 
 	int32_t token;  /* BWindow object token for PortLink window identification */
+
+	/* Hokku: files dropped from other applications (XDND) */
+	window_uri_drop_handler_t uri_drop_handler;
+	void *uri_drop_user_data;
 };
 
 
@@ -327,6 +331,18 @@ struct display {
 	int32_t external_app_count;
 	int32_t external_app_capacity;
 	int32_t next_external_team_id;
+
+	/* Hokku: the XDND drag over one of our windows (a drop target only) */
+	bool xdnd_atoms_ready;
+	Atom xdnd_aware, xdnd_enter, xdnd_position, xdnd_status, xdnd_leave,
+		xdnd_drop, xdnd_finished, xdnd_selection, xdnd_type_list,
+		xdnd_action_copy, xdnd_uri_list, xdnd_property;
+	struct window *xdnd_target;
+	Window xdnd_source;
+	long xdnd_version;
+	bool xdnd_offers_uri_list;
+	bool xdnd_drop_pending;
+	int xdnd_x, xdnd_y;
 };
 
 
@@ -535,6 +551,11 @@ display_remove_window(struct display *display, struct window *window)
 			display->num_windows--;
 			break;
 		}
+	}
+	if (display->xdnd_target == window) {
+		display->xdnd_target = NULL;
+		display->xdnd_source = None;
+		display->xdnd_drop_pending = false;
 	}
 }
 
@@ -1846,12 +1867,220 @@ window_handle_motion_notify(struct window *window, XMotionEvent *event)
 	}
 }
 
+/* Hokku: XDND (version 5) as a drop target, for files dragged in from file
+ * managers: "text/uri-list" accepted, converted when dropped, and handed to
+ * the window's handler */
+
+static void
+display_init_xdnd_atoms(struct display *display)
+{
+	if (display->xdnd_atoms_ready)
+		return;
+	Display *x = display->xdisplay;
+	display->xdnd_aware = XInternAtom(x, "XdndAware", False);
+	display->xdnd_enter = XInternAtom(x, "XdndEnter", False);
+	display->xdnd_position = XInternAtom(x, "XdndPosition", False);
+	display->xdnd_status = XInternAtom(x, "XdndStatus", False);
+	display->xdnd_leave = XInternAtom(x, "XdndLeave", False);
+	display->xdnd_drop = XInternAtom(x, "XdndDrop", False);
+	display->xdnd_finished = XInternAtom(x, "XdndFinished", False);
+	display->xdnd_selection = XInternAtom(x, "XdndSelection", False);
+	display->xdnd_type_list = XInternAtom(x, "XdndTypeList", False);
+	display->xdnd_action_copy = XInternAtom(x, "XdndActionCopy", False);
+	display->xdnd_uri_list = XInternAtom(x, "text/uri-list", False);
+	display->xdnd_property = XInternAtom(x, "_HOKKU_XDND_DATA", False);
+	display->xdnd_atoms_ready = true;
+}
+
+static void
+xdnd_send(struct display *display, Window to, Atom type, long l1, long l2,
+	long l3, long l4)
+{
+	XEvent event;
+	memset(&event, 0, sizeof(event));
+	event.xclient.type = ClientMessage;
+	event.xclient.display = display->xdisplay;
+	event.xclient.window = to;
+	event.xclient.message_type = type;
+	event.xclient.format = 32;
+	event.xclient.data.l[0] = display->xdnd_target != NULL
+		? (long)display->xdnd_target->xwindow : 0;
+	event.xclient.data.l[1] = l1;
+	event.xclient.data.l[2] = l2;
+	event.xclient.data.l[3] = l3;
+	event.xclient.data.l[4] = l4;
+	XSendEvent(display->xdisplay, to, False, NoEventMask, &event);
+	XFlush(display->xdisplay);
+}
+
+static void
+xdnd_reset(struct display *display)
+{
+	display->xdnd_target = NULL;
+	display->xdnd_source = None;
+	display->xdnd_offers_uri_list = false;
+	display->xdnd_drop_pending = false;
+}
+
+/* true if it was an XDND message */
+static bool
+window_handle_xdnd_message(struct window *window, XClientMessageEvent *event)
+{
+	struct display *display = window->display;
+	if (!display->xdnd_atoms_ready || window->uri_drop_handler == NULL)
+		return false;
+	Atom type = event->message_type;
+	Window source = (Window)event->data.l[0];
+
+	if (type == display->xdnd_enter) {
+		xdnd_reset(display);
+		display->xdnd_target = window;
+		display->xdnd_source = source;
+		display->xdnd_version = ((unsigned long)event->data.l[1]) >> 24;
+		if (event->data.l[1] & 1) {
+			/* more than three types: the source's XdndTypeList */
+			Atom actual;
+			int format;
+			unsigned long count = 0, after;
+			unsigned char *data = NULL;
+			if (XGetWindowProperty(display->xdisplay, source,
+					display->xdnd_type_list, 0, 1024, False, XA_ATOM,
+					&actual, &format, &count, &after, &data) == Success
+				&& data != NULL) {
+				Atom *types = (Atom *)data;
+				for (unsigned long i = 0; i < count; i++) {
+					if (types[i] == display->xdnd_uri_list)
+						display->xdnd_offers_uri_list = true;
+				}
+			}
+			if (data)
+				XFree(data);
+		} else {
+			for (int i = 2; i < 5; i++) {
+				if ((Atom)event->data.l[i] == display->xdnd_uri_list)
+					display->xdnd_offers_uri_list = true;
+			}
+		}
+		return true;
+	}
+
+	if (type == display->xdnd_position) {
+		if (display->xdnd_source != source || display->xdnd_target != window)
+			return true;
+		int root_x = (int)((unsigned long)event->data.l[2] >> 16);
+		int root_y = (int)(event->data.l[2] & 0xffff);
+		Window child;
+		int x = 0, y = 0;
+		XTranslateCoordinates(display->xdisplay,
+			RootWindow(display->xdisplay, display->screen), window->xwindow,
+			root_x, root_y, &x, &y, &child);
+		display->xdnd_x = x;
+		display->xdnd_y = y;
+		bool accept = display->xdnd_offers_uri_list
+			&& !display->xdnd_drop_pending;
+		/* accepted (bit 0), keep sending positions (bit 1), no rectangle */
+		xdnd_send(display, source, display->xdnd_status,
+			(accept ? 1 : 0) | 2, 0, 0,
+			accept ? (long)display->xdnd_action_copy : None);
+		return true;
+	}
+
+	if (type == display->xdnd_leave) {
+		if (display->xdnd_source == source && !display->xdnd_drop_pending)
+			xdnd_reset(display);
+		return true;
+	}
+
+	if (type == display->xdnd_drop) {
+		if (display->xdnd_source != source || display->xdnd_target != window)
+			return true;
+		if (!display->xdnd_offers_uri_list) {
+			xdnd_send(display, source, display->xdnd_finished, 0, None, 0, 0);
+			xdnd_reset(display);
+			return true;
+		}
+		Time time = display->xdnd_version >= 1
+			? (Time)event->data.l[2] : CurrentTime;
+		display->xdnd_drop_pending = true;
+		XDeleteProperty(display->xdisplay, window->xwindow,
+			display->xdnd_property);
+		XConvertSelection(display->xdisplay, display->xdnd_selection,
+			display->xdnd_uri_list, display->xdnd_property, window->xwindow,
+			time);
+		XFlush(display->xdisplay);
+		return true;
+	}
+
+	return false;
+}
+
+/* the dropped data (or its refusal) arrived: true if it was the drop's */
+static bool
+display_handle_xdnd_selection(struct display *display,
+	XSelectionEvent *event)
+{
+	if (!display->xdnd_atoms_ready || !display->xdnd_drop_pending
+		|| event->selection != display->xdnd_selection
+		|| display->xdnd_target == NULL
+		|| event->requestor != display->xdnd_target->xwindow)
+		return false;
+
+	struct window *window = display->xdnd_target;
+	Window source = display->xdnd_source;
+	unsigned char *data = NULL;
+	unsigned long length = 0;
+	if (event->property != None) {
+		Atom actual;
+		int format;
+		unsigned long after;
+		if (XGetWindowProperty(display->xdisplay, window->xwindow,
+				display->xdnd_property, 0, 0x1fffffff, True, AnyPropertyType,
+				&actual, &format, &length, &after, &data) != Success)
+			data = NULL;
+	}
+	bool success = data != NULL && length > 0;
+	xdnd_send(display, source, display->xdnd_finished, success ? 1 : 0,
+		success ? (long)display->xdnd_action_copy : None, 0, 0);
+	int x = display->xdnd_x, y = display->xdnd_y;
+	xdnd_reset(display);
+	if (success && window->uri_drop_handler != NULL) {
+		window->uri_drop_handler(window, x, y, (const char *)data,
+			(size_t)length, window->uri_drop_user_data);
+	}
+	if (data)
+		XFree(data);
+	return true;
+}
+
+void
+window_set_uri_drop_handler(struct window *window,
+	window_uri_drop_handler_t handler, void *user_data)
+{
+	if (!window)
+		return;
+	struct display *display = window->display;
+	window->uri_drop_handler = handler;
+	window->uri_drop_user_data = user_data;
+	display_init_xdnd_atoms(display);
+	if (handler != NULL) {
+		Atom version = 5;
+		XChangeProperty(display->xdisplay, window->xwindow,
+			display->xdnd_aware, XA_ATOM, 32, PropModeReplace,
+			(unsigned char *)&version, 1);
+	} else
+		XDeleteProperty(display->xdisplay, window->xwindow,
+			display->xdnd_aware);
+	XFlush(display->xdisplay);
+}
+
 static void
 window_handle_client_message(struct window *window, XClientMessageEvent *event)
 {
 	struct display *display = window->display;
 	
 	X11_LOG("X11: ClientMessage received, type=%ld\n", event->message_type);
+	if (window_handle_xdnd_message(window, event))
+		return;
 	if (event->message_type == display->wm_protocols) {
 		if ((Atom)event->data.l[0] == display->wm_delete_window) {
 			X11_LOG("X11: WM_DELETE_WINDOW received, calling close handler\n");
@@ -2075,6 +2304,8 @@ display_handle_selection_request(struct display *display, XSelectionRequestEvent
 static void
 display_handle_selection_notify(struct display *display, XSelectionEvent *event)
 {
+	if (display_handle_xdnd_selection(display, event))
+		return;
 	pthread_mutex_lock(&display->clipboard_state_lock);
 	if (display->clipboard_request_pending
 		&& event->requestor == display->clipboard_requestor
