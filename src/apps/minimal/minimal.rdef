@@ -1,5 +1,5 @@
 
-resource app_signature "application/x-vnd.Cosmoe-minimal";
+resource app_signature "application/x-vnd.minimal";
 
 resource app_name_catalog_entry "x-vnd.Cosmoe:System name:minimal";
 

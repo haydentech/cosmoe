@@ -234,7 +234,12 @@ foreach app_dir : app_dirs
         endif
 
         meson.add_install_script(
-            'sh', macos_app_bundle_script,
+            'sh', '-c',
+            'COSMOE_BUNDLE_EXTRA_LIBRARIES="$1/libcosmoe-cocoa.dylib" '
+                + 'exec sh "$2" "$3" "$4" "$5" "$6"',
+            'install-macos-app-bundle',
+            dir_lib,
+            macos_app_bundle_script,
             app_name,
             get_option('prefix'),
             app_icns,
