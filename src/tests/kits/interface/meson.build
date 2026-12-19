@@ -1,4 +1,5 @@
 subdir('bbitmap')
+subdir('textview_caret')
 subdir('look')
 subdir('picture')
 subdir('flatten_picture')

@@ -90,7 +90,19 @@ using BPrivate::gSystemCatalog;
 #endif
 
 
-#define USE_WIDTHBUFFER 1
+// The width buffer adds up widths cached one character at a time. That
+// matches drawing on Haiku, where app_server draws characters one by one, but
+// not here: DrawString() shapes a whole run with Pango (kerning, ligatures,
+// emoji sequences such as skin tones, flags and ZWJ families, Arabic and Indic
+// shaping), and each width is rounded to a pixel. The caret, clicks and line
+// breaks then drifted from the text drawn: 15 px after each skin-tone emoji,
+// a few px in kerned text and at fractional display scales. Measure the run as
+// it is drawn instead.
+#ifdef __HAIKU__
+#	define USE_WIDTHBUFFER 1
+#else
+#	define USE_WIDTHBUFFER 0
+#endif
 #define USE_DOUBLEBUFFERING 0
 
 
@@ -2006,10 +2018,17 @@ BTextView::OffsetAt(BPoint point) const
 		const int32 nextInitial = _NextInitialByte(offset);
 		const int32 saveOffset = offset;
 		float width = 0;
+#if USE_WIDTHBUFFER
 		if (ByteAt(offset) == B_TAB)
 			width = _ActualTabWidth(location);
 		else
 			width = _StyledWidth(saveOffset, nextInitial - saveOffset);
+#else
+		// Measured from the line's start, as PointAt() does, so a click
+		// lands where the shaped text is drawn (see USE_WIDTHBUFFER).
+		width = _TabExpandedStyledWidth(line->offset,
+			nextInitial - line->offset, NULL, NULL) - location;
+#endif
 		if (location + width > point.x) {
 			if (fabs(location + width - point.x) < fabs(location - point.x))
 				offset = nextInitial;
