@@ -108,3 +108,7 @@
 #define CASE_DECSTR 105
 #define CASE_CSI_DOL 106
 #define CASE_XTWINOPS 107
+#define CASE_DCS 108
+#define CASE_SOSPMAPC 109
+#define CASE_GT_STATE 110
+#define CASE_DA2 111
