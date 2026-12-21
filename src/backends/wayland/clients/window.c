@@ -26,6 +26,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdarg.h>
@@ -68,6 +69,7 @@
 #include "protocol/wlr-layer-shell-unstable-v1-client-protocol.h"
 #include "color-management-v1-client-protocol.h"
 #include "text-cursor-position-client-protocol.h"
+#include "text-input-unstable-v3-client-protocol.h"
 #include "pointer-constraints-unstable-v1-client-protocol.h"
 #include "relative-pointer-unstable-v1-client-protocol.h"
 #include "tablet-unstable-v2-client-protocol.h"
@@ -139,6 +141,7 @@ struct display {
 	struct wl_shm *shm;
 	struct wl_data_device_manager *data_device_manager;
 	struct text_cursor_position *text_cursor_position;
+	struct zwp_text_input_manager_v3 *text_input_manager;
 	struct xdg_wm_base *xdg_shell;
 	struct zxdg_decoration_manager_v1 *decoration_manager;
 	struct xx_color_manager_v4 *color_manager;
@@ -739,6 +742,15 @@ struct window {
 	int maximized;
 
 	window_key_handler_t key_handler;
+	window_text_input_handler_t text_input_handler;
+	pthread_mutex_t text_input_lock;
+	bool text_input_want_enabled;
+	uint32_t text_input_enable_serial;
+	bool text_input_caret_valid;
+	int32_t text_input_caret_x;
+	int32_t text_input_caret_y;
+	int32_t text_input_caret_width;
+	int32_t text_input_caret_height;
 	window_keyboard_focus_handler_t keyboard_focus_handler;
 	void (*focus_handler)(struct window* window, bool focused, void* user_data);
 	void *focus_user_data;
@@ -976,7 +988,275 @@ struct input {
 	struct zwp_tablet_seat_v2 *tablet_seat;
 	struct wl_list tablet_list;
 	struct wl_list tablet_tool_list;
+
+	struct zwp_text_input_v3 *text_input;
+	struct window *text_input_window;
+	bool text_input_enabled;
+	uint32_t text_input_enable_serial;
+	bool text_input_caret_sent_valid;
+	int32_t text_input_caret_sent_x;
+	int32_t text_input_caret_sent_y;
+	int32_t text_input_caret_sent_width;
+	int32_t text_input_caret_sent_height;
+	char *pending_preedit;
+	bool pending_preedit_valid;
+	int32_t pending_cursor_begin;
+	int32_t pending_cursor_end;
+	char *pending_commit;
+	bool pending_commit_valid;
 };
+
+static void
+display_input_add_text_input(struct display *display, struct input *input);
+
+static void
+reset_pending_text_input(struct input *input)
+{
+	free(input->pending_preedit);
+	input->pending_preedit = NULL;
+	input->pending_preedit_valid = false;
+	free(input->pending_commit);
+	input->pending_commit = NULL;
+	input->pending_commit_valid = false;
+	input->pending_cursor_begin = 0;
+	input->pending_cursor_end = 0;
+}
+
+static void
+text_input_apply(struct input *input, struct window *window, bool want,
+	uint32_t serial, bool caretValid, int32_t x, int32_t y, int32_t width,
+	int32_t height)
+{
+	struct zwp_text_input_v3 *text_input = input->text_input;
+
+	if (text_input == NULL || input->text_input_window != window)
+		return;
+
+	if (!want) {
+		if (input->text_input_enabled) {
+			zwp_text_input_v3_disable(text_input);
+			zwp_text_input_v3_commit(text_input);
+			input->text_input_enabled = false;
+			reset_pending_text_input(input);
+		}
+		input->text_input_caret_sent_valid = false;
+		return;
+	}
+
+	if (input->text_input_enabled
+		&& serial != input->text_input_enable_serial) {
+		zwp_text_input_v3_disable(text_input);
+		zwp_text_input_v3_commit(text_input);
+		input->text_input_enabled = false;
+		reset_pending_text_input(input);
+		input->text_input_caret_sent_valid = false;
+	}
+
+	if (!input->text_input_enabled) {
+		zwp_text_input_v3_enable(text_input);
+		zwp_text_input_v3_set_content_type(text_input,
+			ZWP_TEXT_INPUT_V3_CONTENT_HINT_NONE,
+			ZWP_TEXT_INPUT_V3_CONTENT_PURPOSE_NORMAL);
+		if (caretValid) {
+			zwp_text_input_v3_set_cursor_rectangle(text_input, x, y,
+				width, height);
+			input->text_input_caret_sent_x = x;
+			input->text_input_caret_sent_y = y;
+			input->text_input_caret_sent_width = width;
+			input->text_input_caret_sent_height = height;
+			input->text_input_caret_sent_valid = true;
+		} else {
+			input->text_input_caret_sent_valid = false;
+		}
+		zwp_text_input_v3_commit(text_input);
+		input->text_input_enabled = true;
+		input->text_input_enable_serial = serial;
+	} else if (caretValid
+		&& (!input->text_input_caret_sent_valid
+			|| input->text_input_caret_sent_x != x
+			|| input->text_input_caret_sent_y != y
+			|| input->text_input_caret_sent_width != width
+			|| input->text_input_caret_sent_height != height)) {
+		zwp_text_input_v3_set_cursor_rectangle(text_input, x, y, width,
+			height);
+		zwp_text_input_v3_commit(text_input);
+		input->text_input_caret_sent_x = x;
+		input->text_input_caret_sent_y = y;
+		input->text_input_caret_sent_width = width;
+		input->text_input_caret_sent_height = height;
+		input->text_input_caret_sent_valid = true;
+	}
+}
+
+static void
+window_process_text_input(struct window *window)
+{
+	bool want;
+	uint32_t serial;
+	bool caretValid;
+	int32_t x, y, width, height;
+	struct input *input;
+
+	if (window == NULL || window->display == NULL)
+		return;
+
+	pthread_mutex_lock(&window->text_input_lock);
+	want = window->text_input_want_enabled;
+	serial = window->text_input_enable_serial;
+	caretValid = window->text_input_caret_valid;
+	x = window->text_input_caret_x;
+	y = window->text_input_caret_y;
+	width = window->text_input_caret_width;
+	height = window->text_input_caret_height;
+	pthread_mutex_unlock(&window->text_input_lock);
+
+	wl_list_for_each(input, &window->display->input_list, link) {
+		if (input->text_input != NULL && input->text_input_window == window)
+			text_input_apply(input, window, want, serial, caretValid, x, y,
+				width, height);
+	}
+}
+
+static void
+text_input_handle_enter(void *data, struct zwp_text_input_v3 *text_input,
+	struct wl_surface *surface)
+{
+	struct input *input = data;
+	(void)text_input;
+	struct window *window = surface != NULL
+		? wl_surface_get_user_data(surface) : NULL;
+
+	input->text_input_window = window;
+	input->text_input_enabled = false;
+	input->text_input_enable_serial = 0;
+	input->text_input_caret_sent_valid = false;
+	reset_pending_text_input(input);
+
+	if (window != NULL)
+		window_process_text_input(window);
+}
+
+static void
+text_input_handle_leave(void *data, struct zwp_text_input_v3 *text_input,
+	struct wl_surface *surface)
+{
+	struct input *input = data;
+	(void)surface;
+
+	if (input->text_input_enabled) {
+		zwp_text_input_v3_disable(text_input);
+		zwp_text_input_v3_commit(text_input);
+		input->text_input_enabled = false;
+	}
+	input->text_input_window = NULL;
+	input->text_input_enable_serial = 0;
+	input->text_input_caret_sent_valid = false;
+	reset_pending_text_input(input);
+}
+
+static void
+text_input_handle_preedit_string(void *data,
+	struct zwp_text_input_v3 *text_input, const char *text,
+	int32_t cursor_begin, int32_t cursor_end)
+{
+	struct input *input = data;
+	(void)text_input;
+
+	free(input->pending_preedit);
+	input->pending_preedit = strdup(text != NULL ? text : "");
+	input->pending_preedit_valid = true;
+	input->pending_cursor_begin = cursor_begin;
+	input->pending_cursor_end = cursor_end;
+}
+
+static void
+text_input_handle_commit_string(void *data,
+	struct zwp_text_input_v3 *text_input, const char *text)
+{
+	struct input *input = data;
+	(void)text_input;
+
+	free(input->pending_commit);
+	input->pending_commit = strdup(text != NULL ? text : "");
+	input->pending_commit_valid = true;
+}
+
+static void
+text_input_handle_delete_surrounding_text(void *data,
+	struct zwp_text_input_v3 *text_input, uint32_t before_length,
+	uint32_t after_length)
+{
+	/* Surrounding text is not sent in v1, so ignore this request. */
+	(void)data;
+	(void)text_input;
+	(void)before_length;
+	(void)after_length;
+}
+
+static void
+text_input_handle_done(void *data, struct zwp_text_input_v3 *text_input,
+	uint32_t serial)
+{
+	struct input *input = data;
+	struct window *window = input->text_input_window;
+	(void)serial;
+
+	if (window != NULL && input->text_input_enabled
+		&& window->text_input_handler != NULL) {
+		if (input->pending_commit_valid && input->pending_commit != NULL
+			&& input->pending_commit[0] != '\0') {
+			cosmoe_text_input_event event = {};
+			event.type = COSMOE_TEXT_INPUT_COMMIT;
+			event.text = input->pending_commit;
+			window->text_input_handler(window, &event,
+				window->user_data);
+		}
+		if (input->pending_preedit_valid && input->pending_preedit != NULL) {
+			cosmoe_text_input_event event = {};
+			event.type = COSMOE_TEXT_INPUT_PREEDIT;
+			event.text = input->pending_preedit;
+			event.cursor_begin = input->pending_cursor_begin;
+			event.cursor_end = input->pending_cursor_end;
+			window->text_input_handler(window, &event,
+				window->user_data);
+		}
+	}
+
+	reset_pending_text_input(input);
+}
+
+static const struct zwp_text_input_v3_listener text_input_listener = {
+	text_input_handle_enter,
+	text_input_handle_leave,
+	text_input_handle_preedit_string,
+	text_input_handle_commit_string,
+	text_input_handle_delete_surrounding_text,
+	text_input_handle_done,
+};
+
+static void
+display_input_add_text_input(struct display *display, struct input *input)
+{
+	if (display->text_input_manager == NULL || input->text_input != NULL)
+		return;
+
+	input->text_input = zwp_text_input_manager_v3_get_text_input(
+		display->text_input_manager, input->seat);
+	if (input->text_input != NULL) {
+		zwp_text_input_v3_add_listener(input->text_input,
+			&text_input_listener, input);
+	}
+}
+
+static void
+display_process_text_input(struct display *display)
+{
+	struct window *window;
+
+	wl_list_for_each(window, &display->window_list, link)
+		window_process_text_input(window);
+}
+
 
 static struct wl_data_source *drag_source;
 static struct wl_surface *drag_icon_surface;
@@ -2717,6 +2997,15 @@ window_destroy(struct window *window)
 			input->pointer_focus = NULL;
 		if (input->keyboard_focus == window)
 			input->keyboard_focus = NULL;
+		if (input->text_input_window == window) {
+			if (input->text_input_enabled && input->text_input != NULL) {
+				zwp_text_input_v3_disable(input->text_input);
+				zwp_text_input_v3_commit(input->text_input);
+				input->text_input_enabled = false;
+			}
+			input->text_input_window = NULL;
+			reset_pending_text_input(input);
+		}
 		if (input->menu_dismiss_window == window)
 			input->menu_dismiss_window = NULL;
 		if (input->locked_window == window)
@@ -2779,6 +3068,7 @@ window_destroy(struct window *window)
 
 	free(window->title);
 	free(window->appid);
+	pthread_mutex_destroy(&window->text_input_lock);
 	free(window);
 }
 
@@ -7447,6 +7737,67 @@ window_set_key_handler(struct window *window,
 }
 
 void
+window_set_text_input_handler(struct window *window,
+			      window_text_input_handler_t handler)
+{
+	if (window != NULL)
+		window->text_input_handler = handler;
+}
+
+void
+window_text_input_enable(struct window *window, bool enabled)
+{
+	if (window == NULL)
+		return;
+
+	pthread_mutex_lock(&window->text_input_lock);
+	window->text_input_want_enabled = enabled;
+	if (enabled)
+		window->text_input_enable_serial++;
+	pthread_mutex_unlock(&window->text_input_lock);
+
+	display_trigger_redraw(window->display, NULL, NULL, NULL);
+}
+
+void
+window_text_input_set_caret_rect(struct window *window, int32_t x,
+	int32_t y, int32_t width, int32_t height)
+{
+	if (window == NULL)
+		return;
+
+	pthread_mutex_lock(&window->text_input_lock);
+	window->text_input_caret_valid = true;
+	window->text_input_caret_x = x;
+	window->text_input_caret_y = y;
+	window->text_input_caret_width = width;
+	window->text_input_caret_height = height;
+	pthread_mutex_unlock(&window->text_input_lock);
+
+	display_trigger_redraw(window->display, NULL, NULL, NULL);
+}
+
+void
+window_text_input_cancel(struct window *window)
+{
+	if (window == NULL)
+		return;
+
+	pthread_mutex_lock(&window->text_input_lock);
+	if (window->text_input_want_enabled)
+		window->text_input_enable_serial++;
+	pthread_mutex_unlock(&window->text_input_lock);
+
+	display_trigger_redraw(window->display, NULL, NULL, NULL);
+}
+
+bool
+display_supports_text_input(struct display *display)
+{
+	return display != NULL && display->text_input_manager != NULL;
+}
+
+void
 window_set_keyboard_focus_handler(struct window *window,
 				  window_keyboard_focus_handler_t handler)
 {
@@ -8093,6 +8444,7 @@ window_create_internal(struct display *display, int custom)
 	struct surface *surface;
 
 	window = xzalloc(sizeof *window);
+	pthread_mutex_init(&window->text_input_lock, NULL);
 	wl_list_init(&window->subsurface_list);
 	window->display = display;
 	window->cosmoe_flags = 0;
@@ -9479,6 +9831,8 @@ display_add_input(struct display *d, uint32_t id, int display_seat_version)
 		      idle_timer_func);
 	toytimer_init(&input->touch_hold_timer, CLOCK_MONOTONIC, d,
 		      touch_hold_timer_func);
+
+	display_input_add_text_input(d, input);
 }
 
 static void
@@ -9509,6 +9863,12 @@ input_destroy(struct input *input)
 {
 	input_remove_keyboard_focus(input);
 	input_remove_pointer_focus(input);
+
+	if (input->text_input != NULL) {
+		zwp_text_input_v3_destroy(input->text_input);
+		input->text_input = NULL;
+	}
+	reset_pending_text_input(input);
 
 	if (input->drag_offer)
 		data_offer_destroy(input->drag_offer);
@@ -10204,6 +10564,12 @@ registry_handle_global(void *data, struct wl_registry *registry, uint32_t id,
 		d->text_cursor_position =
 			wl_registry_bind(registry, id,
 					 &text_cursor_position_interface, 1);
+	} else if (strcmp(interface, "zwp_text_input_manager_v3") == 0) {
+		struct input *input;
+		d->text_input_manager = wl_registry_bind(registry, id,
+			&zwp_text_input_manager_v3_interface, 1);
+		wl_list_for_each(input, &d->input_list, link)
+			display_input_add_text_input(d, input);
 	} else if (strcmp(interface, "wl_subcompositor") == 0) {
 		d->subcompositor =
 			wl_registry_bind(registry, id,
@@ -10465,6 +10831,9 @@ display_destroy(struct display *display)
 	if (display->pointer_constraints)
 		zwp_pointer_constraints_v1_destroy(display->pointer_constraints);
 
+	if (display->text_input_manager)
+		zwp_text_input_manager_v3_destroy(display->text_input_manager);
+
 	if (display->viewporter)
 		wp_viewporter_destroy(display->viewporter);
 	if (display->fractional_scale_manager)
@@ -10721,6 +11090,8 @@ display_run(struct display *display)
 		/* Check for backend messages from BWindow via PortLink */
 		if (display->backend_port >= 0)
 			wayland_process_backend_messages(display->backend_port, display->app_port);
+
+		display_process_text_input(display);
 
 		/*
 		 * wl_display_prepare_read() fails until the default queue is

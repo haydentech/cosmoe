@@ -28,6 +28,7 @@
 
 #include <stdint.h>
 #include <SupportDefs.h>
+#include "CosmoeTextInput.h"
 #include <time.h>
 #include <xkbcommon/xkbcommon.h>
 #include <wayland-client.h>
@@ -281,6 +282,10 @@ enum cursor_type {
 typedef void (*window_key_handler_t)(struct window *window, struct input *input,
 				     uint32_t time, uint32_t key, uint32_t unicode,
 				     enum wl_keyboard_key_state state, void *data);
+
+typedef void (*window_text_input_handler_t)(struct window *window,
+					      const cosmoe_text_input_event *event,
+					      void *data);
 
 typedef void (*window_keyboard_focus_handler_t)(struct window *window,
 						struct input *device, void *data);
@@ -649,6 +654,23 @@ window_get_user_data(struct window *window);
 void
 window_set_key_handler(struct window *window,
 		       window_key_handler_t handler);
+
+void
+window_set_text_input_handler(struct window *window,
+			      window_text_input_handler_t handler);
+
+void
+window_text_input_enable(struct window *window, bool enabled);
+
+void
+window_text_input_set_caret_rect(struct window *window,
+				 int32_t x, int32_t y, int32_t width, int32_t height);
+
+void
+window_text_input_cancel(struct window *window);
+
+bool
+display_supports_text_input(struct display *display);
 
 void
 window_set_keyboard_focus_handler(struct window *window,

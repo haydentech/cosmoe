@@ -56,6 +56,7 @@
 
 #include "InlineInput.h"
 #include "LineBuffer.h"
+#include "TextInputEvent.h"
 #include "StyleBuffer.h"
 #include "TextGapBuffer.h"
 #include "UndoBuffer.h"
@@ -523,6 +524,8 @@ BTextView::AttachedToWindow()
 void
 BTextView::DetachedFromWindow()
 {
+	if (Window() != NULL)
+		_CancelInputMethod();
 	BView::DetachedFromWindow();
 }
 
@@ -846,6 +849,7 @@ BTextView::FrameResized(float newWidth, float newHeight)
 		// must invalidate whole thing because of highlighting
 		Invalidate();
 		_UpdateScrollbars();
+		_UpdateTextInputCaret();
 	}
 }
 
@@ -927,8 +931,7 @@ BTextView::MessageReceived(BMessage* message)
 					}
 
 					case B_INPUT_METHOD_STOPPED:
-						delete fInline;
-						fInline = NULL;
+						_CancelInputMethod();
 						break;
 
 					case B_INPUT_METHOD_CHANGED:
@@ -944,6 +947,95 @@ BTextView::MessageReceived(BMessage* message)
 					default:
 						break;
 				}
+			}
+			break;
+		}
+
+		case B_TEXT_INPUT_EVENT:
+		{
+			int32 opcode;
+			if (message->FindInt32("be:opcode", &opcode) != B_OK)
+				break;
+
+			switch (opcode) {
+				case B_TEXT_INPUT_PREEDIT:
+				{
+					if (!fEditable) {
+						_CancelInputMethod();
+						break;
+					}
+					const char* text = NULL;
+					if (message->FindString("be:string", &text) != B_OK
+						|| text == NULL) {
+						text = "";
+					}
+					if (text[0] == '\0') {
+						_CancelInputMethod();
+						break;
+					}
+					int32 cursorBegin = -1;
+					int32 cursorEnd = -1;
+					message->FindInt32("be:cursor_begin", &cursorBegin);
+					message->FindInt32("be:cursor_end", &cursorEnd);
+					int32 stringLength = strlen(text);
+					if (cursorBegin < 0)
+						cursorBegin = 0;
+					if (cursorEnd < 0)
+						cursorEnd = cursorBegin;
+					if (cursorBegin > stringLength)
+						cursorBegin = stringLength;
+					if (cursorEnd > stringLength)
+						cursorEnd = stringLength;
+					if (cursorEnd < cursorBegin)
+						cursorEnd = cursorBegin;
+
+					if (fInline == NULL)
+						fInline = new InlineInput();
+
+					BMessage changed(B_INPUT_METHOD_EVENT);
+					changed.AddInt32("be:opcode", B_INPUT_METHOD_CHANGED);
+					changed.AddString("be:string", text);
+					changed.AddBool("be:confirmed", false);
+					changed.AddInt32("be:selection", cursorBegin);
+					changed.AddInt32("be:selection", cursorEnd);
+					_HandleInputMethodChanged(&changed);
+					_UpdateTextInputCaret();
+					break;
+				}
+
+				case B_TEXT_INPUT_COMMIT:
+				{
+					if (!fEditable) {
+						_CancelInputMethod();
+						break;
+					}
+					const char* text = NULL;
+					if (message->FindString("be:string", &text) != B_OK
+						|| text == NULL || text[0] == '\0') {
+						break;
+					}
+					if (fInline == NULL)
+						fInline = new InlineInput();
+
+					BMessage changed(B_INPUT_METHOD_EVENT);
+					changed.AddInt32("be:opcode", B_INPUT_METHOD_CHANGED);
+					changed.AddString("be:string", text);
+					changed.AddBool("be:confirmed", true);
+					_HandleInputMethodChanged(&changed);
+					_UpdateTextInputCaret();
+					break;
+				}
+
+				case B_TEXT_INPUT_CANCEL:
+					_CancelInputMethod();
+					break;
+
+				case B_TEXT_INPUT_LOCATION_REQUEST:
+					_UpdateTextInputCaret();
+					break;
+
+				default:
+					break;
 			}
 			break;
 		}
@@ -2426,6 +2518,13 @@ BTextView::MakeEditable(bool editable)
 
 	fEditable = editable;
 
+	if (editable)
+		SetFlags(Flags() | B_INPUT_METHOD_AWARE);
+	else {
+		_CancelInputMethod();
+		SetFlags(Flags() & ~B_INPUT_METHOD_AWARE);
+	}
+
 	// apply uneditable colors or unapply them
 	if (HasSystemColors())
 		AdoptSystemColors();
@@ -2443,6 +2542,9 @@ BTextView::MakeEditable(bool editable)
 			_CancelInputMethod();
 		}
 	}
+
+	if (Window() != NULL)
+		Window()->_UpdateTextInputEnabled();
 }
 
 
@@ -4749,6 +4851,7 @@ BTextView::_ShowCaret()
 {
 	if (fActive && !fCaretVisible && (fEditable || fSelectable) && fSelStart == fSelEnd)
 		_InvertCaret();
+	_UpdateTextInputCaret();
 }
 
 
@@ -5164,6 +5267,7 @@ BTextView::_ScrollTo(float x, float y)
 		y = minHeight;
 
 	ScrollTo(x, y);
+	_UpdateTextInputCaret();
 }
 
 
@@ -5747,8 +5851,9 @@ BTextView::_CountProperties(BMessage* message, BMessage* specifier,
 void
 BTextView::_HandleInputMethodChanged(BMessage* message)
 {
-	// TODO: block input if not editable (Andrew)
 	ASSERT(fInline != NULL);
+	if (!fEditable)
+		return;
 
 	const char* string = NULL;
 	if (message->FindString("be:string", &string) < B_OK || string == NULL)
@@ -5845,6 +5950,8 @@ BTextView::_HandleInputMethodChanged(BMessage* message)
 		_Refresh(inlineOffset, fSelEnd, fSelEnd);
 		_ShowCaret();
 	}
+
+	_UpdateTextInputCaret();
 }
 
 
@@ -5882,22 +5989,62 @@ BTextView::_HandleInputMethodLocationRequest()
 void
 BTextView::_CancelInputMethod()
 {
-	if (!fInline)
+	if (fInline == NULL)
 		return;
 
 	InlineInput* inlineInput = fInline;
 	fInline = NULL;
 
-	if (inlineInput->IsActive() && Window()) {
-		_Refresh(inlineInput->Offset(), fText->Length()
-			- inlineInput->Offset());
+	const bool wasActive = inlineInput->IsActive();
+	int32 oldOffset = inlineInput->Offset();
+	const int32 oldLength = inlineInput->Length();
+	const bool messengerValid = inlineInput->Method()->IsValid();
 
-		BMessage message(B_INPUT_METHOD_EVENT);
-		message.AddInt32("be:opcode", B_INPUT_METHOD_STOPPED);
-		inlineInput->Method()->SendMessage(&message);
+	BWindow* window = Window();
+	if (wasActive && window != NULL) {
+		if (messengerValid) {
+			BMessage message(B_INPUT_METHOD_EVENT);
+			message.AddInt32("be:opcode", B_INPUT_METHOD_STOPPED);
+			inlineInput->Method()->SendMessage(&message);
+		}
+
+		if (window->CurrentFocus() == this)
+			window->_CancelTextInput();
+
+		if (oldLength > 0) {
+			DeleteText(oldOffset, oldOffset + oldLength);
+			if (oldOffset > fText->Length())
+				oldOffset = fText->Length();
+			fSelStart = fSelEnd = fCaretOffset = oldOffset;
+		}
+
+		_Refresh(oldOffset, fText->Length());
+		_ShowCaret();
 	}
 
 	delete inlineInput;
+}
+
+
+void
+BTextView::_UpdateTextInputCaret()
+{
+	BWindow* window = Window();
+	if (window == NULL)
+		return;
+
+	int32 offset = fSelStart;
+	if (offset < 0)
+		offset = 0;
+	else if (offset > fText->Length())
+		offset = fText->Length();
+
+	float height = 1.0f;
+	BPoint where = PointAt(offset, &height);
+	ConvertToWindow(&where);
+
+	window->_SetTextInputCaret((int32)lroundf(where.x),
+		(int32)lroundf(where.y), 1, (int32)std::max(1.0f, height));
 }
 
 

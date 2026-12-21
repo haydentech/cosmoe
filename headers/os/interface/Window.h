@@ -8,6 +8,7 @@
 
 #include <private/app/TokenSpace.h>
 
+#include <CosmoeBackendAPI.h>
 #include <List.h>
 #include <Locker.h>
 #include <Looper.h>
@@ -318,6 +319,7 @@ private:
 	friend class BMenuItem;
 	friend class BWindowScreen;
 	friend class BDirectWindow;
+	friend class BTextView;
 	friend class BFilePanel;
 	friend class BWindowStack;
 
@@ -365,6 +367,12 @@ private:
 			void				_AdoptResize();
 			void				_SetFocus(BView* focusView,
 									bool notifyIputServer = false);
+			void				_UpdateTextInputEnabled();
+			void				_DisableTextInput(bool cancelPreedit);
+			void				_CancelTextInput();
+			void				_SetTextInputCaret(int32 x, int32 y, int32 width,
+									int32 height);
+			void				_SendTextInputOpcode(BView* view, int32 opcode);
 			void				_SetName(const char* title);
 
 			Shortcut*			_FindShortcut(uint32 key, uint32 modifiers);
@@ -407,6 +415,8 @@ private:
 			static void			SendModifiersEvent(BWindow* win, uint32 key,
 							uint32 modifiers, uint32 oldModifiers);
 			static void			SendKeyEvent(BWindow* win, uint32 key, uint32 sym, int32 what, uint32 modifiers);
+			static void			SendTextInputEvent(BWindow* win,
+									const cosmoe_text_input_event* event);
 
 			void				_SetParentWindow(BWindow* parent);
 
@@ -431,6 +441,8 @@ private:
 								   uint32_t axis, wl_fixed_t value, void *data);
             friend void key_handler(struct window *window, struct input *input, uint32_t time, uint32_t key, uint32_t sym,
 	    enum wl_keyboard_key_state state, void *data);
+			friend void text_input_handler(cosmoe_window_t _window,
+				const cosmoe_text_input_event* event, void* data);
 			char*				fTitle;
 			int32				_unused0;
 			bool				fInTransaction;
@@ -486,6 +498,8 @@ public:
 			};
 
 			int32					fWindowToken = B_NULL_TOKEN;
+			bool					fTextInputEnabled = false;
+			bool					fTextInputHandlerSet = false;
 			cairo_surface_t*	fBackingSurface = NULL;
 			pthread_mutex_t		fBackingSurfaceLock;
 			bool				fBackingSurfaceValid = false;

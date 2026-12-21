@@ -43,6 +43,13 @@ void window_set_look(struct window *window, uint32_t look);
 void window_set_feel(struct window *window, uint32_t feel);
 void window_set_desktop_mode(struct window *window, int enabled);
 int window_is_desktop_mode(struct window *window);
+void window_set_text_input_handler(struct window *window,
+	window_text_input_handler_t handler);
+void window_text_input_enable(struct window *window, bool enabled);
+void window_text_input_set_caret_rect(struct window *window,
+	int32_t x, int32_t y, int32_t width, int32_t height);
+void window_text_input_cancel(struct window *window);
+bool display_supports_text_input(struct display *display);
 }
 
 // Forward declare move shim so it can be used within this file's C++ class
@@ -735,6 +742,48 @@ public:
 		// Cast between our unified handler type and Wayland's type
 		window_set_key_handler((struct window*)window,
 				      (window_key_handler_t)handler);
+	}
+
+	// Text input (IME) support
+	virtual bool SupportsTextInput() const
+	{
+		return display_supports_text_input((struct display*)fDisplay);
+	}
+
+	virtual status_t TextInputEnable(backend_window_t window, bool enabled)
+	{
+		if (window == NULL)
+			return B_BAD_VALUE;
+		window_text_input_enable((struct window*)window, enabled);
+		return B_OK;
+	}
+
+	virtual status_t TextInputSetCaretRect(backend_window_t window,
+		int32_t x, int32_t y, int32_t width, int32_t height)
+	{
+		if (window == NULL)
+			return B_BAD_VALUE;
+		int32_t offsetH = 0;
+		int32_t offsetV = 0;
+		WindowGetTopviewOffset(window, &offsetH, &offsetV);
+		window_text_input_set_caret_rect((struct window*)window,
+			x + offsetH, y + offsetV, width, height);
+		return B_OK;
+	}
+
+	virtual status_t TextInputCancel(backend_window_t window)
+	{
+		if (window == NULL)
+			return B_BAD_VALUE;
+		window_text_input_cancel((struct window*)window);
+		return B_OK;
+	}
+
+	virtual void WindowSetTextInputHandler(backend_window_t window,
+		cosmoe_text_input_handler_t handler)
+	{
+		window_set_text_input_handler((struct window*)window,
+			(window_text_input_handler_t)handler);
 	}
 
 	virtual void WindowSetCloseHandler(backend_window_t window,

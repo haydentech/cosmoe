@@ -12,6 +12,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <SupportDefs.h>
+#include "CosmoeTextInput.h"
 
 // Forward declarations for Cairo types to avoid including cairo.h
 typedef struct _cairo cairo_t;
@@ -162,6 +163,19 @@ void cosmoe_widget_set_allocation(cosmoe_widget_t widget,
 
 // Input management
 void cosmoe_input_get_position(void* input, int32_t* x, int32_t* y);
+
+// Backend control
+bool cosmoe_backend_supports_text_input();
+
+// Text input (IME) support
+status_t cosmoe_window_text_input_enable(cosmoe_display_t display,
+	int32_t token, bool enabled);
+status_t cosmoe_window_text_input_set_caret_rect(cosmoe_display_t display,
+	int32_t token, int32_t x, int32_t y, int32_t width, int32_t height);
+status_t cosmoe_window_text_input_cancel(cosmoe_display_t display,
+	int32_t token);
+void cosmoe_window_set_text_input_handler(cosmoe_display_t display,
+	int32_t token, cosmoe_text_input_handler_t handler);
 
 cairo_t* cosmoe_widget_cairo_create(cosmoe_widget_t widget);
 

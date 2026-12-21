@@ -16,7 +16,7 @@ struct clause;
 
 class BTextView::InlineInput {
 public:
-	InlineInput(BMessenger);
+	InlineInput(BMessenger messenger = BMessenger());
 	~InlineInput();
 	
 	const BMessenger *Method() const;

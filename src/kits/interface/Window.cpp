@@ -65,6 +65,7 @@
 #include <CosmoeBackendAPI.h>
 
 #include <BackendInputState.h>
+#include "TextInputEvent.h"
 
 #ifdef __linux__
 #include <xkbcommon/xkbcommon-keysyms.h>
@@ -1963,6 +1964,152 @@ key_handler(struct window *window, struct input *input, uint32_t time,
 		BWindow::SendKeyEvent(callbackWindow, key, sym, what, newModifiers);
 }
 
+
+void
+text_input_handler(cosmoe_window_t _window, const cosmoe_text_input_event* event,
+	void* data)
+{
+	(void)_window;
+	if (data == NULL || event == NULL)
+		return;
+
+	intptr_t token = (intptr_t)data;
+	BHandler* handler = NULL;
+	if (token <= B_NULL_TOKEN
+		|| gDefaultTokens.GetToken((int32)token, B_HANDLER_TOKEN,
+			(void**)&handler) != B_OK) {
+		return;
+	}
+
+	BWindow* win = dynamic_cast<BWindow*>(handler);
+	if (win != NULL)
+		BWindow::SendTextInputEvent(win, event);
+}
+
+
+void
+BWindow::SendTextInputEvent(BWindow* win, const cosmoe_text_input_event* event)
+{
+	if (win == NULL || event == NULL)
+		return;
+
+	int32 opcode = 0;
+	switch (event->type) {
+		case COSMOE_TEXT_INPUT_PREEDIT:
+			opcode = B_TEXT_INPUT_PREEDIT;
+			break;
+		case COSMOE_TEXT_INPUT_COMMIT:
+			opcode = B_TEXT_INPUT_COMMIT;
+			break;
+		default:
+			return;
+	}
+
+	BView* focus = win->CurrentFocus();
+	if (focus == NULL || (focus->Flags() & B_INPUT_METHOD_AWARE) == 0)
+		return;
+
+	BMessage message(B_TEXT_INPUT_EVENT);
+	message.AddInt32("be:opcode", opcode);
+	message.AddString("be:string", event->text != NULL ? event->text : "");
+	message.AddInt32("be:cursor_begin", event->cursor_begin);
+	message.AddInt32("be:cursor_end", event->cursor_end);
+	message.AddInt32("be:delete_before", event->delete_before);
+	message.AddInt32("be:delete_after", event->delete_after);
+	win->PostMessage(&message, focus);
+}
+
+
+void
+BWindow::_SendTextInputOpcode(BView* view, int32 opcode)
+{
+	if (view == NULL)
+		return;
+
+	BMessage message(B_TEXT_INPUT_EVENT);
+	message.AddInt32("be:opcode", opcode);
+	PostMessage(&message, view);
+}
+
+
+void
+BWindow::_SetTextInputCaret(int32 x, int32 y, int32 width, int32 height)
+{
+	if (!fTextInputEnabled || be_app == NULL || be_app->Display() == NULL
+		|| fWindowToken == B_NULL_TOKEN) {
+		return;
+	}
+
+	cosmoe_window_text_input_set_caret_rect(be_app->Display(), fWindowToken,
+		x, y, width, height);
+}
+
+
+void
+BWindow::_CancelTextInput()
+{
+	if (!fTextInputEnabled || be_app == NULL || be_app->Display() == NULL
+		|| fWindowToken == B_NULL_TOKEN) {
+		return;
+	}
+
+	cosmoe_window_text_input_cancel(be_app->Display(), fWindowToken);
+}
+
+
+void
+BWindow::_DisableTextInput(bool cancelPreedit)
+{
+	if (!fTextInputEnabled)
+		return;
+
+	fTextInputEnabled = false;
+
+	if (cancelPreedit && fFocus != NULL)
+		_SendTextInputOpcode(fFocus, B_TEXT_INPUT_CANCEL);
+
+	if (be_app != NULL && be_app->Display() != NULL
+		&& fWindowToken != B_NULL_TOKEN) {
+		cosmoe_window_text_input_enable(be_app->Display(), fWindowToken,
+			false);
+	}
+}
+
+
+void
+BWindow::_UpdateTextInputEnabled()
+{
+	bool supported = cosmoe_backend_supports_text_input();
+	bool wanted = supported && fActive && !IsHidden() && fFocus != NULL
+		&& (fFocus->Flags() & B_INPUT_METHOD_AWARE) != 0;
+
+	if (wanted == fTextInputEnabled)
+		return;
+
+	if (!wanted) {
+		_DisableTextInput(true);
+		return;
+	}
+
+	if (be_app == NULL || be_app->Display() == NULL
+		|| fWindowToken == B_NULL_TOKEN) {
+		return;
+	}
+
+	if (!fTextInputHandlerSet) {
+		cosmoe_window_set_text_input_handler(be_app->Display(), fWindowToken,
+			text_input_handler);
+		fTextInputHandlerSet = true;
+	}
+
+	status_t status = cosmoe_window_text_input_enable(be_app->Display(),
+		fWindowToken, true);
+	if (status == B_OK) {
+		fTextInputEnabled = true;
+		_SendTextInputOpcode(fFocus, B_TEXT_INPUT_LOCATION_REQUEST);
+	}
+}
+
 // Callback invoked by the graphics backend when the window moves.
 static void
 window_move_handler(cosmoe_window_t _window, int32_t x, int32_t y, void* user_data)
@@ -2155,6 +2302,16 @@ BWindow::~BWindow()
 	}
 
 	Lock();
+
+	if (fTextInputEnabled || fTextInputHandlerSet) {
+		_DisableTextInput(true);
+		if (fTextInputHandlerSet && be_app != NULL && be_app->Display() != NULL
+			&& fWindowToken != B_NULL_TOKEN) {
+			cosmoe_window_set_text_input_handler(be_app->Display(),
+				fWindowToken, NULL);
+		}
+		fTextInputHandlerSet = false;
+	}
 
 	fTopView->RemoveSelf();
 	delete fTopView;
@@ -2806,6 +2963,7 @@ FrameMoved(origin);
 
 			if (active != fActive) {
 				fActive = active;
+				_UpdateTextInputEnabled();
 
 				WindowActivated(active);
 
@@ -4473,6 +4631,8 @@ BWindow::Show()
 		}
 
 		_SendShowOrHideMessage();
+		if (fShowLevel == 0)
+			_UpdateTextInputEnabled();
 
 		runCalled = fRunCalled;
 
@@ -4499,6 +4659,7 @@ BWindow::Hide()
 		fShowLevel++;
 		fUpdateRequested = false;
 
+		_UpdateTextInputEnabled();
 		_SendShowOrHideMessage();
 
 		Unlock();
@@ -5117,6 +5278,8 @@ BWindow::_InitData(BRect frame, const char* title, window_look look,
 	fLook = look;
 	fFlags = flags | B_ASYNCHRONOUS_CONTROLS;
 
+	fTextInputEnabled = false;
+	fTextInputHandlerSet = false;
 	fInTransaction = bitmapToken >= 0;
 	fUpdatesDisabled = false;
 	fUpdateRequested = false;
@@ -5663,6 +5826,9 @@ BWindow::_SetFocus(BView* focusView, bool notifyInputServer)
 	if (fFocus == focusView)
 		return;
 
+	if (fTextInputEnabled)
+		_DisableTextInput(true);
+
 	// we notify the input server if we are passing focus
 	// from a view which has the B_INPUT_METHOD_AWARE to a one
 	// which does not, or vice-versa
@@ -5680,6 +5846,7 @@ BWindow::_SetFocus(BView* focusView, bool notifyInputServer)
 
 	fFocus = focusView;
 	SetPreferredHandler(focusView);
+	_UpdateTextInputEnabled();
 }
 
 

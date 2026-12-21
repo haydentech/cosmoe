@@ -14,6 +14,7 @@
 #include <stddef.h> /* for size_t */
 #include <SupportDefs.h>  // for status_t
 #include "rectangle.h"
+#include "CosmoeTextInput.h"
 
 // Forward declarations
 class BRect;
@@ -317,6 +318,40 @@ public:
 	
 	virtual void WindowSetKeyHandler(backend_window_t window,
 					 key_handler_t handler) = 0;
+
+	// Text input (IME) support
+	virtual bool SupportsTextInput() const { return false; }
+
+	virtual status_t TextInputEnable(backend_window_t window, bool enabled)
+	{
+		(void)window;
+		(void)enabled;
+		return B_UNSUPPORTED;
+	}
+
+	virtual status_t TextInputSetCaretRect(backend_window_t window,
+		int32_t x, int32_t y, int32_t width, int32_t height)
+	{
+		(void)window;
+		(void)x;
+		(void)y;
+		(void)width;
+		(void)height;
+		return B_UNSUPPORTED;
+	}
+
+	virtual status_t TextInputCancel(backend_window_t window)
+	{
+		(void)window;
+		return B_UNSUPPORTED;
+	}
+
+	virtual void WindowSetTextInputHandler(backend_window_t window,
+		cosmoe_text_input_handler_t handler)
+	{
+		(void)window;
+		(void)handler;
+	}
 	virtual void WindowSetCloseHandler(backend_window_t window,
 					   close_handler_t handler) = 0;
 	virtual void WindowSetScreenHandler(backend_window_t window,

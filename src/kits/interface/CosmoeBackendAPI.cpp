@@ -536,3 +536,65 @@ cosmoe_window_clear_native_menubar(cosmoe_display_t display, int32_t token)
 
 	return backend->WindowClearNativeMenuBar(win);
 }
+
+
+bool
+cosmoe_backend_supports_text_input()
+{
+	CosmoeBackend* backend = GetBackend();
+	if (backend == NULL)
+		return false;
+
+	return backend->SupportsTextInput();
+}
+
+
+status_t
+cosmoe_window_text_input_enable(cosmoe_display_t display, int32_t token,
+	bool enabled)
+{
+	BPrivate::backend_window_t win = WindowFromToken(display, token);
+	CosmoeBackend* backend = GetBackend();
+	if (backend == NULL || win == NULL)
+		return B_BAD_VALUE;
+
+	return backend->TextInputEnable(win, enabled);
+}
+
+
+status_t
+cosmoe_window_text_input_set_caret_rect(cosmoe_display_t display,
+	int32_t token, int32_t x, int32_t y, int32_t width, int32_t height)
+{
+	BPrivate::backend_window_t win = WindowFromToken(display, token);
+	CosmoeBackend* backend = GetBackend();
+	if (backend == NULL || win == NULL)
+		return B_BAD_VALUE;
+
+	return backend->TextInputSetCaretRect(win, x, y, width, height);
+}
+
+
+status_t
+cosmoe_window_text_input_cancel(cosmoe_display_t display, int32_t token)
+{
+	BPrivate::backend_window_t win = WindowFromToken(display, token);
+	CosmoeBackend* backend = GetBackend();
+	if (backend == NULL || win == NULL)
+		return B_BAD_VALUE;
+
+	return backend->TextInputCancel(win);
+}
+
+
+void
+cosmoe_window_set_text_input_handler(cosmoe_display_t display, int32_t token,
+	cosmoe_text_input_handler_t handler)
+{
+	BPrivate::backend_window_t win = WindowFromToken(display, token);
+	CosmoeBackend* backend = GetBackend();
+	if (backend == NULL || win == NULL)
+		return;
+
+	backend->WindowSetTextInputHandler(win, handler);
+}

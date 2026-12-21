@@ -407,6 +407,7 @@ private:
 			void				_HandleInputMethodChanged(BMessage* message);
 			void				_HandleInputMethodLocationRequest();
 			void				_CancelInputMethod();
+			void				_UpdateTextInputCaret();
 
 			int32				_LineAt(int32 offset) const;
 			int32				_LineAt(const BPoint& point) const;
