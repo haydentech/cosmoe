@@ -10,6 +10,7 @@
 class BBitmap;
 class BButton;
 class BFilePanel;
+class BGroupView;
 class BIconOutlineListView;
 class BTextControl;
 class OverviewMapView;
@@ -35,6 +36,8 @@ public:
 			bool		CanCopyFromSide(int32 side) const;
 			bool		CopyFromSide(int32 side);
 			void		ShowContextMenu(int32 side, BPoint screenWhere);
+			void		ShowFind();
+			void		SetFocusedSide(int32 side);
 
 private:
 	bool				_IsChangedFile(int32 index) const;
@@ -49,7 +52,13 @@ private:
 							bool leftSide);
 	void				_HandleFileActivation(BMessage* message,
 							bool leftSide);
+	void				_FindMatch(int32 side, bool forward);
 
+	BTextControl*		fFindFields[2];
+	BGroupView*			fFindRows[2];
+	BButton*			fFindNextButtons[2];
+	BButton*			fFindPrevButtons[2];
+	int32				fLastFocusedSide;
 	BTextControl*		fFolderFields[2];
 	BIconOutlineListView* fLists[2];
 	BButton*			fFolderButtons[2];
@@ -61,5 +70,6 @@ private:
 	FilenameFilterList	fFilenameFilters;
 	bool				fOverviewUpdatePending;
 };
+
 
 #endif

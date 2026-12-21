@@ -1,6 +1,7 @@
 #include "mergefolder.h"
 #include "mergewindow.h"
 
+#include "FindHelpers.h"
 #include "IconOutlineListView.h"
 #include "IconTab.h"
 #include "IconTabView.h"
@@ -9,6 +10,7 @@
 #include "VectorImageButton.h"
 
 #include <algorithm>
+#include <ctype.h>
 #include <errno.h>
 #include <cstring>
 #include <new>
@@ -281,6 +283,8 @@ public:
 	void MakeFocus(bool focus = true) override
 	{
 		BIconOutlineListView::MakeFocus(focus);
+		if (focus && fOwner != NULL)
+			fOwner->SetFocusedSide(fSide);
 		_NotifyNavigationState();
 	}
 
@@ -318,47 +322,6 @@ private:
 	MergeFolderView* fOwner;
 	int32 fSide;
 	bool fSyncing;
-};
-
-
-class EnterKeyMessageFilter : public BMessageFilter {
-public:
-	EnterKeyMessageFilter(uint32 messageWhat, BHandler* target)
-		:
-		BMessageFilter(B_ANY_DELIVERY, B_ANY_SOURCE, B_KEY_DOWN),
-		fMessageWhat(messageWhat),
-		fTarget(target)
-	{
-	}
-
-	filter_result Filter(BMessage* message, BHandler** target) override
-	{
-		(void)target;
-		int32 rawChar;
-		const char* bytes;
-		bool isEnter = message->FindInt32("raw_char", &rawChar) == B_OK
-			&& rawChar == B_ENTER;
-		if (!isEnter && message->FindString("bytes", &bytes) == B_OK)
-			isEnter = bytes[0] == B_ENTER;
-		if (!isEnter)
-			return B_DISPATCH_MESSAGE;
-
-		BLooper* looper = Looper();
-		if (looper == NULL) {
-			fprintf(stderr, "Enter key filter has no looper\n");
-			return B_DISPATCH_MESSAGE;
-		}
-		status_t status = looper->PostMessage(fMessageWhat, fTarget);
-		if (status != B_OK) {
-			fprintf(stderr, "Unable to post directory comparison request: %d\n",
-				status);
-		}
-		return B_DISPATCH_MESSAGE;
-	}
-
-private:
-	uint32 fMessageWhat;
-	BHandler* fTarget;
 };
 
 
@@ -984,6 +947,11 @@ RestoreFolderItems(BIconOutlineListView* list,
 MergeFolderView::MergeFolderView(const char* name)
 	:
 	BView(name, B_WILL_DRAW | B_SUPPORTS_LAYOUT),
+	fFindFields{NULL, NULL},
+	fFindRows{NULL, NULL},
+	fFindNextButtons{NULL, NULL},
+	fFindPrevButtons{NULL, NULL},
+	fLastFocusedSide(0),
 	fFolderFields{NULL, NULL},
 	fLists{NULL, NULL},
 	fFolderButtons{NULL, NULL},
@@ -1040,17 +1008,28 @@ MergeFolderView::MergeFolderView(const char* name)
 
 	auto createFolderPane = [this](const char* paneName,
 		const char* fieldName, const char* buttonName,
-		const char* contentName, uint32 browseMessage,
+		const char* contentName,
+		uint32 browseMessage,
 		uint32 loadMessage, int32 side) -> BView* {
 		BGroupView* pane = new BGroupView(paneName, B_VERTICAL,
 			B_USE_DEFAULT_SPACING);
 		pane->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
 
+		FindRowViews findViews = CreateFindRow(
+			side == 0 ? "left_find_field" : "right_find_field",
+			side == 0 ? "left_find_row" : "right_find_row", side, this);
+		BTextControl* findField = findViews.field;
+		BGroupView* findRow = findViews.row;
+		fFindFields[side] = findField;
+		fFindRows[side] = findRow;
+		fFindNextButtons[side] = findViews.nextButton;
+		fFindPrevButtons[side] = findViews.prevButton;
+
 		BTextControl* folderField = new BTextControl(fieldName, "Folder:", "",
 			NULL);
 		fFolderFields[side] = folderField;
 		folderField->TextView()->AddFilter(
-			new EnterKeyMessageFilter(loadMessage, this));
+			CreateEnterKeyMessageFilter(loadMessage, this));
 
 		BVectorImageButton* folderButton = new BVectorImageButton("folder_icon",
 			BSize(16, 16), new BMessage(browseMessage));
@@ -1086,6 +1065,7 @@ MergeFolderView::MergeFolderView(const char* name)
 		contentArea->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
 		BLayoutBuilder::Group<>(pane, B_VERTICAL, B_USE_DEFAULT_SPACING)
 			.Add(folderRow, 0.0f)
+			.Add(findRow, 0.0f)
 			.Add(contentArea, 1.0f);
 		return pane;
 	};
@@ -1159,6 +1139,10 @@ MergeFolderView::AttachedToWindow()
 					status);
 			}
 		}
+		if (fFindNextButtons[side] != NULL)
+			fFindNextButtons[side]->SetTarget(target);
+		if (fFindPrevButtons[side] != NULL)
+			fFindPrevButtons[side]->SetTarget(target);
 		if (fLists[side] != NULL) {
 			status_t status = fLists[side]->SetTarget(target);
 			if (status != B_OK) {
@@ -1214,6 +1198,18 @@ MergeFolderView::MessageReceived(BMessage* message)
 			fOverviewUpdatePending = false;
 			UpdateOverviewMaps();
 			break;
+
+		case FIND_NEXT:
+		case FIND_PREV:
+		{
+			int32 side = fLastFocusedSide;
+			if (message->FindInt32("side", &side) != B_OK
+				|| side < 0 || side > 1) {
+				side = fLastFocusedSide;
+			}
+			_FindMatch(side, message->what == FIND_NEXT);
+			break;
+		}
 
 		default:
 			BView::MessageReceived(message);
@@ -1683,6 +1679,88 @@ MergeFolderView::_OpenContainingFolder(int32 side)
 	if (status != B_OK) {
 		fprintf(stderr, "Unable to open containing folder in Tracker: %d\n",
 			status);
+	}
+}
+
+
+void
+MergeFolderView::SetFocusedSide(int32 side)
+{
+	if (side >= 0 && side <= 1) {
+		fLastFocusedSide = side;
+		HideFindRows(fFindRows);
+	}
+}
+
+
+void
+MergeFolderView::ShowFind()
+{
+	int32 side = fLastFocusedSide;
+	BView* focus = Window() != NULL ? Window()->CurrentFocus() : NULL;
+	for (int32 i = 0; i < 2; i++) {
+		if (focus != NULL && fFindFields[i] != NULL
+			&& focus == fFindFields[i]->TextView()) {
+			side = i;
+		} else if (focus != NULL && fLists[i] != NULL
+			&& focus == fLists[i]) {
+			side = i;
+		} else if (focus != NULL && fFolderFields[i] != NULL
+			&& (focus == fFolderFields[i]
+				|| focus == fFolderFields[i]->TextView())) {
+			side = i;
+		}
+	}
+
+	fLastFocusedSide = side;
+	ShowFindRows(fFindRows, fFindFields, side);
+}
+
+
+void
+MergeFolderView::_FindMatch(int32 side, bool forward)
+{
+	if (side < 0 || side > 1 || fLists[side] == NULL
+		|| fFindFields[side] == NULL) {
+		return;
+	}
+	const char* searchText = fFindFields[side]->Text();
+	if (searchText == NULL || searchText[0] == '\0')
+		return;
+
+	BIconOutlineListView* list = fLists[side];
+	int32 count = list->FullListCountItems();
+	if (count == 0)
+		return;
+
+	int32 selection = list->FullListCurrentSelection();
+	int32 index = selection < 0 ? (forward ? 0 : count - 1)
+		: (selection + (forward ? 1 : count - 1)) % count;
+	for (int32 visited = 0; visited < count; visited++) {
+		MergeOutlineItem* item = dynamic_cast<MergeOutlineItem*>(
+			list->FullListItemAt(index));
+		if (item != NULL
+			&& ContainsCaseInsensitive(item->Text(), searchText)) {
+			std::vector<BListItem*> ancestors;
+			for (BListItem* parent = list->Superitem(item); parent != NULL;
+				parent = list->Superitem(parent)) {
+				ancestors.push_back(parent);
+			}
+			for (auto it = ancestors.rbegin(); it != ancestors.rend(); ++it)
+				list->Expand(*it);
+			int32 visibleIndex = list->IndexOf(item);
+			if (visibleIndex < 0) {
+				fprintf(stderr, "Unable to reveal folder find match\n");
+				return;
+			}
+			list->DeselectAll();
+			list->Select(visibleIndex);
+			list->ScrollToSelection();
+			if (fLists[1 - side] != NULL)
+				fLists[1 - side]->ScrollToSelection();
+			return;
+		}
+		index = (index + (forward ? 1 : count - 1)) % count;
 	}
 }
 

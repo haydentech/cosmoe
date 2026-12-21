@@ -1,5 +1,6 @@
 #include "mergefile.h"
 
+#include "FindHelpers.h"
 #include "IconTab.h"
 #include "IconTabView.h"
 #include "OverviewMapView.h"
@@ -839,46 +840,6 @@ ComputeLineDiff(const char* leftText, int32 leftLength,
 		result.rightToLeft);
 	return result;
 }
-
-
-class EnterKeyMessageFilter : public BMessageFilter {
-public:
-	EnterKeyMessageFilter(uint32 messageWhat, BHandler* target)
-		:
-		BMessageFilter(B_ANY_DELIVERY, B_ANY_SOURCE, B_KEY_DOWN),
-		fMessageWhat(messageWhat),
-		fTarget(target)
-	{
-	}
-
-	filter_result Filter(BMessage* message, BHandler** target) override
-	{
-		(void)target;
-		int32 rawChar;
-		const char* bytes;
-		bool isEnter = message->FindInt32("raw_char", &rawChar) == B_OK
-			&& rawChar == B_ENTER;
-		if (!isEnter && message->FindString("bytes", &bytes) == B_OK)
-			isEnter = bytes[0] == B_ENTER;
-		if (!isEnter)
-			return B_DISPATCH_MESSAGE;
-
-		BLooper* looper = Looper();
-		if (looper == NULL) {
-			fprintf(stderr, "Enter key filter has no looper\n");
-			return B_DISPATCH_MESSAGE;
-		}
-		status_t status = looper->PostMessage(fMessageWhat, fTarget);
-		if (status != B_OK) {
-			fprintf(stderr, "Unable to post file load request: %d\n", status);
-		}
-		return B_DISPATCH_MESSAGE;
-	}
-
-private:
-	uint32 fMessageWhat;
-	BHandler* fTarget;
-};
 
 
 status_t
@@ -1945,6 +1906,11 @@ private:
 MergeFileView::MergeFileView(const char* name)
 	:
 	BView(name, B_WILL_DRAW | B_SUPPORTS_LAYOUT),
+	fFindFields{NULL, NULL},
+	fFindRows{NULL, NULL},
+	fFindNextButtons{NULL, NULL},
+	fFindPrevButtons{NULL, NULL},
+	fLastFocusedSide(0),
 	fFileFields{NULL, NULL},
 	fFileButtons{NULL, NULL},
 	fFilePanels{NULL, NULL},
@@ -1987,12 +1953,23 @@ MergeFileView::MergeFileView(const char* name)
 	auto createFileRow = [this, &textViews, &contentAreas](
 		const char* paneName,
 		const char* fieldName, const char* buttonName,
-		const char* contentName, uint32 browseMessage, int32 side) -> BView* {
+							const char* contentName, uint32 browseMessage,
+		int32 side) -> BView* {
+		FindRowViews findViews = CreateFindRow(
+			side == 0 ? "left_find_field" : "right_find_field",
+			side == 0 ? "left_find_row" : "right_find_row", side, this);
+		BTextControl* findField = findViews.field;
+		BGroupView* findRow = findViews.row;
+		fFindFields[side] = findField;
+		fFindRows[side] = findRow;
+		fFindNextButtons[side] = findViews.nextButton;
+		fFindPrevButtons[side] = findViews.prevButton;
+
 		BTextControl* fileField = new BTextControl(fieldName, "File:", "",
 			NULL);
 		fFileFields[side] = fileField;
 		fileField->TextView()->AddFilter(
-			new EnterKeyMessageFilter(LOAD_FILE, this));
+			CreateEnterKeyMessageFilter(LOAD_FILE, this));
 
 		BVectorImageButton* fileButton = new BVectorImageButton(
 			"folder_icon", BSize(16, 16), new BMessage(browseMessage));
@@ -2011,6 +1988,13 @@ MergeFileView::MergeFileView(const char* name)
 			.Add(fileField, 1.0f)
 			.Add(fileButton, 0.0f);
 
+		BGroupView* pane = new BGroupView(B_VERTICAL,
+			B_USE_DEFAULT_SPACING);
+		pane->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
+		BLayoutBuilder::Group<>(pane, B_VERTICAL, B_USE_DEFAULT_SPACING)
+			.Add(fileRow, 0.0f)
+			.Add(findRow, 0.0f);
+
 		DifferenceTextView* textView
 			= new DifferenceTextView(contentName, this);
 		textView->SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
@@ -2022,7 +2006,7 @@ MergeFileView::MergeFileView(const char* name)
 		contentAreas[side] = new BScrollView(scrollName.String(),
 			textView, 0, true, true, B_NO_BORDER);
 		contentAreas[side]->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
-		return fileRow;
+		return pane;
 	};
 
 	BView* leftFileRow = createFileRow("left_file_row", "left_file_field",
@@ -2090,6 +2074,10 @@ MergeFileView::AttachedToWindow()
 					status);
 			}
 		}
+		if (fFindNextButtons[side] != NULL)
+			fFindNextButtons[side]->SetTarget(target);
+		if (fFindPrevButtons[side] != NULL)
+			fFindPrevButtons[side]->SetTarget(target);
 	}
 	if (fDiffNeedsUpdate)
 		_RequestDiffUpdate();
@@ -2138,6 +2126,18 @@ MergeFileView::MessageReceived(BMessage* message)
 		case SELECT_RIGHT_FILE:
 			_HandleFileSelection(message, false);
 			break;
+
+		case FIND_NEXT:
+		case FIND_PREV:
+		{
+			int32 side = fLastFocusedSide;
+			if (message->FindInt32("side", &side) != B_OK
+				|| side < 0 || side > 1) {
+				side = fLastFocusedSide;
+			}
+			_FindMatch(side, message->what == FIND_NEXT);
+			break;
+		}
 
 		default:
 			BView::MessageReceived(message);
@@ -2553,11 +2553,103 @@ MergeFileView::_TextChanged()
 
 
 void
+MergeFileView::SetFocusedSide(int32 side)
+{
+	if (side >= 0 && side <= 1)
+		fLastFocusedSide = side;
+}
+
+
+void
+MergeFileView::ShowFind()
+{
+	int32 side = fActiveSide >= 0 ? fActiveSide : fLastFocusedSide;
+	BView* focus = Window() != NULL ? Window()->CurrentFocus() : NULL;
+	for (int32 i = 0; i < 2; i++) {
+		if (focus == NULL)
+			continue;
+		if ((fFindFields[i] != NULL
+				&& (focus == fFindFields[i]
+					|| focus == fFindFields[i]->TextView()))
+			|| (fTextViews[i] != NULL && focus == fTextViews[i])
+			|| (fFileFields[i] != NULL
+				&& (focus == fFileFields[i]
+					|| focus == fFileFields[i]->TextView()))) {
+			side = i;
+		}
+	}
+
+	fLastFocusedSide = side;
+	ShowFindRows(fFindRows, fFindFields, side);
+}
+
+
+void
+MergeFileView::_FindMatch(int32 side, bool forward)
+{
+	if (side < 0 || side > 1 || fTextViews[side] == NULL
+		|| fFindFields[side] == NULL) {
+		return;
+	}
+	const char* searchText = fFindFields[side]->Text();
+	if (searchText == NULL || searchText[0] == '\0')
+		return;
+
+	DifferenceTextView* view = fTextViews[side];
+	const char* text = view->Text();
+	int32 length = view->TextLength();
+	int32 needleLength = (int32)strlen(searchText);
+	if (text == NULL || length <= 0 || needleLength > length)
+		return;
+
+	std::vector<int32> matches;
+	for (int32 start = 0; start <= length - needleLength; start++) {
+		if (ContainsCaseInsensitive(text + start, needleLength, searchText,
+				needleLength)) {
+			matches.push_back(start);
+		}
+	}
+	if (matches.empty())
+		return;
+
+	int32 selStart;
+	int32 selEnd;
+	view->GetSelection(&selStart, &selEnd);
+	int32 chosen = -1;
+	if (forward) {
+		for (int32 pos : matches) {
+			if ((selStart == selEnd && pos >= selStart) || pos > selStart) {
+				chosen = pos;
+				break;
+			}
+		}
+		if (chosen < 0)
+			chosen = matches.front();
+	} else {
+		for (auto it = matches.rbegin(); it != matches.rend(); ++it) {
+			if (*it < selStart) {
+				chosen = *it;
+				break;
+			}
+		}
+		if (chosen < 0)
+			chosen = matches.back();
+	}
+
+	view->Select(chosen, chosen + needleLength);
+	view->ScrollToSelection();
+	_UpdateNavigationState();
+}
+
+
+void
 MergeFileView::_SetActiveTextView(DifferenceTextView* view)
 {
 	for (int32 side = 0; side < 2; side++) {
 		if (fTextViews[side] == view) {
 			fActiveSide = side;
+			fLastFocusedSide = side;
+			HideFindRows(fFindRows);
 			MergeWindow* window = dynamic_cast<MergeWindow*>(Window());
 			if (window != NULL) {
 				window->UpdateSaveState();

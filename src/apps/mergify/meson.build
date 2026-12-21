@@ -18,7 +18,8 @@ app_srcs = files(
 	'FilenameFiltersWindow.cpp',
 	'TextFilters.cpp',
 	'TextFiltersWindow.cpp',
- 	'VectorImageButton.cpp'
+ 	    'VectorImageButton.cpp',
+    'FindHelpers.cpp'
 )
 
 app_resource_defs = files(

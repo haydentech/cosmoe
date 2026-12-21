@@ -1046,6 +1046,131 @@ public:
 		return success;
 	}
 
+	bool FindRowsHidden(bool hidden)
+	{
+		if (!fWindow->Lock())
+			return false;
+		BView* left = fCompare->FindView("left_find_row");
+		BView* right = fCompare->FindView("right_find_row");
+		bool matches = left != NULL && right != NULL
+			&& left->IsHidden() == hidden && right->IsHidden() == hidden;
+		fWindow->Unlock();
+		return matches;
+	}
+
+	bool InvokeFind()
+	{
+		if (!fWindow->Lock())
+			return false;
+		BToolBar* toolbar = dynamic_cast<BToolBar*>(
+			fWindow->FindView("mergify_toolbar"));
+		BButton* button = toolbar != NULL ? toolbar->FindButton(FIND_TEXT) : NULL;
+		status_t status = button != NULL && button->IsEnabled()
+			? button->Invoke() : B_BAD_VALUE;
+		fWindow->Unlock();
+		return status == B_OK && fBarrier.Wait(fWindow);
+	}
+
+	bool FindFocus(int side, bool shown)
+	{
+		if (!fWindow->Lock())
+			return false;
+		BTextControl* field = dynamic_cast<BTextControl*>(fCompare->FindView(
+			side == 0 ? "left_find_field" : "right_find_field"));
+		BView* row = fCompare->FindView(
+			side == 0 ? "left_find_row" : "right_find_row");
+		BView* focus = fWindow->CurrentFocus();
+		bool matches = field != NULL && row != NULL
+			&& focus == field->TextView() && row->IsHidden() == !shown;
+		fWindow->Unlock();
+		return matches;
+	}
+
+	bool SetFindText(int side, const char* text)
+	{
+		if (!fWindow->Lock())
+			return false;
+		BTextControl* field = dynamic_cast<BTextControl*>(fCompare->FindView(
+			side == 0 ? "left_find_field" : "right_find_field"));
+		if (field != NULL)
+			field->SetText(text);
+		fWindow->Unlock();
+		return field != NULL;
+	}
+
+	bool InvokeFindButton(int side, bool forward)
+	{
+		if (!fWindow->Lock())
+			return false;
+		BView* row = fCompare->FindView(
+			side == 0 ? "left_find_row" : "right_find_row");
+		BButton* button = row != NULL ? dynamic_cast<BButton*>(row->FindView(
+			forward ? "find_next_button" : "find_prev_button")) : NULL;
+		status_t status = button != NULL ? button->Invoke() : B_BAD_VALUE;
+		fWindow->Unlock();
+		return status == B_OK && fBarrier.Wait(fWindow);
+	}
+
+	bool FindSelection(int side, int32 expectedStart, int32 expectedEnd)
+	{
+		if (!fWindow->Lock())
+			return false;
+		BTextView* view = Text(side);
+		int32 start = -1;
+		int32 end = -1;
+		if (view != NULL)
+			view->GetSelection(&start, &end);
+		bool matches = view != NULL && start == expectedStart
+			&& end == expectedEnd;
+		if (!matches) {
+			std::fprintf(stderr,
+				"Find selection on side %d: expected %d/%d, got %d/%d\n",
+				side, expectedStart, expectedEnd, start, end);
+		}
+		fWindow->Unlock();
+		return matches;
+	}
+
+	bool FolderFindRowsHidden(MergeFolderView* folder, bool hidden)
+	{
+		if (!fWindow->Lock())
+			return false;
+		BView* left = folder->FindView("left_find_row");
+		BView* right = folder->FindView("right_find_row");
+		bool matches = left != NULL && right != NULL
+			&& left->IsHidden() == hidden && right->IsHidden() == hidden;
+		fWindow->Unlock();
+		return matches;
+	}
+
+	bool FolderFindFocus(MergeFolderView* folder, int side, bool shown)
+	{
+		if (!fWindow->Lock())
+			return false;
+		BTextControl* field = dynamic_cast<BTextControl*>(folder->FindView(
+			side == 0 ? "left_find_field" : "right_find_field"));
+		BView* row = folder->FindView(
+			side == 0 ? "left_find_row" : "right_find_row");
+		BView* focus = fWindow->CurrentFocus();
+		bool matches = field != NULL && row != NULL
+			&& focus == field->TextView() && row->IsHidden() == !shown;
+		fWindow->Unlock();
+		return matches;
+	}
+
+	bool FocusFolderList(MergeFolderView* folder, int side)
+	{
+		if (!fWindow->Lock())
+			return false;
+		BOutlineListView* list = dynamic_cast<BOutlineListView*>(
+			folder->FindView(side == 0 ? "left_content" : "right_content"));
+		if (list != NULL)
+			list->MakeFocus();
+		bool focused = list != NULL && fWindow->CurrentFocus() == list;
+		fWindow->Unlock();
+		return focused;
+	}
+
 	bool Expect(const char* left, const char* right)
 	{
 		if (!fWindow->Lock())
@@ -1624,6 +1749,65 @@ RunNavigationTests()
 }
 
 static int
+RunFindTests()
+{
+	Test test;
+	CHECK(test.SelectTab(1));
+	CHECK(test.SetTexts("Alpha beta\nbeta gamma\nALPHA\n",
+		"beta one\nBeta two\n"));
+	CHECK(test.FindRowsHidden(true));
+
+	CHECK(test.SetCaret(0, 0));
+	CHECK(test.InvokeFind());
+	CHECK(test.FindFocus(0, true));
+	CHECK(test.FindRowsHidden(false));
+	CHECK(test.SetFindText(0, "beta"));
+	CHECK(test.InvokeFindButton(0, true));
+	CHECK(test.FindSelection(0, 6, 10));
+	CHECK(test.InvokeFindButton(0, true));
+	CHECK(test.FindSelection(0, 11, 15));
+	CHECK(test.InvokeFindButton(0, true));
+	CHECK(test.FindSelection(0, 6, 10));
+	CHECK(test.InvokeFindButton(0, false));
+	CHECK(test.FindSelection(0, 11, 15));
+	CHECK(test.FindFocus(0, true));
+	CHECK(test.SetCaret(0, 0));
+	CHECK(test.FindRowsHidden(true));
+
+	CHECK(test.SetCaret(1, 0));
+	CHECK(test.InvokeFind());
+	CHECK(test.FindFocus(1, true));
+	CHECK(test.FindRowsHidden(false));
+	CHECK(test.SetFindText(1, "BETA"));
+	CHECK(test.InvokeFindButton(1, true));
+	CHECK(test.FindSelection(1, 0, 4));
+	CHECK(test.InvokeFindButton(1, true));
+	CHECK(test.FindSelection(1, 9, 13));
+	CHECK(test.InvokeFindButton(1, false));
+	CHECK(test.FindSelection(1, 0, 4));
+	CHECK(test.FindFocus(1, true));
+	CHECK(test.SetCaret(1, 0));
+	CHECK(test.FindRowsHidden(true));
+
+	TemporaryFolder leftFolder;
+	TemporaryFolder rightFolder;
+	CHECK(leftFolder.Ready() && rightFolder.Ready());
+	CHECK(leftFolder.AddFile("alpha", "left")
+		&& rightFolder.AddFile("alpha", "right"));
+	MergeFolderView* folder = test.NewFolder();
+	CHECK(folder != NULL);
+	CHECK(test.LoadFolders(folder, leftFolder.Path(), rightFolder.Path()));
+	CHECK(test.FolderFindRowsHidden(folder, true));
+	CHECK(test.FocusFolderList(folder, 1));
+	CHECK(test.InvokeFind());
+	CHECK(test.FolderFindFocus(folder, 1, true));
+	CHECK(test.FolderFindRowsHidden(folder, false));
+	CHECK(test.FocusFolderList(folder, 0));
+	CHECK(test.FolderFindRowsHidden(folder, true));
+	return 0;
+}
+
+static int
 RunCloseTests()
 {
 	Test test;
@@ -1755,6 +1939,8 @@ main()
 	int result = RunTests();
 	if (result == 0)
 		result = RunNavigationTests();
+	if (result == 0)
+		result = RunFindTests();
 	if (result == 0)
 		result = RunCloseTests();
 	CHECK(app.PostMessage(B_QUIT_REQUESTED) == B_OK);

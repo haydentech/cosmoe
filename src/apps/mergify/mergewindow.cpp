@@ -373,6 +373,9 @@ void MergeWindow::SetupMenus()
 	editMenu->AddItem(new BMenuItem("Cut", new BMessage( B_CUT ), 'X'));
 	editMenu->AddItem(new BMenuItem("Copy", new BMessage( B_COPY ), 'C'));
 	editMenu->AddItem(new BMenuItem("Paste", new BMessage( B_PASTE ), 'V'));
+	editMenu->AddSeparatorItem();
+	editMenu->AddItem(new BMenuItem("Find" B_UTF8_ELLIPSIS,
+		new BMessage(FIND_TEXT), 'F'));
 	mMenuBar->AddItem( editMenu );
 
 	BMenu* optionsMenu = new BMenu("Options");
@@ -526,8 +529,20 @@ void MergeWindow::MessageReceived(BMessage* message)
 		}
 
 		case FIND_TEXT:
-			(new BAlert("Find", "Find is not implemented yet.", "OK"))->Go();
+		{
+			BTabView* tabs = dynamic_cast<BTabView*>(FindView("tab_view"));
+			BView* view = tabs != NULL
+				? tabs->ViewForTab(tabs->Selection()) : NULL;
+			MergeFolderView* folderView = dynamic_cast<MergeFolderView*>(view);
+			MergeFileView* fileView = dynamic_cast<MergeFileView*>(view);
+			if (folderView != NULL)
+				folderView->ShowFind();
+			else if (fileView != NULL)
+				fileView->ShowFind();
+			else
+				fprintf(stderr, "Find needs a comparison tab\n");
 			break;
+		}
 
 		case MOVE_LEFT:
 		case MOVE_RIGHT:

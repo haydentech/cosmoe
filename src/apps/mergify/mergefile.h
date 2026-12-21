@@ -15,6 +15,7 @@
 class BBitmap;
 class BButton;
 class BFilePanel;
+class BGroupView;
 class BTextControl;
 class DifferenceLinksView;
 class DifferenceTextView;
@@ -48,6 +49,8 @@ public:
 			void		SwapPanes();
 			bool		CanCopyFromSide(int32 side) const;
 			bool		CopyFromSide(int32 side);
+			void		ShowFind();
+			void		SetFocusedSide(int32 side);
 
 private:
 	friend class DifferenceTextView;
@@ -64,7 +67,13 @@ private:
 	void				_SetActiveTextView(DifferenceTextView* view);
 	void				_UpdateTabLabel();
 	void				_HandleFileSelection(BMessage* message, bool leftSide);
+	void				_FindMatch(int32 side, bool forward);
 
+	BTextControl*		fFindFields[2];
+	BGroupView*			fFindRows[2];
+	BButton*			fFindNextButtons[2];
+	BButton*			fFindPrevButtons[2];
+	int32				fLastFocusedSide;
 	BTextControl*		fFileFields[2];
 	BButton*			fFileButtons[2];
 	BFilePanel*			fFilePanels[2];
