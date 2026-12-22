@@ -2078,6 +2078,8 @@ MergeFileView::AttachedToWindow()
 			fFindNextButtons[side]->SetTarget(target);
 		if (fFindPrevButtons[side] != NULL)
 			fFindPrevButtons[side]->SetTarget(target);
+		if (fFindFields[side] != NULL)
+			fFindFields[side]->SetTarget(target);
 	}
 	if (fDiffNeedsUpdate)
 		_RequestDiffUpdate();
@@ -2136,6 +2138,20 @@ MergeFileView::MessageReceived(BMessage* message)
 				side = fLastFocusedSide;
 			}
 			_FindMatch(side, message->what == FIND_NEXT);
+			break;
+		}
+
+		case FIND_CHANGED:
+		{
+			int32 side = fLastFocusedSide;
+			if (message->FindInt32("side", &side) != B_OK
+				|| side < 0 || side > 1) {
+				side = fLastFocusedSide;
+			}
+			const char* text = fFindFields[side] != NULL
+				? fFindFields[side]->Text() : NULL;
+			if (text != NULL && strlen(text) >= 3)
+				_FindMatch(side, true, true);
 			break;
 		}
 
@@ -2585,7 +2601,7 @@ MergeFileView::ShowFind()
 
 
 void
-MergeFileView::_FindMatch(int32 side, bool forward)
+MergeFileView::_FindMatch(int32 side, bool forward, bool fromStart)
 {
 	if (side < 0 || side > 1 || fTextViews[side] == NULL
 		|| fFindFields[side] == NULL) {
@@ -2616,7 +2632,9 @@ MergeFileView::_FindMatch(int32 side, bool forward)
 	int32 selEnd;
 	view->GetSelection(&selStart, &selEnd);
 	int32 chosen = -1;
-	if (forward) {
+	if (fromStart) {
+		chosen = forward ? matches.front() : matches.back();
+	} else if (forward) {
 		for (int32 pos : matches) {
 			if ((selStart == selEnd && pos >= selStart) || pos > selStart) {
 				chosen = pos;

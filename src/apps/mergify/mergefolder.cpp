@@ -206,7 +206,7 @@ public:
 		}
 		BPoint screenWhere = ConvertToScreen(where);
 		if (fOwner != NULL)
-			fOwner->ShowContextMenu(fSide, screenWhere);
+			fOwner->ShowContextMenu(fSide, screenWhere, index);
 		MakeFocus();
 	}
 
@@ -1143,6 +1143,8 @@ MergeFolderView::AttachedToWindow()
 			fFindNextButtons[side]->SetTarget(target);
 		if (fFindPrevButtons[side] != NULL)
 			fFindPrevButtons[side]->SetTarget(target);
+		if (fFindFields[side] != NULL)
+			fFindFields[side]->SetTarget(target);
 		if (fLists[side] != NULL) {
 			status_t status = fLists[side]->SetTarget(target);
 			if (status != B_OK) {
@@ -1208,6 +1210,20 @@ MergeFolderView::MessageReceived(BMessage* message)
 				side = fLastFocusedSide;
 			}
 			_FindMatch(side, message->what == FIND_NEXT);
+			break;
+		}
+
+		case FIND_CHANGED:
+		{
+			int32 side = fLastFocusedSide;
+			if (message->FindInt32("side", &side) != B_OK
+				|| side < 0 || side > 1) {
+				side = fLastFocusedSide;
+			}
+			const char* text = fFindFields[side] != NULL
+				? fFindFields[side]->Text() : NULL;
+			if (text != NULL && strlen(text) >= 3)
+				_FindMatch(side, true, true);
 			break;
 		}
 
@@ -1490,7 +1506,7 @@ MergeFolderView::_CopySelection(int32 side)
 
 
 void
-MergeFolderView::ShowContextMenu(int32 side, BPoint screenWhere)
+MergeFolderView::ShowContextMenu(int32 side, BPoint screenWhere, int32 index)
 {
 	if (side < 0 || side > 1 || fLists[side] == NULL
 		|| fFolderFields[0] == NULL || fFolderFields[1] == NULL) {
@@ -1503,8 +1519,32 @@ MergeFolderView::ShowContextMenu(int32 side, BPoint screenWhere)
 		&& destinationRoot[0] != '\0';
 	bool hasSelection = _HasSelectedItems(side);
 
+	BIconOutlineListView* list = fLists[side];
+	int32 compareIndex = index;
+	if (compareIndex < 0 || compareIndex >= list->CountItems()) {
+		compareIndex = -1;
+		for (int32 i = 0; i < list->CountItems(); i++) {
+			if (list->IsItemSelected(i)) {
+				compareIndex = i;
+				break;
+			}
+		}
+	}
+	MergeOutlineItem* compareItem = compareIndex >= 0
+		? dynamic_cast<MergeOutlineItem*>(list->ItemAt(compareIndex)) : NULL;
+	bool canCompare = compareItem != NULL && !compareItem->IsDirectoryEntry()
+		&& (hasSourceRoot || hasDestinationRoot);
+
 	BPopUpMenu* menu = new BPopUpMenu("folder_item_context_menu", false,
 		false);
+	BMessage* compareMessage = new BMessage(
+		side == 0 ? OPEN_LEFT_FILE : OPEN_RIGHT_FILE);
+	if (compareMessage->AddInt32("index", compareIndex) != B_OK) {
+		compareMessage->what = 0;
+	}
+	BMenuItem* compareMenuItem = new BMenuItem("Compare", compareMessage);
+	compareMenuItem->SetEnabled(canCompare);
+	menu->AddItem(compareMenuItem);
 	BMenuItem* copyItem = new BMenuItem(
 		side == 0 ? "Copy to Right" : "Copy to Left",
 		new BMessage(side == 0 ? MOVE_RIGHT : MOVE_LEFT));
@@ -1532,6 +1572,11 @@ MergeFolderView::ShowContextMenu(int32 side, BPoint screenWhere)
 				_CopySelection(sourceSide);
 				break;
 			}
+			case OPEN_LEFT_FILE:
+			case OPEN_RIGHT_FILE:
+				_HandleFileActivation(chosen->Message(),
+					chosen->Message()->what == OPEN_LEFT_FILE);
+				break;
 			case COPY_PATH_TO_CLIPBOARD:
 				_CopyPathsToClipboard(side);
 				break;
@@ -1718,7 +1763,7 @@ MergeFolderView::ShowFind()
 
 
 void
-MergeFolderView::_FindMatch(int32 side, bool forward)
+MergeFolderView::_FindMatch(int32 side, bool forward, bool fromStart)
 {
 	if (side < 0 || side > 1 || fLists[side] == NULL
 		|| fFindFields[side] == NULL) {
@@ -1734,8 +1779,13 @@ MergeFolderView::_FindMatch(int32 side, bool forward)
 		return;
 
 	int32 selection = list->FullListCurrentSelection();
-	int32 index = selection < 0 ? (forward ? 0 : count - 1)
-		: (selection + (forward ? 1 : count - 1)) % count;
+	int32 index;
+	if (fromStart) {
+		index = forward ? 0 : count - 1;
+	} else {
+		index = selection < 0 ? (forward ? 0 : count - 1)
+			: (selection + (forward ? 1 : count - 1)) % count;
+	}
 	for (int32 visited = 0; visited < count; visited++) {
 		MergeOutlineItem* item = dynamic_cast<MergeOutlineItem*>(
 			list->FullListItemAt(index));

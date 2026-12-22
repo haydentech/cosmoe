@@ -35,7 +35,8 @@ public:
 			void		SwapPanes();
 			bool		CanCopyFromSide(int32 side) const;
 			bool		CopyFromSide(int32 side);
-			void		ShowContextMenu(int32 side, BPoint screenWhere);
+			void		ShowContextMenu(int32 side, BPoint screenWhere,
+								int32 index = -1);
 			void		ShowFind();
 			void		SetFocusedSide(int32 side);
 
@@ -52,7 +53,7 @@ private:
 							bool leftSide);
 	void				_HandleFileActivation(BMessage* message,
 							bool leftSide);
-	void				_FindMatch(int32 side, bool forward);
+	void				_FindMatch(int32 side, bool forward, bool fromStart = false);
 
 	BTextControl*		fFindFields[2];
 	BGroupView*			fFindRows[2];

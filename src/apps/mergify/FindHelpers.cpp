@@ -99,6 +99,57 @@ CreateEnterKeyMessageFilter(uint32 messageWhat, BHandler* target, int32 side)
 }
 
 
+class WheelFindMessageFilter : public BMessageFilter {
+public:
+	WheelFindMessageFilter(BTextControl* field, BHandler* target, int32 side)
+		:
+		BMessageFilter(B_ANY_DELIVERY, B_ANY_SOURCE, B_MOUSE_WHEEL_CHANGED),
+		fField(field),
+		fTarget(target),
+		fSide(side)
+	{
+	}
+
+	filter_result Filter(BMessage* message, BHandler** target) override
+	{
+		(void)target;
+		BTextView* view = fField != NULL ? fField->TextView() : NULL;
+		if (view == NULL || !view->IsFocus())
+			return B_DISPATCH_MESSAGE;
+
+		float deltaY = 0.0f;
+		if (message->FindFloat("be:wheel_delta_y", &deltaY) != B_OK
+			|| deltaY == 0.0f) {
+			return B_DISPATCH_MESSAGE;
+		}
+
+		BLooper* looper = Looper();
+		if (looper == NULL)
+			return B_DISPATCH_MESSAGE;
+		BMessage request(deltaY > 0.0f ? FIND_NEXT : FIND_PREV);
+		request.AddInt32("side", fSide);
+		status_t status = looper->PostMessage(&request, fTarget);
+		if (status != B_OK) {
+			fprintf(stderr, "Unable to post request from mouse wheel: %d\n",
+				status);
+		}
+		return B_SKIP_MESSAGE;
+	}
+
+private:
+	BTextControl* fField;
+	BHandler* fTarget;
+	int32 fSide;
+};
+
+
+BMessageFilter*
+CreateWheelFindMessageFilter(BTextControl* field, BHandler* target, int32 side)
+{
+	return new WheelFindMessageFilter(field, target, side);
+}
+
+
 FindRowViews
 CreateFindRow(const char* fieldName, const char* rowName, int32 side,
 	BHandler* target)
@@ -106,6 +157,11 @@ CreateFindRow(const char* fieldName, const char* rowName, int32 side,
 	BTextControl* findField = new BTextControl(fieldName, "Find:", "", NULL);
 	findField->TextView()->AddFilter(
 		CreateEnterKeyMessageFilter(FIND_NEXT, target, side));
+	findField->TextView()->AddFilter(
+		CreateWheelFindMessageFilter(findField, target, side));
+	BMessage* changeMessage = new BMessage(FIND_CHANGED);
+	changeMessage->AddInt32("side", side);
+	findField->SetModificationMessage(changeMessage);
 
 	BMessage findNextRequest(FIND_NEXT);
 	findNextRequest.AddInt32("side", side);

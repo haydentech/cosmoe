@@ -5,6 +5,7 @@
 
 const uint32 FIND_NEXT = 'FiNx';
 const uint32 FIND_PREV = 'FiPv';
+const uint32 FIND_CHANGED = 'FndC';
 
 class BButton;
 class BGroupView;
@@ -25,6 +26,8 @@ bool ContainsCaseInsensitive(const char* text, const char* needle);
 
 BMessageFilter* CreateEnterKeyMessageFilter(uint32 messageWhat,
 	BHandler* target, int32 side = -1);
+BMessageFilter* CreateWheelFindMessageFilter(BTextControl* field,
+	BHandler* target, int32 side);
 
 FindRowViews CreateFindRow(const char* fieldName, const char* rowName,
 	int32 side, BHandler* target);

@@ -67,7 +67,7 @@ private:
 	void				_SetActiveTextView(DifferenceTextView* view);
 	void				_UpdateTabLabel();
 	void				_HandleFileSelection(BMessage* message, bool leftSide);
-	void				_FindMatch(int32 side, bool forward);
+	void				_FindMatch(int32 side, bool forward, bool fromStart = false);
 
 	BTextControl*		fFindFields[2];
 	BGroupView*			fFindRows[2];

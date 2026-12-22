@@ -1095,7 +1095,25 @@ public:
 		if (field != NULL)
 			field->SetText(text);
 		fWindow->Unlock();
-		return field != NULL;
+		return field != NULL && fBarrier.Wait(fWindow);
+	}
+
+	bool WheelFind(int side, float deltaY)
+	{
+		if (!fWindow->Lock())
+			return false;
+		BTextControl* field = dynamic_cast<BTextControl*>(fCompare->FindView(
+			side == 0 ? "left_find_field" : "right_find_field"));
+		BTextView* view = field != NULL ? field->TextView() : NULL;
+		bool posted = false;
+		if (view != NULL) {
+			BMessage message(B_MOUSE_WHEEL_CHANGED);
+			message.AddFloat("be:wheel_delta_x", 0.0f);
+			message.AddFloat("be:wheel_delta_y", deltaY);
+			posted = fWindow->PostMessage(&message, view) == B_OK;
+		}
+		fWindow->Unlock();
+		return posted && fBarrier.Wait(fWindow);
 	}
 
 	bool InvokeFindButton(int side, bool forward)
@@ -1154,6 +1172,33 @@ public:
 		BView* focus = fWindow->CurrentFocus();
 		bool matches = field != NULL && row != NULL
 			&& focus == field->TextView() && row->IsHidden() == !shown;
+		fWindow->Unlock();
+		return matches;
+	}
+
+	bool FolderSetFindText(MergeFolderView* folder, int side, const char* text)
+	{
+		if (!fWindow->Lock())
+			return false;
+		BTextControl* field = dynamic_cast<BTextControl*>(folder->FindView(
+			side == 0 ? "left_find_field" : "right_find_field"));
+		if (field != NULL)
+			field->SetText(text);
+		fWindow->Unlock();
+		return field != NULL && fBarrier.Wait(fWindow);
+	}
+
+	bool FolderFindSelection(MergeFolderView* folder, int side,
+		const char* expected)
+	{
+		if (!fWindow->Lock())
+			return false;
+		BOutlineListView* list = dynamic_cast<BOutlineListView*>(
+			folder->FindView(side == 0 ? "left_content" : "right_content"));
+		int32 index = list != NULL ? list->FullListCurrentSelection() : -1;
+		BStringItem* item = list != NULL && index >= 0
+			? dynamic_cast<BStringItem*>(list->FullListItemAt(index)) : NULL;
+		bool matches = item != NULL && std::strcmp(item->Text(), expected) == 0;
 		fWindow->Unlock();
 		return matches;
 	}
@@ -1762,13 +1807,16 @@ RunFindTests()
 	CHECK(test.FindFocus(0, true));
 	CHECK(test.FindRowsHidden(false));
 	CHECK(test.SetFindText(0, "beta"));
-	CHECK(test.InvokeFindButton(0, true));
 	CHECK(test.FindSelection(0, 6, 10));
 	CHECK(test.InvokeFindButton(0, true));
 	CHECK(test.FindSelection(0, 11, 15));
 	CHECK(test.InvokeFindButton(0, true));
 	CHECK(test.FindSelection(0, 6, 10));
 	CHECK(test.InvokeFindButton(0, false));
+	CHECK(test.FindSelection(0, 11, 15));
+	CHECK(test.WheelFind(0, 1.0f));
+	CHECK(test.FindSelection(0, 6, 10));
+	CHECK(test.WheelFind(0, -1.0f));
 	CHECK(test.FindSelection(0, 11, 15));
 	CHECK(test.FindFocus(0, true));
 	CHECK(test.SetCaret(0, 0));
@@ -1779,7 +1827,6 @@ RunFindTests()
 	CHECK(test.FindFocus(1, true));
 	CHECK(test.FindRowsHidden(false));
 	CHECK(test.SetFindText(1, "BETA"));
-	CHECK(test.InvokeFindButton(1, true));
 	CHECK(test.FindSelection(1, 0, 4));
 	CHECK(test.InvokeFindButton(1, true));
 	CHECK(test.FindSelection(1, 9, 13));
@@ -1802,6 +1849,8 @@ RunFindTests()
 	CHECK(test.InvokeFind());
 	CHECK(test.FolderFindFocus(folder, 1, true));
 	CHECK(test.FolderFindRowsHidden(folder, false));
+	CHECK(test.FolderSetFindText(folder, 1, "alpha"));
+	CHECK(test.FolderFindSelection(folder, 1, "alpha"));
 	CHECK(test.FocusFolderList(folder, 0));
 	CHECK(test.FolderFindRowsHidden(folder, true));
 	return 0;
