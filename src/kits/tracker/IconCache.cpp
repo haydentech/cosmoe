@@ -748,7 +748,7 @@ IconCache::GetWellKnownIcon(AutoLock<SimpleIconCache>*,
 				resourceId = R_BootVolumeIcon;
 				break;
 
-			case B_BEOS_DIRECTORY:
+			case B_SYSTEM_DIRECTORY:
 				resourceId = R_BeosFolderIcon;
 				break;
 
@@ -763,13 +763,13 @@ IconCache::GetWellKnownIcon(AutoLock<SimpleIconCache>*,
 				resourceId = R_FontDirIcon;
 				break;
 
-			case B_BEOS_APPS_DIRECTORY:
+			case B_SYSTEM_APPS_DIRECTORY:
 			case B_APPS_DIRECTORY:
 			case B_USER_DESKBAR_APPS_DIRECTORY:
 				resourceId = R_AppsDirIcon;
 				break;
 
-			case B_BEOS_PREFERENCES_DIRECTORY:
+			case B_SYSTEM_PREFERENCES_DIRECTORY:
 			case B_PREFERENCES_DIRECTORY:
 			case B_USER_DESKBAR_PREFERENCES_DIRECTORY:
 				resourceId = R_PrefsDirIcon;

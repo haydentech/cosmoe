@@ -1006,7 +1006,9 @@ SysInfoView::_GetABIVersion()
 
 	// the version is stored in the BEOS:APP_VERSION attribute of libbe
 	BPath path;
-	if (find_directory(B_BEOS_LIB_DIRECTORY, &path) == B_OK) {
+
+	
+	if (find_directory(B_SYSTEM_LIB_DIRECTORY, &path) == B_OK) {
 #if defined(__APPLE__)
 		path.Append("libbe.dylib");
 #elif defined(_WIN32) || defined(WIN32)
