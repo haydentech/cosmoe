@@ -27,8 +27,8 @@ if [ ! -f "$executable_path" ]; then
 	exit 2
 fi
 
-if ! command -v otool >/dev/null || ! command -v install_name_tool >/dev/null; then
-	echo "macos-bundle.sh requires otool and install_name_tool" >&2
+if ! command -v otool >/dev/null || ! command -v install_name_tool >/dev/null || ! command -v codesign >/dev/null; then
+	echo "macos-bundle.sh requires otool, install_name_tool, and codesign" >&2
 	exit 2
 fi
 
@@ -174,6 +174,18 @@ remove_external_rpaths()
 	done
 }
 
+remove_existing_signature()
+{
+	# Relinking signed copies emits one invalidation warning per install_name_tool edit.
+	load_commands=$(otool -l "$1")
+	if printf '%s\n' "$load_commands" | awk '
+		$1 == "cmd" && $2 == "LC_CODE_SIGNATURE" { found = 1 }
+		END { exit !found }
+	'; then
+		codesign --remove-signature "$1"
+	fi
+}
+
 seen_source()
 {
 	awk -F '|' -v source="$1" '$1 == source { found = 1 } END { exit !found }' "$manifest_path"
@@ -187,6 +199,7 @@ seen_destination()
 rm -rf "$bundle_path"
 mkdir -p "$macos_path" "$frameworks_path" "$work_path"
 cp "$executable_path" "$main_executable"
+remove_existing_signature "$main_executable"
 : > "$manifest_path"
 printf '%s|%s\n' "$(canonical_path "$executable_path")" "$main_executable" > "$todo_path"
 
@@ -203,6 +216,7 @@ for library_path in $extra_libraries; do
 		exit 1
 	fi
 	cp -L "$library_path" "$framework_path"
+	remove_existing_signature "$framework_path"
 	printf '%s|%s\n' "$library_path" "$framework_path" >> "$manifest_path"
 	printf '%s|%s\n' "$library_path" "$framework_path" >> "$todo_path"
 done
@@ -235,6 +249,7 @@ while [ -s "$todo_path" ]; do
 					exit 1
 				fi
 				cp -L "$dependency_path" "$framework_path"
+				remove_existing_signature "$framework_path"
 				printf '%s|%s\n' "$dependency_path" "$framework_path" >> "$manifest_path"
 				printf '%s|%s\n' "$dependency_path" "$framework_path" >> "$todo_path"
 			fi
