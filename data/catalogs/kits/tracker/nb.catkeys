@@ -1,4 +1,4 @@
-1	bokmål, norwegian; norwegian bokmål	x-vnd.Haiku-libtracker	3881286823
+1	bokmål, norwegian; norwegian bokmål	x-vnd.Haiku-libtracker	1997899638
 Created	ContainerWindow		Opprettet
 Icon	AttributesView		Ikon
 Open and make preferred	OpenWithWindow		Åpne og gjør til standard
@@ -137,7 +137,6 @@ URL	Bookmark Query Columns		URL
 Floating point number	AttributesView		Floating point-nummer
 Cancel	ContainerWindow		Avbryt
 Attributes	ContainerWindow		Attributter
-Error deleting items	FSUtils		Feil ved sletting av elementer
 Cut	ContainerWindow		Klipp ut
 Disks	Model		Disker
 Create a Query template	FindPanel		Lag en søkemal
@@ -181,7 +180,7 @@ Desktop	TrackerSettingsWindow		Skrivebord
 Nested *?+.	libtracker		Nestet *?+.
 Move	FSUtils	button label	flytt
 Group	FilePermissionsView		Gruppe
-Could not find an application to open \"%name\" (%error). 	FSUtils		Kunne ikke finne et program til å åpne \"%name\" (%error)
+Could not find an application to open \"%name\" (%error). 	FSUtils		Kunne ikke finne et program for å åpne \"%name\" (%error)
 Internal error.	libtracker		Intern feil.
 Geometric size	AttributesView		Geometrisk størrelse
 Replace	FilePanelPriv		Erstatt

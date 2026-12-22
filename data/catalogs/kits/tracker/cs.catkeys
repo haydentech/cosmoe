@@ -1,4 +1,4 @@
-1	czech	x-vnd.Haiku-libtracker	659207416
+1	czech	x-vnd.Haiku-libtracker	798058031
 Created	ContainerWindow		Vytvořeno
 Icon	AttributesView		Ikona
 Open and make preferred	OpenWithWindow		Otevři a nastav preferovanou
@@ -138,7 +138,6 @@ URL	Bookmark Query Columns		URL
 Floating point number	AttributesView		Číslo s plovoucí řádovou čárkou
 Cancel	ContainerWindow		Zrušit
 Attributes	ContainerWindow		Atributy
-Error deleting items	FSUtils		Chyba při odstraňování položek
 Cut	ContainerWindow		Vyjmout
 Disks	Model		Disky
 Create a Query template	FindPanel		Vytvořit šablonu Dotazu
@@ -290,6 +289,7 @@ Show volumes on Desktop	SettingsView		Zobrazit svazky na ploše
 Recent folders	ContainerWindow		Časté složky
 Desktop	Model		Plocha
 Select all	ContainerWindow		Vybrat vše
+{0, plural, other{#/%total %filter}}	CountView	Number of selected items from a filtered set: \"10/30 view\"	{0, plural, other{#/%total %filter}}
 apps	B_APPS_DIRECTORY		aplikace
 Error calculating folder size.	InfoWindow		Chyba výpočtu velikosti složky.
 Delete	FSUtils		Odstranit

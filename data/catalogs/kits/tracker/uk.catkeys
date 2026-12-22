@@ -1,4 +1,4 @@
-1	ukrainian	x-vnd.Haiku-libtracker	2681445216
+1	ukrainian	x-vnd.Haiku-libtracker	1752805840
 Created	ContainerWindow		Cтворений
 Icon	AttributesView		Значок
 Open and make preferred	OpenWithWindow		Відкрити і зробити пріоритетним
@@ -57,6 +57,7 @@ Identify	ContainerWindow		Визначити
 Create link	ContainerWindow		Створити посилання
 starts with	FindPanel		почати з
 Replace	FSUtils		Замінити
+At %func \nfind_directory() failed. \nReason: %error	TrackerInitialState		У функції %func \nзбій find_directory(). \nПричина: %error
 ?+* follows nothing.	libtracker		?+* не слід нічого.
 Include Trash	FindPanel		Включити у пошук Смітник
 Rectangle	AttributesView		Прямокутник
@@ -138,7 +139,6 @@ URL	Bookmark Query Columns		URL
 Floating point number	AttributesView		Число з рухомою комою
 Cancel	ContainerWindow		Скасувати
 Attributes	ContainerWindow		Атрибути
-Error deleting items	FSUtils		Помилка при видаленні елементів
 Cut	ContainerWindow		Вирізати
 Disks	Model		Диски
 Create a Query template	FindPanel		Створення шаблону запиту
@@ -172,6 +172,7 @@ Preferences…	ContainerWindow		Налаштування…
 Could not open \"%document\" because application \"%app\" is in the Trash. 	FSUtils		Неможливо відкрити \«%document\» бо програма \«%app\» у смітнику. 
 Work Phone	Person Query Columns		Робочий телефон
 Select folders	FindPanel		Вибір папок
+OK	TrackerInitialState		OK
 Close	ContainerWindow		Закрити
 Get info	ContainerWindow		Дивитись інфо
 MIME Type	AttributesView		MIME Тип
@@ -288,6 +289,7 @@ Execute	FilePermissionsView		Виконати
 no	AttributesView		ні
 Show volumes on Desktop	SettingsView		Показувати томи на робочому столі
 Recent folders	ContainerWindow		Недавні папки
+Error deleting items: %error	FSUtils		Помилка видалення елементів: %error
 Desktop	Model		Робочий стіл
 Select all	ContainerWindow		Вибрати все
 {0, plural, other{#/%total %filter}}	CountView	Number of selected items from a filtered set: \"10/30 view\"	{0, plural, other{#/%total %filter}}
@@ -426,6 +428,7 @@ Move here	ContainerWindow		Перемістити сюди
 the config folder	FSUtils		папка конфігурації
 Sorry, could not create a new folder.	FSUtils		Вибачте, не вдалося створити нову папку.
 MIME Signature	AttributesView		MIME Сигнатура
+%ld × %ld	ContainerWindow	The '×' is the Unicode multiplication sign U+00D7	%ld × %ld
 Rename	FSUtils	button label	Перейменувати
 Clean up all	ContainerWindow		Очистити все
 Add current folder	FilePanelPriv		Додати поточну папку

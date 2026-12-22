@@ -1,4 +1,4 @@
-1	friulian	x-vnd.Haiku-ShowImage	1444474662
+1	friulian	x-vnd.Haiku-ShowImage	549474543
 ShowImage	System name		MostreImagjin
 Page setup…	Menus		Impostazions pagjine…
 Previous file	Menus		File precedent
@@ -26,6 +26,7 @@ Zoom in	Menus		Ingrandìs
 Last page	Menus		Ultime pagjine
 Cancel	ClosePrompt		Anule
 Attributes	Menus		Atribûts
+Show boundaries marks	Menus		Mostre i segns dai confins
 High-quality zooming	Menus		Ingrandiment alte-cualitât
 Close	Menus		Siere
 Selection mode	Menus		Modalitât selezion
@@ -52,7 +53,6 @@ Previous page	Menus		Pagjine precedente
 Fit to window	Menus		Adate al barcon
 Go to page	Menus		Va ae pagjine
 Browse	Menus		Sgarfe
-Progress monitor	ProgressWindow		Control di avanzament
 Edit	Menus		Modifiche
 Move to Trash	Menus		Sposte te Scovacere
 Use as background…	Menus		Dopre come fonts…
