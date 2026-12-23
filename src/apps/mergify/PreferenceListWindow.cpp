@@ -8,12 +8,12 @@
 #include <ColumnListView.h>
 #include <ColumnTypes.h>
 #include <ControlLook.h>
+#include <Font.h>
 #include <GroupLayout.h>
 #include <IconUtils.h>
 #include <LayoutBuilder.h>
 #include <MessageFilter.h>
 #include <Resources.h>
-#include <StringView.h>
 #include <TextControl.h>
 #include <TextView.h>
 #include <ToolBar.h>
@@ -31,7 +31,7 @@ const int32 kNameField = 1;
 const int32 kValueField = 2;
 
 const float kRowHeight = 24.0f;
-const float kCheckBoxSize = 14.0f;
+const float kCheckBoxSize = 16.0f;
 const float kCellInset = 8.0f;
 
 const uint32 kAddItem = 'PlAd';
@@ -84,6 +84,25 @@ status_t
 LoadAppIcon(const char* iconName, BBitmap* icon)
 {
 	return GetAppIcon(iconName, B_LARGE_ICON, icon);
+}
+
+
+BTextView*
+CreateWrappingText(const char* name, const BString& text)
+{
+	rgb_color textColor = ui_color(B_PANEL_TEXT_COLOR);
+	BTextView* view = new BTextView(name, B_WILL_DRAW | B_SUPPORTS_LAYOUT);
+	view->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
+	view->SetFontAndColor(be_plain_font, B_FONT_ALL, &textColor);
+	view->SetText(text.String());
+	view->MakeEditable(false);
+	view->MakeSelectable(false);
+	view->SetWordWrap(true);
+	view->SetDoesUndo(false);
+	view->SetInsets(0.0f, 0.0f, 0.0f, 0.0f);
+	view->SetExplicitAlignment(BAlignment(B_ALIGN_LEFT, B_ALIGN_TOP));
+	view->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNLIMITED));
+	return view;
 }
 
 
@@ -659,14 +678,12 @@ PreferenceListWindow::PreferenceListWindow(BWindow* owner,
 	fConfig(config),
 	fList(NULL)
 {
-	BStringView* description = new BStringView("preference_list_description",
-		fConfig.description.String());
-	description->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+	BTextView* description = CreateWrappingText(
+		"preference_list_description", fConfig.description);
 	if (fConfig.description.IsEmpty())
 		description->Hide();
-	BStringView* hint = new BStringView("preference_list_hint",
-		fConfig.hint.String());
-	hint->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+	BTextView* hint = CreateWrappingText("preference_list_hint",
+		fConfig.hint);
 	if (fConfig.hint.IsEmpty())
 		hint->Hide();
 
