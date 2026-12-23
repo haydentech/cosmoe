@@ -138,6 +138,12 @@ echo "======================================"
 # Note: sem_acquire_test1 is expected to be killed as it demonstrates semaphore blocking
 # Tests that are expected to block/hang (for demonstration purposes only)
 QUICK_TESTS="port_close_test_1 port_close_test_2 port_buffer_size_test port_delete_test wait_test_1 wait_test_2 wait_test_3 wait_test_4 testsem testports testporttorture testimage testthread"
+if [ "$use_wine" -eq 1 ] || [ "$(uname -s)" != "Darwin" ]; then
+    QUICK_TESTS="$QUICK_TESTS sem_fairness_test"
+    if [ "$use_wine" -eq 0 ]; then
+        QUICK_TESTS="$QUICK_TESTS sem_cancel_reuse_test"
+    fi
+fi
 BLOCKING_TESTS="sigsuspend_test"
 DEMO_TESTS="sem_acquire_test1"
 

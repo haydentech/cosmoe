@@ -49,6 +49,14 @@ kernel_tests_cpp = [
   'testthread',  # Has one fork test but rest work on Windows
 ]
 
+# The FIFO implementation is not used by macOS.
+if not is_darwin
+  kernel_tests_cpp += ['sem_fairness_test']
+  if not is_windows
+    kernel_tests_cpp += ['sem_cancel_reuse_test']
+  endif
+endif
+
 # Add fork-dependent tests on non-Windows platforms
 if not is_windows
   kernel_tests_cpp += fork_tests

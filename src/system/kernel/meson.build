@@ -13,8 +13,8 @@ kernel_common_files = [
 
 # Platform-specific pieces, keyed by the machine they are compiled for:
 # - macOS: sem-macos.c (uses macOS-specific APIs, standalone)
-# - Windows: sem.cpp + semaphore.c (BeOS API + native Windows POSIX wrapper)
-# - POSIX: sem.cpp (POSIX semaphores work correctly)
+# - Windows: sem.cpp + semaphore.c (FIFO semaphores and POSIX wrapper)
+# - POSIX: sem.cpp (FIFO semaphores using pthread mutexes and conditions)
 #
 # The build-machine list is needed because the tools that run during the build
 # link a libbe compiled for the build machine, not the target (see the libbe
