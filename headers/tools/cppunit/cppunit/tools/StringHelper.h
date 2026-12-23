@@ -63,4 +63,3 @@ template<> inline std::string toString(const unsigned char& x)
 CPPUNIT_NS_END
 
 #endif  // CPPUNIT_TOOLS_STRINGHELPER_H
-

@@ -323,10 +323,12 @@ _kern_open(int fd, const char *path, uint32 flags, uint32 creationFlags)
 		return result;
 	}
 
-	// Linux/POSIX open(O_NOFOLLOW) returns ELOOP for symlinks. Haiku's
-	// O_NOTRAVERSE semantics require BNode/BSymLink to still initialize and
-	// keep symlink identity for stat/readlink behavior.
-	if ((flags & O_NOTRAVERSE) != 0 && errno == ELOOP) {
+	// POSIX open(O_NOFOLLOW) returns ELOOP for a symlink on Linux, but
+	// FreeBSD returns EMLINK. Haiku's O_NOTRAVERSE semantics require
+	// BNode/BSymLink to still initialize and keep symlink identity for
+	// stat/readlink behavior.
+	if ((flags & O_NOTRAVERSE) != 0
+		&& (errno == ELOOP || errno == EMLINK)) {
 		int openError = errno;
 		char resolvedPath[B_PATH_NAME_LENGTH];
 		status_t pathError = resolve_open_path(fd, path, resolvedPath,

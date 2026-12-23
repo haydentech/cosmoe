@@ -60,7 +60,12 @@ public:
 		enum { JITTER = 10000 };
 		enum { SETUP_LATENCY = 100000 };
 		enum { DELIVERY_LATENCY = 10000 };
-		enum { TARGET_HEAD_START = 1000 };
+		// A VM timer can wake a sleeping thread late. FreeBSD with
+		// kern.hz=100 can oversleep by almost 10 ms per sleep.
+		enum { MAX_LATE = 30000 };
+		// The target must be awake before the sender runs. 1 ms is too
+		// short for a VM timer.
+		enum { TARGET_HEAD_START = 50000 };
 		if (targetUnblock == 0)
 			targetUnblock = -TARGET_HEAD_START;
 		// create the target
@@ -97,7 +102,9 @@ public:
 		bigtime_t actualDuration = system_time() - startTime;
 //printf("duration: %lld vs %lld\n", actualDuration, duration);
 		// We need to wait for the reply, if reply mode is asynchronous.
-		snooze_until(startTime + targetUnblock + targetReply
+		// Do not subtract the target head start from this wait.
+		bigtime_t unblockDelay = targetUnblock > 0 ? targetUnblock : 0;
+		snooze_until(startTime + unblockDelay + targetReply
 					 + 2 * DELIVERY_LATENCY, B_SYSTEM_TIMEBASE);
 		bool actualReplySuccess = invoker.ReplySuccess();
 		if (!invoker.DirectReply())
@@ -128,7 +135,7 @@ public:
 			CHK(target->DeliverySuccess() == deliverySuccess);
 			CHK(actualReplySuccess == replySuccess);
 			CHK(actualDuration > duration - JITTER
-				&& actualDuration < duration + JITTER);
+				&& actualDuration < duration + MAX_LATE);
 		}
 	}
 
