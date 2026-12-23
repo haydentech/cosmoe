@@ -139,6 +139,44 @@ jobs:
             BVolume
 
 
+  # Builds natively in a FreeBSD 14.4 VM. GitHub has no FreeBSD runners,
+  # so the build runs inside a virtual machine on an Ubuntu runner.
+  freebsd:
+    name: FreeBSD 14.4 Build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+
+      - name: Build in FreeBSD 14.4 VM
+        uses: vmactions/freebsd-vm@v1
+        with:
+          release: "14.4"
+          usesh: true
+          prepare: |
+            pkg install -y \
+              gcc bison labwc bzip2 libxkbcommon icu cairo pango pkgconf gmake meson \
+              ninja git png jpeg-turbo tiff libraw freetype2 fontconfig glib libepoll-shim \
+              wayland pixman xorgproto libX11 libXext libXrender libXfixes libXcursor libxcb \
+              libzip fusefs-libs3 expat webp coreutils
+          run: |
+            meson setup builddir
+            ninja -C builddir
+            ./run_kernel_tests.sh
+            ./run_unit_tests.sh \
+              App \
+              SupportKit \
+              LocaleKit \
+              NetAPI \
+              BFile \
+              BNode \
+              BPath \
+              BDirectory \
+              BSymLink \
+              BVolume
+
+
   # Cross-compiles the Windows build with Fedora's MinGW-w64 packages, so
   # breakage is caught without needing MXE. This only verifies that the tree
   # compiles and links for Windows; running the binaries would need Wine.
