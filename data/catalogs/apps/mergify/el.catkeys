@@ -1,0 +1,35 @@
+1	greek, modern (1453-)	x-vnd.Cosmoe-Mergify	3073187874
+Mergify	System name		Mergify
+File	MergeWindow		Αρχείο
+New File Comparison…	MergeWindow		Νέα σύγκριση αρχείων…
+New Folder Comparison…	MergeWindow		Νέα σύγκριση φακέλων…
+Open…	MergeWindow		Άνοιγμα…
+Save	MergeWindow		Αποθήκευση
+Save As…	MergeWindow		Αποθήκευση ως…
+Quit	MergeWindow		Έξοδος
+Edit	MergeWindow		Επεξεργασία
+Undo	MergeWindow		Αναίρεση
+Cut	MergeWindow		Αποκοπή
+Copy	MergeWindow		Αντιγραφή
+Paste	MergeWindow		Επικόλληση
+Find…	MergeWindow		Εύρεση…
+Options	MergeWindow		Επιλογές
+Ignore Whitespace	MergeWindow		Αγνόηση κενών
+Show Whitespace	MergeWindow		Εμφάνιση κενών
+Show Line Numbers	MergeWindow		Εμφάνιση αριθμών γραμμών
+Show Overview Maps	MergeWindow		Εμφάνιση χαρτών επισκόπησης
+Filename Filters…	MergeWindow		Φίλτρα ονομάτων αρχείων…
+Text Filters…	MergeWindow		Φίλτρα κειμένου…
+File Comparison	MergeWindow		Σύγκριση αρχείων
+Folder Comparison	MergeWindow		Σύγκριση φακέλων
+Home	MergeWindow		Αρχική
+File:	MergeFileView		Αρχείο:
+File Comparison	MergeFileView		Σύγκριση αρχείων
+Folder:	MergeFolderView		Φάκελος:
+Find	MergeWindow		Εύρεση
+Find:	FindHelpers		Εύρεση:
+Previous difference	MergeWindow		Προηγούμενη διαφορά
+Next difference	MergeWindow		Επόμενη διαφορά
+Copy to Left	MergeWindow		Αντιγραφή αριστερά
+Copy to Right	MergeWindow		Αντιγραφή δεξιά
+Swap Panes	MergeWindow		Εναλλαγή παραθύρων

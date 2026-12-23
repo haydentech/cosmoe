@@ -23,6 +23,7 @@
 
 #include <Entry.h>
 #include <Alert.h>
+#include <Catalog.h>
 #include <File.h>
 #include <FilePanel.h>
 #include <Font.h>
@@ -43,6 +44,10 @@
 #include <TextControl.h>
 #include <TextView.h>
 #include <Window.h>
+
+
+#undef B_TRANSLATION_CONTEXT
+#define B_TRANSLATION_CONTEXT "MergeFileView"
 
 
 namespace {
@@ -1965,7 +1970,7 @@ MergeFileView::MergeFileView(const char* name)
 		fFindNextButtons[side] = findViews.nextButton;
 		fFindPrevButtons[side] = findViews.prevButton;
 
-		BTextControl* fileField = new BTextControl(fieldName, "File:", "",
+		BTextControl* fileField = new BTextControl(fieldName, B_TRANSLATE("File:"), "",
 			NULL);
 		fFileFields[side] = fileField;
 		fileField->TextView()->AddFilter(
@@ -2815,7 +2820,7 @@ MergeFileView::_UpdateTabLabel()
 		// TODO: should be improved to have the names of the parent directories first, like:
 		// [cosmoe : haiku] ByteOrder.h
 		const char* labelText = leaves[0][0] != '\0' ? leaves[0]
-			: (leaves[1][0] != '\0' ? leaves[1] : "File Comparison");
+			: (leaves[1][0] != '\0' ? leaves[1] : B_TRANSLATE("File Comparison"));
 		BString label(labelText);
 		if (fTextViews[0]->IsModified() || fTextViews[1]->IsModified())
 			label << "*";

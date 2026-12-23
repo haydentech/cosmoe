@@ -1,0 +1,35 @@
+1	russian	x-vnd.Cosmoe-Mergify	3073187874
+Mergify	System name		Mergify
+File	MergeWindow		Файл
+New File Comparison…	MergeWindow		Новое сравнение файлов…
+New Folder Comparison…	MergeWindow		Новое сравнение папок…
+Open…	MergeWindow		Открыть…
+Save	MergeWindow		Сохранить
+Save As…	MergeWindow		Сохранить как…
+Quit	MergeWindow		Выход
+Edit	MergeWindow		Правка
+Undo	MergeWindow		Отменить
+Cut	MergeWindow		Вырезать
+Copy	MergeWindow		Копировать
+Paste	MergeWindow		Вставить
+Find…	MergeWindow		Найти…
+Options	MergeWindow		Параметры
+Ignore Whitespace	MergeWindow		Игнорировать пробелы
+Show Whitespace	MergeWindow		Показывать пробелы
+Show Line Numbers	MergeWindow		Показывать номера строк
+Show Overview Maps	MergeWindow		Показывать карту обзора
+Filename Filters…	MergeWindow		Фильтры имён файлов…
+Text Filters…	MergeWindow		Текстовые фильтры…
+File Comparison	MergeWindow		Сравнение файлов
+Folder Comparison	MergeWindow		Сравнение папок
+Home	MergeWindow		Главная
+File:	MergeFileView		Файл:
+File Comparison	MergeFileView		Сравнение файлов
+Folder:	MergeFolderView		Папка:
+Find	MergeWindow		Найти
+Find:	FindHelpers		Найти:
+Previous difference	MergeWindow		Предыдущее отличие
+Next difference	MergeWindow		Следующее отличие
+Copy to Left	MergeWindow		Копировать влево
+Copy to Right	MergeWindow		Копировать вправо
+Swap Panes	MergeWindow		Поменять панели

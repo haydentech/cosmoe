@@ -1,0 +1,35 @@
+1	friulian	x-vnd.Cosmoe-Mergify	3073187874
+Mergify	System name		Mergify
+File	MergeWindow		File
+New File Comparison…	MergeWindow		Gnove comparazion di files…
+New Folder Comparison…	MergeWindow		Gnove comparazion di cartelis…
+Open…	MergeWindow		Vierzi…
+Save	MergeWindow		Salve
+Save As…	MergeWindow		Salve come…
+Quit	MergeWindow		Jesi
+Edit	MergeWindow		Modifiche
+Undo	MergeWindow		Anule
+Cut	MergeWindow		Taie
+Copy	MergeWindow		Copie
+Paste	MergeWindow		Incule
+Find…	MergeWindow		Cîr…
+Options	MergeWindow		Opzions
+Ignore Whitespace	MergeWindow		Ignore i spazis
+Show Whitespace	MergeWindow		Mostre i spazis
+Show Line Numbers	MergeWindow		Mostre i numars di rie
+Show Overview Maps	MergeWindow		Mostre lis mapis gjenerâls
+Filename Filters…	MergeWindow		Filtris dai nons dai files…
+Text Filters…	MergeWindow		Filtris di test…
+File Comparison	MergeWindow		Comparazion di files
+Folder Comparison	MergeWindow		Comparazion di cartelis
+Home	MergeWindow		Cjase
+File:	MergeFileView		File:
+File Comparison	MergeFileView		Comparazion di files
+Folder:	MergeFolderView		Cartele:
+Find	MergeWindow		Cîr
+Find:	FindHelpers		Cîr:
+Previous difference	MergeWindow		Differenze precedente
+Next difference	MergeWindow		Differenze seguente
+Copy to Left	MergeWindow		Copie a çampe
+Copy to Right	MergeWindow		Copie a drete
+Swap Panes	MergeWindow		Cambie i panels

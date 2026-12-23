@@ -2,6 +2,7 @@
 
 #include "VectorImageButton.h"
 
+#include <Catalog.h>
 #include <ctype.h>
 #include <stdio.h>
 #include <string.h>
@@ -12,6 +13,10 @@
 #include <MessageFilter.h>
 #include <TextControl.h>
 #include <View.h>
+
+
+#undef B_TRANSLATION_CONTEXT
+#define B_TRANSLATION_CONTEXT "FindHelpers"
 
 
 bool
@@ -154,7 +159,8 @@ FindRowViews
 CreateFindRow(const char* fieldName, const char* rowName, int32 side,
 	BHandler* target)
 {
-	BTextControl* findField = new BTextControl(fieldName, "Find:", "", NULL);
+	BTextControl* findField = new BTextControl(fieldName, B_TRANSLATE("Find:"),
+		"", NULL);
 	findField->TextView()->AddFilter(
 		CreateEnterKeyMessageFilter(FIND_NEXT, target, side));
 	findField->TextView()->AddFilter(
@@ -163,34 +169,34 @@ CreateFindRow(const char* fieldName, const char* rowName, int32 side,
 	changeMessage->AddInt32("side", side);
 	findField->SetModificationMessage(changeMessage);
 
-	BMessage findNextRequest(FIND_NEXT);
-	findNextRequest.AddInt32("side", side);
-	BVectorImageButton* findNextButton = new BVectorImageButton("down_icon",
-		BSize(16, 16), new BMessage(findNextRequest));
-	findNextButton->SetName("find_next_button");
-	status_t status = findNextButton->InitCheck();
-	if (status != B_OK) {
-		fprintf(stderr, "Failed to load find next icon for %s: %d\n",
-			fieldName, status);
-	}
 	BMessage findPrevRequest(FIND_PREV);
 	findPrevRequest.AddInt32("side", side);
 	BVectorImageButton* findPrevButton = new BVectorImageButton("up_icon",
 		BSize(16, 16), new BMessage(findPrevRequest));
 	findPrevButton->SetName("find_prev_button");
-	status = findPrevButton->InitCheck();
+	status_t status = findPrevButton->InitCheck();
 	if (status != B_OK) {
 		fprintf(stderr, "Failed to load find prev icon for %s: %d\n",
 			fieldName, status);
 	}
+	
+	BMessage findNextRequest(FIND_NEXT);
+	findNextRequest.AddInt32("side", side);
+	BVectorImageButton* findNextButton = new BVectorImageButton("down_icon",
+		BSize(16, 16), new BMessage(findNextRequest));
+	findNextButton->SetName("find_next_button");
+	status = findNextButton->InitCheck();
+	if (status != B_OK) {
+		fprintf(stderr, "Failed to load find next icon for %s: %d\n",
+			fieldName, status);
+	}
 
-	BGroupView* findRow = new BGroupView(B_HORIZONTAL,
-		B_USE_DEFAULT_SPACING);
+	BGroupView* findRow = new BGroupView(B_HORIZONTAL, B_USE_DEFAULT_SPACING);
 	findRow->SetName(rowName);
 	BLayoutBuilder::Group<>(findRow, B_HORIZONTAL, B_USE_DEFAULT_SPACING)
 		.Add(findField, 1.0f)
-		.Add(findNextButton, 0.0f)
-		.Add(findPrevButton, 0.0f);
+		.Add(findPrevButton, 0.0f)
+		.Add(findNextButton, 0.0f);
 	findRow->Hide();
 
 	FindRowViews views;

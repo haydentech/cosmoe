@@ -1,0 +1,35 @@
+1	portuguese (brazil)	x-vnd.Cosmoe-Mergify	3073187874
+Mergify	System name		Mergify
+File	MergeWindow		Arquivo
+New File Comparison…	MergeWindow		Nova comparação de arquivos…
+New Folder Comparison…	MergeWindow		Nova comparação de pastas…
+Open…	MergeWindow		Abrir…
+Save	MergeWindow		Salvar
+Save As…	MergeWindow		Salvar como…
+Quit	MergeWindow		Sair
+Edit	MergeWindow		Editar
+Undo	MergeWindow		Desfazer
+Cut	MergeWindow		Cortar
+Copy	MergeWindow		Copiar
+Paste	MergeWindow		Colar
+Find…	MergeWindow		Localizar…
+Options	MergeWindow		Opções
+Ignore Whitespace	MergeWindow		Ignorar espaços
+Show Whitespace	MergeWindow		Mostrar espaços
+Show Line Numbers	MergeWindow		Mostrar números de linha
+Show Overview Maps	MergeWindow		Mostrar mapas gerais
+Filename Filters…	MergeWindow		Filtros de nomes de arquivos…
+Text Filters…	MergeWindow		Filtros de texto…
+File Comparison	MergeWindow		Comparação de arquivos
+Folder Comparison	MergeWindow		Comparação de pastas
+Home	MergeWindow		Início
+File:	MergeFileView		Arquivo:
+File Comparison	MergeFileView		Comparação de arquivos
+Folder:	MergeFolderView		Pasta:
+Find	MergeWindow		Localizar
+Find:	FindHelpers		Localizar:
+Previous difference	MergeWindow		Diferença anterior
+Next difference	MergeWindow		Diferença seguinte
+Copy to Left	MergeWindow		Copiar para a esquerda
+Copy to Right	MergeWindow		Copiar para a direita
+Swap Panes	MergeWindow		Trocar painéis

@@ -1,0 +1,35 @@
+1	belarusian	x-vnd.Cosmoe-Mergify	3073187874
+Mergify	System name		Mergify
+File	MergeWindow		Файл
+New File Comparison…	MergeWindow		Новае параўнанне файлаў…
+New Folder Comparison…	MergeWindow		Новае параўнанне папак…
+Open…	MergeWindow		Адкрыць…
+Save	MergeWindow		Захаваць
+Save As…	MergeWindow		Захаваць як…
+Quit	MergeWindow		Выход
+Edit	MergeWindow		Праўка
+Undo	MergeWindow		Адмяніць
+Cut	MergeWindow		Выразаць
+Copy	MergeWindow		Капіяваць
+Paste	MergeWindow		Уставіць
+Find…	MergeWindow		Знайсці…
+Options	MergeWindow		Параметры
+Ignore Whitespace	MergeWindow		Ігнараваць прабелы
+Show Whitespace	MergeWindow		Паказваць прабелы
+Show Line Numbers	MergeWindow		Паказваць нумары радкоў
+Show Overview Maps	MergeWindow		Паказваць карту агляду
+Filename Filters…	MergeWindow		Фільтры імёнаў файлаў…
+Text Filters…	MergeWindow		Тэкставыя фільтры…
+File Comparison	MergeWindow		Параўнанне файлаў
+Folder Comparison	MergeWindow		Параўнанне папак
+Home	MergeWindow		Галоўная
+File:	MergeFileView		Файл:
+File Comparison	MergeFileView		Параўнанне файлаў
+Folder:	MergeFolderView		Папка:
+Find	MergeWindow		Знайсці
+Find:	FindHelpers		Знайсці:
+Previous difference	MergeWindow		Папярэдняе адрозненне
+Next difference	MergeWindow		Наступнае адрозненне
+Copy to Left	MergeWindow		Капіяваць налева
+Copy to Right	MergeWindow		Капіяваць направа
+Swap Panes	MergeWindow		Перамяніць панэлі

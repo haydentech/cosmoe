@@ -1,0 +1,35 @@
+1	croatian	x-vnd.Cosmoe-Mergify	3073187874
+Mergify	System name		Mergify
+File	MergeWindow		Datoteka
+New File Comparison…	MergeWindow		Nova usporedba datoteka…
+New Folder Comparison…	MergeWindow		Nova usporedba mapa…
+Open…	MergeWindow		Otvori…
+Save	MergeWindow		Spremi
+Save As…	MergeWindow		Spremi kao…
+Quit	MergeWindow		Izlaz
+Edit	MergeWindow		Uredi
+Undo	MergeWindow		Poništi
+Cut	MergeWindow		Izreži
+Copy	MergeWindow		Kopiraj
+Paste	MergeWindow		Zalijepi
+Find…	MergeWindow		Traži…
+Options	MergeWindow		Opcije
+Ignore Whitespace	MergeWindow		Zanemari razmake
+Show Whitespace	MergeWindow		Prikaži razmake
+Show Line Numbers	MergeWindow		Prikaži brojeve redaka
+Show Overview Maps	MergeWindow		Prikaži pregledne karte
+Filename Filters…	MergeWindow		Filtri naziva datoteka…
+Text Filters…	MergeWindow		Filtri teksta…
+File Comparison	MergeWindow		Usporedba datoteka
+Folder Comparison	MergeWindow		Usporedba mapa
+Home	MergeWindow		Početna
+File:	MergeFileView		Datoteka:
+File Comparison	MergeFileView		Usporedba datoteka
+Folder:	MergeFolderView		Mapa:
+Find	MergeWindow		Traži
+Find:	FindHelpers		Traži:
+Previous difference	MergeWindow		Prethodna razlika
+Next difference	MergeWindow		Sljedeća razlika
+Copy to Left	MergeWindow		Kopiraj lijevo
+Copy to Right	MergeWindow		Kopiraj desno
+Swap Panes	MergeWindow		Zamijeni panele

@@ -1,0 +1,35 @@
+1	english	x-vnd.Cosmoe-Mergify	3073187874
+Mergify	System name		Mergify
+File	MergeWindow		文件
+New File Comparison…	MergeWindow		新建文件比较…
+New Folder Comparison…	MergeWindow		新建文件夹比较…
+Open…	MergeWindow		打开…
+Save	MergeWindow		保存
+Save As…	MergeWindow		另存为…
+Quit	MergeWindow		退出
+Edit	MergeWindow		编辑
+Undo	MergeWindow		撤销
+Cut	MergeWindow		剪切
+Copy	MergeWindow		复制
+Paste	MergeWindow		粘贴
+Find…	MergeWindow		查找…
+Options	MergeWindow		选项
+Ignore Whitespace	MergeWindow		忽略空白
+Show Whitespace	MergeWindow		显示空白
+Show Line Numbers	MergeWindow		显示行号
+Show Overview Maps	MergeWindow		显示概览图
+Filename Filters…	MergeWindow		文件名过滤器…
+Text Filters…	MergeWindow		文本过滤器…
+File Comparison	MergeWindow		文件比较
+Folder Comparison	MergeWindow		文件夹比较
+Home	MergeWindow		主页
+File:	MergeFileView		文件：
+File Comparison	MergeFileView		文件比较
+Folder:	MergeFolderView		文件夹：
+Find	MergeWindow		查找
+Find:	FindHelpers		查找：
+Previous difference	MergeWindow		上一个差异
+Next difference	MergeWindow		下一个差异
+Copy to Left	MergeWindow		复制到左侧
+Copy to Right	MergeWindow		复制到右侧
+Swap Panes	MergeWindow		交换窗格

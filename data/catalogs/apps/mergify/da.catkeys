@@ -1,0 +1,35 @@
+1	danish	x-vnd.Cosmoe-Mergify	3073187874
+Mergify	System name		Mergify
+File	MergeWindow		Fil
+New File Comparison…	MergeWindow		Ny filsammenligning…
+New Folder Comparison…	MergeWindow		Ny mappesammenligning…
+Open…	MergeWindow		Åbn…
+Save	MergeWindow		Gem
+Save As…	MergeWindow		Gem som…
+Quit	MergeWindow		Afslut
+Edit	MergeWindow		Rediger
+Undo	MergeWindow		Fortryd
+Cut	MergeWindow		Klip
+Copy	MergeWindow		Kopier
+Paste	MergeWindow		Indsæt
+Find…	MergeWindow		Søg…
+Options	MergeWindow		Indstillinger
+Ignore Whitespace	MergeWindow		Ignorer mellemrum
+Show Whitespace	MergeWindow		Vis mellemrum
+Show Line Numbers	MergeWindow		Vis linjenumre
+Show Overview Maps	MergeWindow		Vis oversigtskort
+Filename Filters…	MergeWindow		Filnavnsfiltre…
+Text Filters…	MergeWindow		Tekstfiltre…
+File Comparison	MergeWindow		Filsammenligning
+Folder Comparison	MergeWindow		Mappesammenligning
+Home	MergeWindow		Hjem
+File:	MergeFileView		Fil:
+File Comparison	MergeFileView		Filsammenligning
+Folder:	MergeFolderView		Mappe:
+Find	MergeWindow		Søg
+Find:	FindHelpers		Søg:
+Previous difference	MergeWindow		Forrige forskel
+Next difference	MergeWindow		Næste forskel
+Copy to Left	MergeWindow		Kopier til venstre
+Copy to Right	MergeWindow		Kopier til højre
+Swap Panes	MergeWindow		Byt paneler

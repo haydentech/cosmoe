@@ -1,0 +1,35 @@
+1	catalan; valencian	x-vnd.Cosmoe-Mergify	3073187874
+Mergify	System name		Mergify
+File	MergeWindow		Fitxer
+New File Comparison…	MergeWindow		Nova comparació de fitxers…
+New Folder Comparison…	MergeWindow		Nova comparació de carpetes…
+Open…	MergeWindow		Obre…
+Save	MergeWindow		Desa
+Save As…	MergeWindow		Desa com a…
+Quit	MergeWindow		Surt
+Edit	MergeWindow		Edita
+Undo	MergeWindow		Desfés
+Cut	MergeWindow		Retalla
+Copy	MergeWindow		Copia
+Paste	MergeWindow		Enganxa
+Find…	MergeWindow		Cerca…
+Options	MergeWindow		Opcions
+Ignore Whitespace	MergeWindow		Ignora els espais
+Show Whitespace	MergeWindow		Mostra els espais
+Show Line Numbers	MergeWindow		Mostra els números de línia
+Show Overview Maps	MergeWindow		Mostra els mapes generals
+Filename Filters…	MergeWindow		Filtres de noms de fitxers…
+Text Filters…	MergeWindow		Filtres de text…
+File Comparison	MergeWindow		Comparació de fitxers
+Folder Comparison	MergeWindow		Comparació de carpetes
+Home	MergeWindow		Inici
+File:	MergeFileView		Fitxer:
+File Comparison	MergeFileView		Comparació de fitxers
+Folder:	MergeFolderView		Carpeta:
+Find	MergeWindow		Cerca
+Find:	FindHelpers		Cerca:
+Previous difference	MergeWindow		Diferència anterior
+Next difference	MergeWindow		Diferència següent
+Copy to Left	MergeWindow		Copia a l'esquerra
+Copy to Right	MergeWindow		Copia a la dreta
+Swap Panes	MergeWindow		Intercanvia els panells

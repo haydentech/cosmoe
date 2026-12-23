@@ -1,0 +1,35 @@
+1	korean	x-vnd.Cosmoe-Mergify	3073187874
+Mergify	System name		Mergify
+File	MergeWindow		파일
+New File Comparison…	MergeWindow		새 파일 비교…
+New Folder Comparison…	MergeWindow		새 폴더 비교…
+Open…	MergeWindow		열기…
+Save	MergeWindow		저장
+Save As…	MergeWindow		다른 이름으로 저장…
+Quit	MergeWindow		종료
+Edit	MergeWindow		편집
+Undo	MergeWindow		실행 취소
+Cut	MergeWindow		잘라내기
+Copy	MergeWindow		복사
+Paste	MergeWindow		붙여넣기
+Find…	MergeWindow		찾기…
+Options	MergeWindow		옵션
+Ignore Whitespace	MergeWindow		공백 무시
+Show Whitespace	MergeWindow		공백 표시
+Show Line Numbers	MergeWindow		줄 번호 표시
+Show Overview Maps	MergeWindow		개요 지도 표시
+Filename Filters…	MergeWindow		파일 이름 필터…
+Text Filters…	MergeWindow		텍스트 필터…
+File Comparison	MergeWindow		파일 비교
+Folder Comparison	MergeWindow		폴더 비교
+Home	MergeWindow		홈
+File:	MergeFileView		파일:
+File Comparison	MergeFileView		파일 비교
+Folder:	MergeFolderView		폴더:
+Find	MergeWindow		찾기
+Find:	FindHelpers		찾기:
+Previous difference	MergeWindow		이전 차이점
+Next difference	MergeWindow		다음 차이점
+Copy to Left	MergeWindow		왼쪽으로 복사
+Copy to Right	MergeWindow		오른쪽으로 복사
+Swap Panes	MergeWindow		창 바꾸기

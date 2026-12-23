@@ -1,0 +1,35 @@
+1	thai	x-vnd.Cosmoe-Mergify	3073187874
+Mergify	System name		Mergify
+File	MergeWindow		ไฟล์
+New File Comparison…	MergeWindow		เปรียบเทียบไฟล์ใหม่…
+New Folder Comparison…	MergeWindow		เปรียบเทียบโฟลเดอร์ใหม่…
+Open…	MergeWindow		เปิด…
+Save	MergeWindow		บันทึก
+Save As…	MergeWindow		บันทึกเป็น…
+Quit	MergeWindow		ออก
+Edit	MergeWindow		แก้ไข
+Undo	MergeWindow		เลิกทำ
+Cut	MergeWindow		ตัด
+Copy	MergeWindow		คัดลอก
+Paste	MergeWindow		วาง
+Find…	MergeWindow		ค้นหา…
+Options	MergeWindow		ตัวเลือก
+Ignore Whitespace	MergeWindow		ไม่สนใจช่องว่าง
+Show Whitespace	MergeWindow		แสดงช่องว่าง
+Show Line Numbers	MergeWindow		แสดงหมายเลขบรรทัด
+Show Overview Maps	MergeWindow		แสดงแผนที่ภาพรวม
+Filename Filters…	MergeWindow		ตัวกรองชื่อไฟล์…
+Text Filters…	MergeWindow		ตัวกรองข้อความ…
+File Comparison	MergeWindow		การเปรียบเทียบไฟล์
+Folder Comparison	MergeWindow		การเปรียบเทียบโฟลเดอร์
+Home	MergeWindow		หน้าแรก
+File:	MergeFileView		ไฟล์:
+File Comparison	MergeFileView		การเปรียบเทียบไฟล์
+Folder:	MergeFolderView		โฟลเดอร์:
+Find	MergeWindow		ค้นหา
+Find:	FindHelpers		ค้นหา:
+Previous difference	MergeWindow		ความแตกต่างก่อนหน้า
+Next difference	MergeWindow		ความแตกต่างถัดไป
+Copy to Left	MergeWindow		คัดลอกไปทางซ้าย
+Copy to Right	MergeWindow		คัดลอกไปทางขวา
+Swap Panes	MergeWindow		สลับบานหน้าต่าง

@@ -1,0 +1,35 @@
+1	dutch; flemish	x-vnd.Cosmoe-Mergify	3073187874
+Mergify	System name		Mergify
+File	MergeWindow		Bestand
+New File Comparison…	MergeWindow		Nieuwe bestandsvergelijking…
+New Folder Comparison…	MergeWindow		Nieuwe mapvergelijking…
+Open…	MergeWindow		Openen…
+Save	MergeWindow		Opslaan
+Save As…	MergeWindow		Opslaan als…
+Quit	MergeWindow		Afsluiten
+Edit	MergeWindow		Bewerken
+Undo	MergeWindow		Ongedaan maken
+Cut	MergeWindow		Knippen
+Copy	MergeWindow		Kopiëren
+Paste	MergeWindow		Plakken
+Find…	MergeWindow		Zoeken…
+Options	MergeWindow		Opties
+Ignore Whitespace	MergeWindow		Witruimte negeren
+Show Whitespace	MergeWindow		Witruimte tonen
+Show Line Numbers	MergeWindow		Regelnummers tonen
+Show Overview Maps	MergeWindow		Overzichtskaarten tonen
+Filename Filters…	MergeWindow		Bestandsnaamfilters…
+Text Filters…	MergeWindow		Tekstfilters…
+File Comparison	MergeWindow		Bestandsvergelijking
+Folder Comparison	MergeWindow		Mapvergelijking
+Home	MergeWindow		Start
+File:	MergeFileView		Bestand:
+File Comparison	MergeFileView		Bestandsvergelijking
+Folder:	MergeFolderView		Map:
+Find	MergeWindow		Zoeken
+Find:	FindHelpers		Zoeken:
+Previous difference	MergeWindow		Vorig verschil
+Next difference	MergeWindow		Volgend verschil
+Copy to Left	MergeWindow		Naar links kopiëren
+Copy to Right	MergeWindow		Naar rechts kopiëren
+Swap Panes	MergeWindow		Deelvensters verwisselen

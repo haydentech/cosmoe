@@ -1,0 +1,35 @@
+1	english (united kingdom)	x-vnd.Cosmoe-Mergify	3073187874
+Mergify	System name		Mergify
+File	MergeWindow		File
+New File Comparison…	MergeWindow		New File Comparison…
+New Folder Comparison…	MergeWindow		New Folder Comparison…
+Open…	MergeWindow		Open…
+Save	MergeWindow		Save
+Save As…	MergeWindow		Save As…
+Quit	MergeWindow		Quit
+Edit	MergeWindow		Edit
+Undo	MergeWindow		Undo
+Cut	MergeWindow		Cut
+Copy	MergeWindow		Copy
+Paste	MergeWindow		Paste
+Find…	MergeWindow		Find…
+Options	MergeWindow		Options
+Ignore Whitespace	MergeWindow		Ignore Whitespace
+Show Whitespace	MergeWindow		Show Whitespace
+Show Line Numbers	MergeWindow		Show Line Numbers
+Show Overview Maps	MergeWindow		Show Overview Maps
+Filename Filters…	MergeWindow		Filename Filters…
+Text Filters…	MergeWindow		Text Filters…
+File Comparison	MergeWindow		File Comparison
+Folder Comparison	MergeWindow		Folder Comparison
+Home	MergeWindow		Home
+File:	MergeFileView		File:
+File Comparison	MergeFileView		File Comparison
+Folder:	MergeFolderView		Folder:
+Find	MergeWindow		Find
+Find:	FindHelpers		Find:
+Previous difference	MergeWindow		Previous difference
+Next difference	MergeWindow		Next difference
+Copy to Left	MergeWindow		Copy to Left
+Copy to Right	MergeWindow		Copy to Right
+Swap Panes	MergeWindow		Swap Panes

@@ -1,0 +1,35 @@
+1	turkish	x-vnd.Cosmoe-Mergify	3073187874
+Mergify	System name		Mergify
+File	MergeWindow		Dosya
+New File Comparison…	MergeWindow		Yeni Dosya Karşılaştırma…
+New Folder Comparison…	MergeWindow		Yeni Klasör Karşılaştırma…
+Open…	MergeWindow		Aç…
+Save	MergeWindow		Kaydet
+Save As…	MergeWindow		Farklı Kaydet…
+Quit	MergeWindow		Çık
+Edit	MergeWindow		Düzenle
+Undo	MergeWindow		Geri Al
+Cut	MergeWindow		Kes
+Copy	MergeWindow		Kopyala
+Paste	MergeWindow		Yapıştır
+Find…	MergeWindow		Bul…
+Options	MergeWindow		Seçenekler
+Ignore Whitespace	MergeWindow		Boşlukları Yoksay
+Show Whitespace	MergeWindow		Boşlukları Göster
+Show Line Numbers	MergeWindow		Satır Numaralarını Göster
+Show Overview Maps	MergeWindow		Genel Bakış Haritalarını Göster
+Filename Filters…	MergeWindow		Dosya Adı Filtreleri…
+Text Filters…	MergeWindow		Metin Filtreleri…
+File Comparison	MergeWindow		Dosya Karşılaştırma
+Folder Comparison	MergeWindow		Klasör Karşılaştırma
+Home	MergeWindow		Ana Sayfa
+File:	MergeFileView		Dosya:
+File Comparison	MergeFileView		Dosya Karşılaştırma
+Folder:	MergeFolderView		Klasör:
+Find	MergeWindow		Bul
+Find:	FindHelpers		Bul:
+Previous difference	MergeWindow		Önceki fark
+Next difference	MergeWindow		Sonraki fark
+Copy to Left	MergeWindow		Sola Kopyala
+Copy to Right	MergeWindow		Sağa Kopyala
+Swap Panes	MergeWindow		Bölmeleri Değiştir

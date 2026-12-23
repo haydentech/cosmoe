@@ -21,6 +21,7 @@
 #include <Application.h>
 #include <AppFileInfo.h>
 #include <Bitmap.h>
+#include <Catalog.h>
 #include <Clipboard.h>
 #include <ControlLook.h>
 #include <Directory.h>
@@ -47,6 +48,13 @@
 #include <sys/stat.h>
 
 #include <tracker_private.h>
+
+
+#undef B_TRANSLATION_CONTEXT
+#define B_TRANSLATION_CONTEXT "MergeFolderView"
+
+
+
 
 #ifdef __HAIKU__
 extern status_t
@@ -1025,7 +1033,7 @@ MergeFolderView::MergeFolderView(const char* name)
 		fFindNextButtons[side] = findViews.nextButton;
 		fFindPrevButtons[side] = findViews.prevButton;
 
-		BTextControl* folderField = new BTextControl(fieldName, "Folder:", "",
+		BTextControl* folderField = new BTextControl(fieldName, B_TRANSLATE("Folder:"), "",
 			NULL);
 		fFolderFields[side] = folderField;
 		folderField->TextView()->AddFilter(

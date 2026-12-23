@@ -1,0 +1,35 @@
+1	indonesian	x-vnd.Cosmoe-Mergify	3073187874
+Mergify	System name		Mergify
+File	MergeWindow		Berkas
+New File Comparison…	MergeWindow		Perbandingan Berkas Baru…
+New Folder Comparison…	MergeWindow		Perbandingan Folder Baru…
+Open…	MergeWindow		Buka…
+Save	MergeWindow		Simpan
+Save As…	MergeWindow		Simpan Sebagai…
+Quit	MergeWindow		Keluar
+Edit	MergeWindow		Edit
+Undo	MergeWindow		Urungkan
+Cut	MergeWindow		Potong
+Copy	MergeWindow		Salin
+Paste	MergeWindow		Tempel
+Find…	MergeWindow		Cari…
+Options	MergeWindow		Opsi
+Ignore Whitespace	MergeWindow		Abaikan Spasi
+Show Whitespace	MergeWindow		Tampilkan Spasi
+Show Line Numbers	MergeWindow		Tampilkan Nomor Baris
+Show Overview Maps	MergeWindow		Tampilkan Peta Ikhtisar
+Filename Filters…	MergeWindow		Filter Nama Berkas…
+Text Filters…	MergeWindow		Filter Teks…
+File Comparison	MergeWindow		Perbandingan Berkas
+Folder Comparison	MergeWindow		Perbandingan Folder
+Home	MergeWindow		Beranda
+File:	MergeFileView		Berkas:
+File Comparison	MergeFileView		Perbandingan Berkas
+Folder:	MergeFolderView		Folder:
+Find	MergeWindow		Cari
+Find:	FindHelpers		Cari:
+Previous difference	MergeWindow		Perbedaan sebelumnya
+Next difference	MergeWindow		Perbedaan berikutnya
+Copy to Left	MergeWindow		Salin ke Kiri
+Copy to Right	MergeWindow		Salin ke Kanan
+Swap Panes	MergeWindow		Tukar Panel

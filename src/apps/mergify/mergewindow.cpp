@@ -13,6 +13,7 @@
 #include <Bitmap.h>
 #include <Box.h>
 #include <Button.h>
+#include <Catalog.h>
 #include <CheckBox.h>
 #include <File.h>
 #include <FindDirectory.h>
@@ -37,6 +38,10 @@
 #include <TextView.h>
 #include <InterfaceDefs.h>
 #include <stdio.h>
+
+
+#undef B_TRANSLATION_CONTEXT
+#define B_TRANSLATION_CONTEXT "MergeWindow"
 
 
 const int SHOW_FILE_PANEL = 'SHFP';
@@ -262,7 +267,7 @@ private:
 
 
 MergeWindow::MergeWindow(BRect rect)
-	: BWindow(rect, "Mergify", B_TITLED_WINDOW, 0),
+	: BWindow(rect, B_TRANSLATE_SYSTEM_NAME("Mergify"), B_TITLED_WINDOW, 0),
 	fFilePanel(new BFilePanel(B_OPEN_PANEL)),
 	fSavePanel(new BFilePanel(B_SAVE_PANEL))
 {
@@ -342,7 +347,8 @@ void MergeWindow::Populate()
 		.End()
 		.AddGlue();
 
-	tabView->AddTab(homeTabView, CreateIconTab("Home", "home_icon", false));
+	tabView->AddTab(homeTabView, CreateIconTab(B_TRANSLATE("Home"),
+		"home_icon", false));
 
 	_UpdateRecentLists();
 	tabView->Select(0);
@@ -353,52 +359,52 @@ void MergeWindow::SetupMenus()
 {
 	mMenuBar = new BMenuBar("Menubar");
 
-	BMenu* fileMenu = new BMenu( "File" );
-	fileMenu->AddItem(new BMenuItem("New File Comparison" B_UTF8_ELLIPSIS, new BMessage(NEW_FILE_COMPARISON), 'N'));
-	fileMenu->AddItem(new BMenuItem("New Folder Comparison" B_UTF8_ELLIPSIS, new BMessage(NEW_FOLDER_COMPARISON), 'N', B_SHIFT_KEY));
+	BMenu* fileMenu = new BMenu(B_TRANSLATE("File"));
+	fileMenu->AddItem(new BMenuItem(B_TRANSLATE("New File Comparison" B_UTF8_ELLIPSIS), new BMessage(NEW_FILE_COMPARISON), 'N'));
+	fileMenu->AddItem(new BMenuItem(B_TRANSLATE("New Folder Comparison" B_UTF8_ELLIPSIS), new BMessage(NEW_FOLDER_COMPARISON), 'N', B_SHIFT_KEY));
 	fileMenu->AddSeparatorItem();
-	fileMenu->AddItem(new BMenuItem("Open" B_UTF8_ELLIPSIS, new BMessage(SHOW_FILE_PANEL), 'O'));
-	fSaveItem = new BMenuItem("Save", new BMessage(SAVE_FILE), 'S');
+	fileMenu->AddItem(new BMenuItem(B_TRANSLATE("Open" B_UTF8_ELLIPSIS), new BMessage(SHOW_FILE_PANEL), 'O'));
+	fSaveItem = new BMenuItem(B_TRANSLATE("Save"), new BMessage(SAVE_FILE), 'S');
 	fSaveItem->SetEnabled(false);
 	fileMenu->AddItem(fSaveItem);
-	fileMenu->AddItem(new BMenuItem("Save As" B_UTF8_ELLIPSIS,
+	fileMenu->AddItem(new BMenuItem(B_TRANSLATE("Save As" B_UTF8_ELLIPSIS),
 		new BMessage(SHOW_SAVE_PANEL), 'S', B_SHIFT_KEY));
 	fileMenu->AddSeparatorItem();
-	fileMenu->AddItem(new BMenuItem("Quit", new BMessage(B_QUIT_REQUESTED), 'Q'));
+	fileMenu->AddItem(new BMenuItem(B_TRANSLATE("Quit"), new BMessage(B_QUIT_REQUESTED), 'Q'));
 	mMenuBar->AddItem( fileMenu );
 
-	BMenu* editMenu = new BMenu( "Edit" );
-	editMenu->AddItem(new BMenuItem("Undo", new BMessage( B_UNDO ), 'Z'));
+	BMenu* editMenu = new BMenu(B_TRANSLATE("Edit"));
+	editMenu->AddItem(new BMenuItem(B_TRANSLATE("Undo"), new BMessage( B_UNDO ), 'Z'));
 	editMenu->AddSeparatorItem();
-	editMenu->AddItem(new BMenuItem("Cut", new BMessage( B_CUT ), 'X'));
-	editMenu->AddItem(new BMenuItem("Copy", new BMessage( B_COPY ), 'C'));
-	editMenu->AddItem(new BMenuItem("Paste", new BMessage( B_PASTE ), 'V'));
+	editMenu->AddItem(new BMenuItem(B_TRANSLATE("Cut"), new BMessage( B_CUT ), 'X'));
+	editMenu->AddItem(new BMenuItem(B_TRANSLATE("Copy"), new BMessage( B_COPY ), 'C'));
+	editMenu->AddItem(new BMenuItem(B_TRANSLATE("Paste"), new BMessage( B_PASTE ), 'V'));
 	editMenu->AddSeparatorItem();
-	editMenu->AddItem(new BMenuItem("Find" B_UTF8_ELLIPSIS,
+	editMenu->AddItem(new BMenuItem(B_TRANSLATE("Find" B_UTF8_ELLIPSIS),
 		new BMessage(FIND_TEXT), 'F'));
 	mMenuBar->AddItem( editMenu );
 
-	BMenu* optionsMenu = new BMenu("Options");
-	fIgnoreWhitespaceItem = new BMenuItem("Ignore Whitespace",
+	BMenu* optionsMenu = new BMenu(B_TRANSLATE("Options"));
+	fIgnoreWhitespaceItem = new BMenuItem(B_TRANSLATE("Ignore Whitespace"),
 		new BMessage(TOGGLE_IGNORE_WHITESPACE));
 	fIgnoreWhitespaceItem->SetMarked(fIgnoreWhitespace);
 	optionsMenu->AddItem(fIgnoreWhitespaceItem);
-	fShowWhitespaceItem = new BMenuItem("Show Whitespace",
+	fShowWhitespaceItem = new BMenuItem(B_TRANSLATE("Show Whitespace"),
 		new BMessage(TOGGLE_SHOW_WHITESPACE));
 	fShowWhitespaceItem->SetMarked(fShowWhitespace);
 	optionsMenu->AddItem(fShowWhitespaceItem);
-	fShowLineNumbersItem = new BMenuItem("Show Line Numbers",
+	fShowLineNumbersItem = new BMenuItem(B_TRANSLATE("Show Line Numbers"),
 		new BMessage(TOGGLE_SHOW_LINE_NUMBERS));
 	fShowLineNumbersItem->SetMarked(fShowLineNumbers);
 	optionsMenu->AddItem(fShowLineNumbersItem);
-	fShowOverviewMapsItem = new BMenuItem("Show Overview Maps",
+	fShowOverviewMapsItem = new BMenuItem(B_TRANSLATE("Show Overview Maps"),
 		new BMessage(TOGGLE_SHOW_OVERVIEW_MAPS));
 	fShowOverviewMapsItem->SetMarked(fShowOverviewMaps);
 	optionsMenu->AddItem(fShowOverviewMapsItem);
 	optionsMenu->AddSeparatorItem();
-	optionsMenu->AddItem(new BMenuItem("Filename Filters" B_UTF8_ELLIPSIS,
+	optionsMenu->AddItem(new BMenuItem(B_TRANSLATE("Filename Filters" B_UTF8_ELLIPSIS),
 		new BMessage(SHOW_FILENAME_FILTERS)));
-	optionsMenu->AddItem(new BMenuItem("Text Filters" B_UTF8_ELLIPSIS,
+	optionsMenu->AddItem(new BMenuItem(B_TRANSLATE("Text Filters" B_UTF8_ELLIPSIS),
 		new BMessage(SHOW_TEXT_FILTERS)));
 	mMenuBar->AddItem(optionsMenu);
 
@@ -410,7 +416,7 @@ void MergeWindow::SetupToolBar()
 {
 	mToolBar = new BToolBar(B_HORIZONTAL);
 	mToolBar->SetName("mergify_toolbar");
-	mToolBar->SetExplicitMinSize(BSize(0.0F, 64.0F));
+	mToolBar->SetExplicitMinSize(BSize(0.0F, 60.0F));
 	auto addAction = [this](const char* iconName, const char* label,
 		uint32 command) {
 		BBitmap icon(BRect(0, 0, 31, 31), 0, B_RGBA32);
@@ -422,25 +428,26 @@ void MergeWindow::SetupToolBar()
 		mToolBar->AddAction(command, this, status == B_OK ? &icon : NULL,
 			label, status == B_OK ? NULL : label);
 	};
-	addAction("new_file_icon", "New File Comparison", NEW_FILE_COMPARISON);
-	addAction("new_folder_icon", "New Folder Comparison", NEW_FOLDER_COMPARISON);
+
+	addAction("new_file_icon", B_TRANSLATE("New File Comparison…"), NEW_FILE_COMPARISON);
+	addAction("new_folder_icon", B_TRANSLATE("New Folder Comparison…"), NEW_FOLDER_COMPARISON);
 	mToolBar->AddSeparator();
-	addAction("save_icon", "Save", SAVE_FILE);
+	addAction("save_icon", B_TRANSLATE("Save"), SAVE_FILE);
 	mToolBar->SetActionEnabled(SAVE_FILE, false);
 	mToolBar->AddSeparator();
-	addAction("find_icon", "Find", FIND_TEXT);
+	addAction("find_icon", B_TRANSLATE("Find"), FIND_TEXT);
 	mToolBar->SetActionEnabled(FIND_TEXT, false);
-	addAction("up_icon", "Previous difference", PREV_CHANGE);
+	addAction("up_icon", B_TRANSLATE("Previous difference"), PREV_CHANGE);
 	mToolBar->SetActionEnabled(PREV_CHANGE, false);
-	addAction("down_icon", "Next difference", NEXT_CHANGE);
+	addAction("down_icon", B_TRANSLATE("Next difference"), NEXT_CHANGE);
 	mToolBar->SetActionEnabled(NEXT_CHANGE, false);
 	mToolBar->AddSeparator();
-	addAction("left_icon", "Copy to Left", MOVE_LEFT);
+	addAction("left_icon", B_TRANSLATE("Copy to Left"), MOVE_LEFT);
 	mToolBar->SetActionEnabled(MOVE_LEFT, false);
-	addAction("right_icon", "Copy to Right", MOVE_RIGHT);
+	addAction("right_icon", B_TRANSLATE("Copy to Right"), MOVE_RIGHT);
 	mToolBar->SetActionEnabled(MOVE_RIGHT, false);
 	mToolBar->AddSeparator();
-	addAction("flip_icon", "Swap Panes", SWAP_PANES);
+	addAction("flip_icon", B_TRANSLATE("Swap Panes"), SWAP_PANES);
 	mToolBar->SetActionEnabled(SWAP_PANES, false);
 	mToolBar->AddGlue();
 }
@@ -609,7 +616,7 @@ void MergeWindow::MessageReceived(BMessage* message)
 
 			MergeFileView* fileView = new MergeFileView("File Comparison");
 			tabView->AddTab(fileView,
-				CreateIconTab("File Comparison", "file_icon", true));
+				CreateIconTab(B_TRANSLATE("File Comparison"), "file_icon", true));
 			fileView->SetIgnoreWhitespace(fIgnoreWhitespace);
 			fileView->SetTextFilters(fTextFilters);
 			fileView->SetShowWhitespace(fShowWhitespace);
@@ -636,7 +643,7 @@ void MergeWindow::MessageReceived(BMessage* message)
 			}
 
 			MergeFolderView* folderView = new MergeFolderView("Folder Comparison");
-			tabView->AddTab(folderView, CreateIconTab("Folder Comparison", "folder_icon", true));
+			tabView->AddTab(folderView, CreateIconTab(B_TRANSLATE("Folder Comparison"), "folder_icon", true));
 			folderView->SetShowOverviewMaps(fShowOverviewMaps);
 			folderView->SetFilenameFilters(fFilenameFilters);
 			tabView->Select(tabView->CountTabs() - 1);

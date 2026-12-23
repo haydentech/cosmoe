@@ -1,0 +1,35 @@
+1	finnish	x-vnd.Cosmoe-Mergify	3073187874
+Mergify	System name		Mergify
+File	MergeWindow		Tiedosto
+New File Comparison…	MergeWindow		Uusi tiedostojen vertailu…
+New Folder Comparison…	MergeWindow		Uusi kansioiden vertailu…
+Open…	MergeWindow		Avaa…
+Save	MergeWindow		Tallenna
+Save As…	MergeWindow		Tallenna nimellä…
+Quit	MergeWindow		Lopeta
+Edit	MergeWindow		Muokkaa
+Undo	MergeWindow		Kumoa
+Cut	MergeWindow		Leikkaa
+Copy	MergeWindow		Kopioi
+Paste	MergeWindow		Liitä
+Find…	MergeWindow		Etsi…
+Options	MergeWindow		Asetukset
+Ignore Whitespace	MergeWindow		Ohita välilyönnit
+Show Whitespace	MergeWindow		Näytä välilyönnit
+Show Line Numbers	MergeWindow		Näytä rivinumerot
+Show Overview Maps	MergeWindow		Näytä yleiskuvakartat
+Filename Filters…	MergeWindow		Tiedostonimien suodattimet…
+Text Filters…	MergeWindow		Tekstisuodattimet…
+File Comparison	MergeWindow		Tiedostojen vertailu
+Folder Comparison	MergeWindow		Kansioiden vertailu
+Home	MergeWindow		Etusivu
+File:	MergeFileView		Tiedosto:
+File Comparison	MergeFileView		Tiedostojen vertailu
+Folder:	MergeFolderView		Kansio:
+Find	MergeWindow		Etsi
+Find:	FindHelpers		Etsi:
+Previous difference	MergeWindow		Edellinen ero
+Next difference	MergeWindow		Seuraava ero
+Copy to Left	MergeWindow		Kopioi vasemmalle
+Copy to Right	MergeWindow		Kopioi oikealle
+Swap Panes	MergeWindow		Vaihda paneelit

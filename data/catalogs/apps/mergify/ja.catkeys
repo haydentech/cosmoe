@@ -1,0 +1,35 @@
+1	japanese	x-vnd.Cosmoe-Mergify	3073187874
+Mergify	System name		Mergify
+File	MergeWindow		ファイル
+New File Comparison…	MergeWindow		新しいファイル比較…
+New Folder Comparison…	MergeWindow		新しいフォルダ比較…
+Open…	MergeWindow		開く…
+Save	MergeWindow		保存
+Save As…	MergeWindow		名前を付けて保存…
+Quit	MergeWindow		終了
+Edit	MergeWindow		編集
+Undo	MergeWindow		元に戻す
+Cut	MergeWindow		切り取り
+Copy	MergeWindow		コピー
+Paste	MergeWindow		貼り付け
+Find…	MergeWindow		検索…
+Options	MergeWindow		オプション
+Ignore Whitespace	MergeWindow		空白を無視
+Show Whitespace	MergeWindow		空白を表示
+Show Line Numbers	MergeWindow		行番号を表示
+Show Overview Maps	MergeWindow		概要マップを表示
+Filename Filters…	MergeWindow		ファイル名フィルタ…
+Text Filters…	MergeWindow		テキストフィルタ…
+File Comparison	MergeWindow		ファイル比較
+Folder Comparison	MergeWindow		フォルダ比較
+Home	MergeWindow		ホーム
+File:	MergeFileView		ファイル:
+File Comparison	MergeFileView		ファイル比較
+Folder:	MergeFolderView		フォルダ:
+Find	MergeWindow		検索
+Find:	FindHelpers		検索:
+Previous difference	MergeWindow		前の差分
+Next difference	MergeWindow		次の差分
+Copy to Left	MergeWindow		左へコピー
+Copy to Right	MergeWindow		右へコピー
+Swap Panes	MergeWindow		ペインを入れ替え

@@ -1,0 +1,35 @@
+1	hungarian	x-vnd.Cosmoe-Mergify	3073187874
+Mergify	System name		Mergify
+File	MergeWindow		Fájl
+New File Comparison…	MergeWindow		Új fájl-összehasonlítás…
+New Folder Comparison…	MergeWindow		Új mappa-összehasonlítás…
+Open…	MergeWindow		Megnyitás…
+Save	MergeWindow		Mentés
+Save As…	MergeWindow		Mentés másként…
+Quit	MergeWindow		Kilépés
+Edit	MergeWindow		Szerkesztés
+Undo	MergeWindow		Visszavonás
+Cut	MergeWindow		Kivágás
+Copy	MergeWindow		Másolás
+Paste	MergeWindow		Beillesztés
+Find…	MergeWindow		Keresés…
+Options	MergeWindow		Beállítások
+Ignore Whitespace	MergeWindow		Szóközök figyelmen kívül hagyása
+Show Whitespace	MergeWindow		Szóközök megjelenítése
+Show Line Numbers	MergeWindow		Sorszámok megjelenítése
+Show Overview Maps	MergeWindow		Áttekintő térképek megjelenítése
+Filename Filters…	MergeWindow		Fájlnévszűrők…
+Text Filters…	MergeWindow		Szövegszűrők…
+File Comparison	MergeWindow		Fájl-összehasonlítás
+Folder Comparison	MergeWindow		Mappa-összehasonlítás
+Home	MergeWindow		Kezdőlap
+File:	MergeFileView		Fájl:
+File Comparison	MergeFileView		Fájl-összehasonlítás
+Folder:	MergeFolderView		Mappa:
+Find	MergeWindow		Keresés
+Find:	FindHelpers		Keresés:
+Previous difference	MergeWindow		Előző különbség
+Next difference	MergeWindow		Következő különbség
+Copy to Left	MergeWindow		Másolás balra
+Copy to Right	MergeWindow		Másolás jobbra
+Swap Panes	MergeWindow		Panelek felcserélése

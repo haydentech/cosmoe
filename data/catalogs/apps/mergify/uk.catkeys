@@ -1,0 +1,35 @@
+1	ukrainian	x-vnd.Cosmoe-Mergify	3073187874
+Mergify	System name		Mergify
+File	MergeWindow		Файл
+New File Comparison…	MergeWindow		Нове порівняння файлів…
+New Folder Comparison…	MergeWindow		Нове порівняння папок…
+Open…	MergeWindow		Відкрити…
+Save	MergeWindow		Зберегти
+Save As…	MergeWindow		Зберегти як…
+Quit	MergeWindow		Вихід
+Edit	MergeWindow		Правка
+Undo	MergeWindow		Скасувати
+Cut	MergeWindow		Вирізати
+Copy	MergeWindow		Копіювати
+Paste	MergeWindow		Вставити
+Find…	MergeWindow		Знайти…
+Options	MergeWindow		Параметри
+Ignore Whitespace	MergeWindow		Ігнорувати пробіли
+Show Whitespace	MergeWindow		Показувати пробіли
+Show Line Numbers	MergeWindow		Показувати номери рядків
+Show Overview Maps	MergeWindow		Показувати карту огляду
+Filename Filters…	MergeWindow		Фільтри імен файлів…
+Text Filters…	MergeWindow		Текстові фільтри…
+File Comparison	MergeWindow		Порівняння файлів
+Folder Comparison	MergeWindow		Порівняння папок
+Home	MergeWindow		Головна
+File:	MergeFileView		Файл:
+File Comparison	MergeFileView		Порівняння файлів
+Folder:	MergeFolderView		Папка:
+Find	MergeWindow		Знайти
+Find:	FindHelpers		Знайти:
+Previous difference	MergeWindow		Попередня відмінність
+Next difference	MergeWindow		Наступна відмінність
+Copy to Left	MergeWindow		Копіювати ліворуч
+Copy to Right	MergeWindow		Копіювати праворуч
+Swap Panes	MergeWindow		Поміняти панелі

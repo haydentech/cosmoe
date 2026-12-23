@@ -22,7 +22,7 @@ SRCS = \
 	FindHelpers.cpp
 
 RDEFS = Mergify.rdef
-LIBS = be tracker shared columnlistview $(STDCPPLIBS)
+LIBS = be tracker shared columnlistview localestub $(STDCPPLIBS)
 APP_ICON = $(firstword $(RSRCS))
 MAC_BUILD_SUBDIR = cosmoe/src/apps/mergify
 MAC_STAGED_DIRECTORIES = ../../../data:cosmoe/data
@@ -36,5 +36,12 @@ SYSTEM_INCLUDE_PATHS += /boot/system/develop/headers/private/shared
 SYSTEM_INCLUDE_PATHS += /boot/system/develop/headers/private/tracker
 SYSTEM_INCLUDE_PATHS += /boot/system/develop/headers/private/interface
 SYSTEM_INCLUDE_PATHS += .
+
+# 	Specify the codes for languages you are going to support in this
+# 	application. The default "en" one must be provided too. "make catkeys"
+# 	will recreate only the "locales/en.catkeys" file. Use it as a template
+# 	for creating catkeys for other languages. All localization files must be
+# 	placed in the "locales" subdirectory.
+LOCALES = be ca cs da de el en_GB en eo es fi fr fur hr hu id it ja ko lt nb nl pl pt pt_BR ro ru sk sv th tr uk zh_Hans zh_Hant
 
 include $(DEVEL_DIRECTORY)/etc/makefile-engine

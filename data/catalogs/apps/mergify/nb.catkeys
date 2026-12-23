@@ -1,0 +1,35 @@
+1	bokmål, norwegian; norwegian bokmål	x-vnd.Cosmoe-Mergify	3073187874
+Mergify	System name		Mergify
+File	MergeWindow		Fil
+New File Comparison…	MergeWindow		Ny filsammenligning…
+New Folder Comparison…	MergeWindow		Ny mappesammenligning…
+Open…	MergeWindow		Åpne…
+Save	MergeWindow		Lagre
+Save As…	MergeWindow		Lagre som…
+Quit	MergeWindow		Avslutt
+Edit	MergeWindow		Rediger
+Undo	MergeWindow		Angre
+Cut	MergeWindow		Klipp ut
+Copy	MergeWindow		Kopier
+Paste	MergeWindow		Lim inn
+Find…	MergeWindow		Finn…
+Options	MergeWindow		Alternativer
+Ignore Whitespace	MergeWindow		Ignorer mellomrom
+Show Whitespace	MergeWindow		Vis mellomrom
+Show Line Numbers	MergeWindow		Vis linjenumre
+Show Overview Maps	MergeWindow		Vis oversiktskart
+Filename Filters…	MergeWindow		Filnavnfiltre…
+Text Filters…	MergeWindow		Tekstfiltre…
+File Comparison	MergeWindow		Filsammenligning
+Folder Comparison	MergeWindow		Mappesammenligning
+Home	MergeWindow		Hjem
+File:	MergeFileView		Fil:
+File Comparison	MergeFileView		Filsammenligning
+Folder:	MergeFolderView		Mappe:
+Find	MergeWindow		Finn
+Find:	FindHelpers		Finn:
+Previous difference	MergeWindow		Forrige forskjell
+Next difference	MergeWindow		Neste forskjell
+Copy to Left	MergeWindow		Kopier til venstre
+Copy to Right	MergeWindow		Kopier til høyre
+Swap Panes	MergeWindow		Bytt paneler

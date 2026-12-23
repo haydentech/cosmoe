@@ -1,0 +1,35 @@
+1	esperanto	x-vnd.Cosmoe-Mergify	3073187874
+Mergify	System name		Mergify
+File	MergeWindow		Dosiero
+New File Comparison…	MergeWindow		Nova dosiera komparo…
+New Folder Comparison…	MergeWindow		Nova dosieruja komparo…
+Open…	MergeWindow		Malfermi…
+Save	MergeWindow		Konservi
+Save As…	MergeWindow		Konservi kiel…
+Quit	MergeWindow		Eliri
+Edit	MergeWindow		Redakti
+Undo	MergeWindow		Malfari
+Cut	MergeWindow		Eltranĉi
+Copy	MergeWindow		Kopii
+Paste	MergeWindow		Alglui
+Find…	MergeWindow		Serĉi…
+Options	MergeWindow		Agordoj
+Ignore Whitespace	MergeWindow		Ignori spacojn
+Show Whitespace	MergeWindow		Montri spacojn
+Show Line Numbers	MergeWindow		Montri lininumerojn
+Show Overview Maps	MergeWindow		Montri superrigardajn mapojn
+Filename Filters…	MergeWindow		Dosiernomaj filtriloj…
+Text Filters…	MergeWindow		Tekstaj filtriloj…
+File Comparison	MergeWindow		Dosiera komparo
+Folder Comparison	MergeWindow		Dosieruja komparo
+Home	MergeWindow		Hejmo
+File:	MergeFileView		Dosiero:
+File Comparison	MergeFileView		Dosiera komparo
+Folder:	MergeFolderView		Dosierujo:
+Find	MergeWindow		Serĉi
+Find:	FindHelpers		Serĉi:
+Previous difference	MergeWindow		Antaŭa diferenco
+Next difference	MergeWindow		Sekva diferenco
+Copy to Left	MergeWindow		Kopii maldekstren
+Copy to Right	MergeWindow		Kopii dekstren
+Swap Panes	MergeWindow		Interŝanĝi panelojn

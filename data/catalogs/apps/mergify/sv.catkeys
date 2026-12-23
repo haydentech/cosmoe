@@ -1,0 +1,35 @@
+1	swedish	x-vnd.Cosmoe-Mergify	3073187874
+Mergify	System name		Mergify
+File	MergeWindow		Fil
+New File Comparison…	MergeWindow		Ny filjämförelse…
+New Folder Comparison…	MergeWindow		Ny mappjämförelse…
+Open…	MergeWindow		Öppna…
+Save	MergeWindow		Spara
+Save As…	MergeWindow		Spara som…
+Quit	MergeWindow		Avsluta
+Edit	MergeWindow		Redigera
+Undo	MergeWindow		Ångra
+Cut	MergeWindow		Klipp ut
+Copy	MergeWindow		Kopiera
+Paste	MergeWindow		Klistra in
+Find…	MergeWindow		Sök…
+Options	MergeWindow		Alternativ
+Ignore Whitespace	MergeWindow		Ignorera blanksteg
+Show Whitespace	MergeWindow		Visa blanksteg
+Show Line Numbers	MergeWindow		Visa radnummer
+Show Overview Maps	MergeWindow		Visa översiktskartor
+Filename Filters…	MergeWindow		Filnamnsfilter…
+Text Filters…	MergeWindow		Textfilter…
+File Comparison	MergeWindow		Filjämförelse
+Folder Comparison	MergeWindow		Mappjämförelse
+Home	MergeWindow		Hem
+File:	MergeFileView		Fil:
+File Comparison	MergeFileView		Filjämförelse
+Folder:	MergeFolderView		Mapp:
+Find	MergeWindow		Sök
+Find:	FindHelpers		Sök:
+Previous difference	MergeWindow		Föregående skillnad
+Next difference	MergeWindow		Nästa skillnad
+Copy to Left	MergeWindow		Kopiera till vänster
+Copy to Right	MergeWindow		Kopiera till höger
+Swap Panes	MergeWindow		Byt paneler

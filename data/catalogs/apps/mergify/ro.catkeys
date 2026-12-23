@@ -1,0 +1,35 @@
+1	romanian	x-vnd.Cosmoe-Mergify	3073187874
+Mergify	System name		Mergify
+File	MergeWindow		Fișier
+New File Comparison…	MergeWindow		Comparație nouă de fișiere…
+New Folder Comparison…	MergeWindow		Comparație nouă de foldere…
+Open…	MergeWindow		Deschide…
+Save	MergeWindow		Salvează
+Save As…	MergeWindow		Salvează ca…
+Quit	MergeWindow		Ieși
+Edit	MergeWindow		Editează
+Undo	MergeWindow		Anulează
+Cut	MergeWindow		Taie
+Copy	MergeWindow		Copiază
+Paste	MergeWindow		Lipește
+Find…	MergeWindow		Caută…
+Options	MergeWindow		Opțiuni
+Ignore Whitespace	MergeWindow		Ignoră spațiile
+Show Whitespace	MergeWindow		Afișează spațiile
+Show Line Numbers	MergeWindow		Afișează numerele liniilor
+Show Overview Maps	MergeWindow		Afișează hărțile de ansamblu
+Filename Filters…	MergeWindow		Filtre nume de fișiere…
+Text Filters…	MergeWindow		Filtre de text…
+File Comparison	MergeWindow		Comparație de fișiere
+Folder Comparison	MergeWindow		Comparație de foldere
+Home	MergeWindow		Acasă
+File:	MergeFileView		Fișier:
+File Comparison	MergeFileView		Comparație de fișiere
+Folder:	MergeFolderView		Folder:
+Find	MergeWindow		Caută
+Find:	FindHelpers		Caută:
+Previous difference	MergeWindow		Diferența anterioară
+Next difference	MergeWindow		Diferența următoare
+Copy to Left	MergeWindow		Copiază la stânga
+Copy to Right	MergeWindow		Copiază la dreapta
+Swap Panes	MergeWindow		Schimbă panourile

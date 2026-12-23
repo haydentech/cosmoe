@@ -1,0 +1,35 @@
+1	lithuanian	x-vnd.Cosmoe-Mergify	3073187874
+Mergify	System name		Mergify
+File	MergeWindow		Failas
+New File Comparison…	MergeWindow		Naujas failų palyginimas…
+New Folder Comparison…	MergeWindow		Naujas aplankų palyginimas…
+Open…	MergeWindow		Atverti…
+Save	MergeWindow		Įrašyti
+Save As…	MergeWindow		Įrašyti kaip…
+Quit	MergeWindow		Išeiti
+Edit	MergeWindow		Redaguoti
+Undo	MergeWindow		Atšaukti
+Cut	MergeWindow		Iškirpti
+Copy	MergeWindow		Kopijuoti
+Paste	MergeWindow		Įklijuoti
+Find…	MergeWindow		Rasti…
+Options	MergeWindow		Parinktys
+Ignore Whitespace	MergeWindow		Nepaisyti tarpų
+Show Whitespace	MergeWindow		Rodyti tarpus
+Show Line Numbers	MergeWindow		Rodyti eilučių numerius
+Show Overview Maps	MergeWindow		Rodyti apžvalgos žemėlapius
+Filename Filters…	MergeWindow		Failų pavadinimų filtrai…
+Text Filters…	MergeWindow		Teksto filtrai…
+File Comparison	MergeWindow		Failų palyginimas
+Folder Comparison	MergeWindow		Aplankų palyginimas
+Home	MergeWindow		Pradžia
+File:	MergeFileView		Failas:
+File Comparison	MergeFileView		Failų palyginimas
+Folder:	MergeFolderView		Aplankas:
+Find	MergeWindow		Rasti
+Find:	FindHelpers		Rasti:
+Previous difference	MergeWindow		Ankstesnis skirtumas
+Next difference	MergeWindow		Kitas skirtumas
+Copy to Left	MergeWindow		Kopijuoti į kairę
+Copy to Right	MergeWindow		Kopijuoti į dešinę
+Swap Panes	MergeWindow		Sukeisti sritis

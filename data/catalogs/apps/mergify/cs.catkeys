@@ -1,0 +1,35 @@
+1	czech	x-vnd.Cosmoe-Mergify	3073187874
+Mergify	System name		Mergify
+File	MergeWindow		Soubor
+New File Comparison…	MergeWindow		Nové porovnání souborů…
+New Folder Comparison…	MergeWindow		Nové porovnání složek…
+Open…	MergeWindow		Otevřít…
+Save	MergeWindow		Uložit
+Save As…	MergeWindow		Uložit jako…
+Quit	MergeWindow		Ukončit
+Edit	MergeWindow		Upravit
+Undo	MergeWindow		Zpět
+Cut	MergeWindow		Vyjmout
+Copy	MergeWindow		Kopírovat
+Paste	MergeWindow		Vložit
+Find…	MergeWindow		Najít…
+Options	MergeWindow		Možnosti
+Ignore Whitespace	MergeWindow		Ignorovat mezery
+Show Whitespace	MergeWindow		Zobrazit mezery
+Show Line Numbers	MergeWindow		Zobrazit čísla řádků
+Show Overview Maps	MergeWindow		Zobrazit přehledové mapy
+Filename Filters…	MergeWindow		Filtry názvů souborů…
+Text Filters…	MergeWindow		Textové filtry…
+File Comparison	MergeWindow		Porovnání souborů
+Folder Comparison	MergeWindow		Porovnání složek
+Home	MergeWindow		Domů
+File:	MergeFileView		Soubor:
+File Comparison	MergeFileView		Porovnání souborů
+Folder:	MergeFolderView		Složka:
+Find	MergeWindow		Najít
+Find:	FindHelpers		Najít:
+Previous difference	MergeWindow		Předchozí rozdíl
+Next difference	MergeWindow		Další rozdíl
+Copy to Left	MergeWindow		Kopírovat doleva
+Copy to Right	MergeWindow		Kopírovat doprava
+Swap Panes	MergeWindow		Prohodit panely
