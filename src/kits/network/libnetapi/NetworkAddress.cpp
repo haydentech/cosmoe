@@ -1439,8 +1439,8 @@ BNetworkAddress::_ParseLinkAddress(const char* address)
 		address += 3;
 	}
 
+	SetToLinkLevel(linkAddress, length);
 	fHostName = address;
 
-	SetToLinkLevel(linkAddress, length);
 	return B_OK;
 }
