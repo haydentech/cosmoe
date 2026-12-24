@@ -289,6 +289,7 @@ endif
 deskbar_preferences_menu = [
     'Appearance',
 	'Backgrounds',
+	'DataTranslations',
     'DeskbarPreferences',
 	'Keymap',
 	'Locale',

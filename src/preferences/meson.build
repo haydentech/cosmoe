@@ -1,4 +1,5 @@
 subdir('appearance')
+subdir('datatranslations')
 subdir('time')
 
 if is_linux or is_bsd
