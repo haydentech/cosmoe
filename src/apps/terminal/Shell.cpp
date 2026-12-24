@@ -45,6 +45,7 @@
 #include <Catalog.h>
 #include <Entry.h>
 #include <Locale.h>
+#include <LocaleEnvironment.h>
 #include <OS.h>
 #include <Path.h>
 
@@ -566,6 +567,11 @@ Shell::_Spawn(int row, int col, const ShellParameters& parameters)
 		return terminalThread;
 	}
 
+	BString localeEnvironment;
+	BString languageEnvironment;
+	BPrivate::GetLocaleEnvironmentVariables(localeEnvironment,
+		languageEnvironment);
+
 	/* Fork a child process. */
 	fShellInfo.SetProcessID(fork());
 	if (fShellInfo.ProcessID() < 0) {
@@ -676,6 +682,12 @@ Shell::_Spawn(int row, int col, const ShellParameters& parameters)
 		/* pty open and set termios successful. */
 		handshake.status = PTY_OK;
 		send_handshake_message(terminalThread, handshake);
+
+		/*
+		 * Use the saved Cosmoe locale for the shell.
+		 */
+		BPrivate::ApplyLocaleEnvironment(localeEnvironment,
+			languageEnvironment);
 
 		/*
 		 * setenv TERM and TTY.

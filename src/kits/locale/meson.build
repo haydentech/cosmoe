@@ -14,6 +14,7 @@ srcs_locale = [
     'InitLocaleKit.cpp',
     'Language.cpp',
     'Locale.cpp',
+    'LocaleEnvironment.cpp',
     'LocaleRoster.cpp',
     'LocaleRosterData.cpp',
     'MutableLocaleRoster.cpp',

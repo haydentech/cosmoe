@@ -487,15 +487,45 @@ LocaleRosterData::_CleanupCatalogAddOns()
 status_t
 LocaleRosterData::_LoadLocaleSettings()
 {
-	BString systemLocale = get_system_locale();
-	BString preferredLanguage = language_from_locale(systemLocale);
+	BPath path;
+	BFile file;
+	BMessage settings;
+	status_t status = find_directory(B_USER_SETTINGS_DIRECTORY, &path);
+	if (status == B_OK) {
+		path.Append("Locale settings");
+		status = file.SetTo(path.Path(), B_READ_ONLY);
+	}
+	if (status == B_OK)
+		status = settings.Unflatten(&file);
 
-	fPreferredLanguages.MakeEmpty();
-	fPreferredLanguages.AddString(kLanguageField, preferredLanguage);
-	BLanguage defaultLanguage(preferredLanguage.String());
-	fDefaultLocale.SetLanguage(defaultLanguage);
-	BFormattingConventions conventions(systemLocale.String());
-	fDefaultLocale.SetFormattingConventions(conventions);
+	if (status == B_OK) {
+		_SetPreferredLanguages(&settings);
+
+		BString conventionsID;
+		if (settings.FindString("conventions", &conventionsID) == B_OK) {
+			BFormattingConventions conventions(&settings);
+			_SetDefaultFormattingConventions(conventions);
+		} else {
+			BString systemLocale = get_system_locale();
+			_SetDefaultFormattingConventions(
+				BFormattingConventions(systemLocale.String()));
+		}
+
+		bool translate = true;
+		if (settings.FindBool(kTranslateFilesystemField, &translate) == B_OK)
+			_SetFilesystemTranslationPreferred(translate);
+
+		return B_OK;
+	}
+
+	// No usable settings file: fall back to the system locale.
+	BString systemLocale = get_system_locale();
+	BMessage languages;
+	languages.AddString(kLanguageField, language_from_locale(systemLocale));
+	_SetPreferredLanguages(&languages);
+	_SetDefaultFormattingConventions(
+		BFormattingConventions(systemLocale.String()));
+	_SetFilesystemTranslationPreferred(true);
 
 	return B_OK;
 }
@@ -545,6 +575,11 @@ LocaleRosterData::_SaveLocaleSettings()
 	BPath path;
 	if (status == B_OK)
 		status = find_directory(B_USER_SETTINGS_DIRECTORY, &path);
+	if (status == B_OK) {
+		status = create_directory(path.Path(), 0755);
+		if (status == B_FILE_EXISTS)
+			status = B_OK;
+	}
 
 	BFile file;
 	if (status == B_OK) {

@@ -25,7 +25,9 @@
 #include <Bitmap.h>
 #include <Catalog.h>
 #include <ControlLook.h>
+#include <LocaleEnvironment.h>
 #include <Mime.h>
+#include <String.h>
 
 #include "BitmapMenuItem.h"
 #include "IconLoader.h"
@@ -414,6 +416,72 @@ TLinuxAppsMenu::_Build()
 }
 
 
+static void
+set_launch_environment(GAppLaunchContext* context, const BString& locale,
+	const BString& language)
+{
+	for (const char* const* variable
+			= BPrivate::kLocaleEnvironmentUnsetVariables;
+		*variable != NULL; variable++) {
+		g_app_launch_context_unsetenv(context, *variable);
+	}
+
+	if (locale.Length() > 0)
+		g_app_launch_context_setenv(context, "LANG", locale.String());
+	if (language.Length() > 0)
+		g_app_launch_context_setenv(context, "LANGUAGE", language.String());
+	else
+		g_app_launch_context_unsetenv(context, "LANGUAGE");
+}
+
+
+static void
+update_dbus_activation_environment(const BString& locale,
+	const BString& language)
+{
+	GError* error = NULL;
+	GDBusConnection* connection = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL,
+		&error);
+	if (connection == NULL) {
+		if (error != NULL) {
+			fprintf(stderr, "Deskbar: can't connect to session bus: %s\n",
+				error->message);
+			g_error_free(error);
+		}
+		return;
+	}
+
+	// The bus has no way to unset variables, so LC_ALL is set too. It
+	// overrides any stale LC_* variable in the activation environment.
+	GVariantBuilder builder;
+	g_variant_builder_init(&builder, G_VARIANT_TYPE("a{ss}"));
+	if (locale.Length() > 0) {
+		g_variant_builder_add(&builder, "{ss}", "LANG", locale.String());
+		g_variant_builder_add(&builder, "{ss}", "LC_ALL", locale.String());
+	}
+	if (language.Length() > 0)
+		g_variant_builder_add(&builder, "{ss}", "LANGUAGE", language.String());
+	else
+		g_variant_builder_add(&builder, "{ss}", "LANGUAGE", "");
+
+	GVariant* reply = g_dbus_connection_call_sync(connection,
+		"org.freedesktop.DBus", "/org/freedesktop/DBus",
+		"org.freedesktop.DBus", "UpdateActivationEnvironment",
+		g_variant_new("(a{ss})", &builder), NULL, G_DBUS_CALL_FLAGS_NONE, -1,
+		NULL, &error);
+	if (reply != NULL)
+		g_variant_unref(reply);
+	if (error != NULL) {
+		fprintf(stderr,
+			"Deskbar: can't update D-Bus activation environment: %s\n",
+			error->message);
+		g_error_free(error);
+	}
+
+	g_object_unref(connection);
+}
+
+
 void
 TLinuxAppsMenu::LaunchLinuxApp(const char* desktopFile)
 {
@@ -426,7 +494,12 @@ TLinuxAppsMenu::LaunchLinuxApp(const char* desktopFile)
 		return;
 	}
 
+	BString locale;
+	BString language;
+	BPrivate::GetLocaleEnvironmentVariables(locale, language);
+
 	GAppLaunchContext* context = g_app_launch_context_new();
+	set_launch_environment(context, locale, language);
 	g_app_launch_context_unsetenv(context, "COSMOE_ROSTER_LAUNCH");
 	const char* appDir = getenv("APPDIR");
 	const char* bundleVariables[] = { "FONTCONFIG_FILE", "TRANSLATORS",
@@ -435,6 +508,8 @@ TLinuxAppsMenu::LaunchLinuxApp(const char* desktopFile)
 		if (points_into(getenv(variable), appDir))
 			g_app_launch_context_unsetenv(context, variable);
 	}
+
+	update_dbus_activation_environment(locale, language);
 
 	GError* error = NULL;
 	if (!g_app_info_launch(G_APP_INFO(info), NULL, context, &error)) {

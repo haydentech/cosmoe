@@ -6,5 +6,6 @@ if is_linux or is_bsd
 	subdir('tracker')
 	subdir('deskbar')
 	subdir('keymap')
+    subdir('locale')
 	subdir('network')
 endif

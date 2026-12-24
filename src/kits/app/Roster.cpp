@@ -60,6 +60,7 @@
 
 #include <AppMisc.h>
 #include <DesktopLink.h>
+#include <LocaleEnvironment.h>
 #include <MessengerPrivate.h>
 #include <PortLink.h>
 #include <RosterPrivate.h>
@@ -1194,6 +1195,11 @@ points_into(const char* path, const char* directory)
 static team_id
 open_with_desktop(const char* target)
 {
+	BString localeEnvironment;
+	BString languageEnvironment;
+	BPrivate::GetLocaleEnvironmentVariables(localeEnvironment,
+		languageEnvironment);
+
 	int pipeFDs[2];
 	if (pipe(pipeFDs) != 0)
 		return -1;
@@ -1220,6 +1226,8 @@ open_with_desktop(const char* target)
 		pid_t grandchild = fork();
 		if (grandchild == 0) {
 			close(pipeFDs[1]);
+			BPrivate::ApplyLocaleEnvironment(localeEnvironment,
+				languageEnvironment);
 			execlp("xdg-open", "xdg-open", target, (char*)NULL);
 			_exit(127);
 		}
@@ -1248,6 +1256,11 @@ open_with_desktop(const char* target)
 static team_id
 spawn_detached_app(const char* path, char* const argv[])
 {
+	BString localeEnvironment;
+	BString languageEnvironment;
+	BPrivate::GetLocaleEnvironmentVariables(localeEnvironment,
+		languageEnvironment);
+
 	int pipeFDs[2];
 	if (pipe(pipeFDs) != 0)
 		return -1;
@@ -1264,6 +1277,8 @@ spawn_detached_app(const char* path, char* const argv[])
 		pid_t grandchild = fork();
 		if (grandchild == 0) {
 			close(pipeFDs[1]);
+			BPrivate::ApplyLocaleEnvironment(localeEnvironment,
+				languageEnvironment);
 			setenv(kRosterLaunchEnvVar, "1", 1);
 			execv(path, argv);
 			_exit(1);
@@ -2076,6 +2091,30 @@ BRoster::Broadcast(BMessage* message) const
 status_t
 BRoster::Broadcast(BMessage* message, BMessenger replyTo) const
 {
+	if (message == NULL)
+		return B_BAD_VALUE;
+
+#ifdef __linux__
+	// Every BApplication registers its messenger. Send the message to all
+	// of them, including this app.
+	const int32 kMaxTeams = 1024;
+	team_id teams[kMaxTeams];
+	int32 count = BPrivate::GetRemoteAppTeams(teams, kMaxTeams);
+	for (int32 i = 0; i < count; i++) {
+		app_info info;
+		if (BPrivate::FindRemoteAppMessenger(NULL, teams[i], &info) != B_OK)
+			continue;
+
+		BMessenger messenger;
+		BMessenger::Private(messenger).SetTo(info.team, info.port,
+			B_PREFERRED_TOKEN);
+		if (!messenger.IsValid())
+			continue;
+
+		messenger.SendMessage(message, replyTo);
+	}
+#endif
+
 	return B_OK;
 }
 
