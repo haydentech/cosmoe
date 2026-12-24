@@ -26,6 +26,7 @@
 #include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
+#include <limits>
 
 #define kprintf printf
 #define panic printf
@@ -39,12 +40,15 @@
 
 #define DEBUG
 
-#define PORT_MAX_MESSAGE_SIZE 49152
+#define PORT_INLINE_MESSAGE_SIZE 256
 
 typedef struct port_message {
 	int32		code;
-	char		buffer_chain[PORT_MAX_MESSAGE_SIZE];
+	void*		buffer;
 	size_t		size;
+	void*		heap_buffer;
+	size_t		heap_capacity;
+	char		inline_buffer[PORT_INLINE_MESSAGE_SIZE];
 } port_message;
 
 typedef struct Port {
@@ -211,9 +215,9 @@ dump_port_info(int argc, char** argv)
 static void
 put_port_msg(port_message *msg)
 {
-	msg->buffer_chain[0] = '\0';
 	msg->code = 0;
 	msg->size = 0;
+	msg->buffer = msg->inline_buffer;
 }
 
 
@@ -452,9 +456,11 @@ create_port(int32 queueLength, const char* name)
 			port_message* p = (port_message*)sPorts[i].queue_buffer;
 			for (int j = 0; j < queueLength; j++)
 			{
-				p[j].buffer_chain[0] = '\0';
 				p[j].code = 0;
 				p[j].size = 0;
+				p[j].heap_buffer = NULL;
+				p[j].heap_capacity = 0;
+				p[j].buffer = p[j].inline_buffer;
 			}
 
 			returnValue = sPorts[i].id;
@@ -571,16 +577,24 @@ delete_port(port_id id)
 
 	sPorts[slot].lock = -1;
 
-	// free the queue
-	// Not necessary on Cosmoe since allocation is static
+	// free queued message payloads and the queue
+	port_message* msg_queue = (port_message*)sPorts[slot].queue_buffer;
+	if (msg_queue != NULL) {
+		for (int i = 0; i < sPorts[slot].original_capacity; i++) {
+			put_port_msg(&msg_queue[i]);
+			free(msg_queue[i].heap_buffer);
+			msg_queue[i].heap_buffer = NULL;
+			msg_queue[i].heap_capacity = 0;
+		}
+		free(msg_queue);
+		sPorts[slot].queue_buffer = NULL;
+	}
 
 	// release the threads that were blocking on this port by deleting the sem
 	// read_port() will see the B_BAD_SEM_ID acq_sem() return value, and act accordingly
 	delete_sem(portSem);
 	delete_sem(readSem);
 	delete_sem(writeSem);
-
-	free(sPorts[slot].queue_buffer);
 
 	return B_OK;
 }
@@ -933,8 +947,6 @@ read_port_etc(port_id id, int32* _code, void* buffer, size_t bufferSize,
 
 	cachedSem = sPorts[slot].write_sem;
 
-	RELEASE_PORT_LOCK(sPorts[slot]);
-
 	// check output buffer size
 	size = min_c(bufferSize, msg->size);
 
@@ -943,9 +955,11 @@ read_port_etc(port_id id, int32* _code, void* buffer, size_t bufferSize,
 		*_code = msg->code;
 	if (size > 0) {
 		if (buffer)
-			memcpy(buffer, msg->buffer_chain, size);
+			memcpy(buffer, msg->buffer, size);
 	}
 	put_port_msg(msg);
+
+	RELEASE_PORT_LOCK(sPorts[slot]);
 
 	// make one spot in queue available again for write
 	release_sem(cachedSem);
@@ -975,10 +989,9 @@ write_port_etc(port_id id, int32 msgCode, const void* buffer,
 
 	if (!sPortsActive)
 		port_init();
-
 	if (!sPortsActive || id < 0)
 		return B_BAD_PORT_ID;
-	if (bufferSize > PORT_MAX_MESSAGE_SIZE)
+	if (bufferSize > (size_t)std::numeric_limits<ssize_t>::max())
 		return B_BAD_VALUE;
 
 	// mask irrelevant flags (for acquire_sem() usage)
@@ -1021,7 +1034,10 @@ write_port_etc(port_id id, int32 msgCode, const void* buffer,
 
 	// Validate buffer parameter
 	if (buffer == NULL && bufferSize > 0)
+	{
+		release_sem(cachedSem);
 		return B_BAD_VALUE;
+	}
 
 	// Grab lock before accessing port fields
 	GRAB_PORT_LOCK(sPorts[slot]);
@@ -1048,8 +1064,28 @@ write_port_etc(port_id id, int32 msgCode, const void* buffer,
 
 	message->code = msgCode;
 	message->size = bufferSize;
-	if (bufferSize > 0)
-		memcpy(message->buffer_chain, buffer, bufferSize);
+	if (bufferSize > 0) {
+		if (bufferSize <= PORT_INLINE_MESSAGE_SIZE) {
+			message->buffer = message->inline_buffer;
+		} else {
+			if (message->heap_capacity < bufferSize) {
+				void* heapBuffer = realloc(message->heap_buffer, bufferSize);
+				if (heapBuffer == NULL) {
+					message->size = 0;
+					message->code = 0;
+					RELEASE_PORT_LOCK(sPorts[slot]);
+					release_sem(cachedSem);
+					return B_NO_MEMORY;
+				}
+				message->heap_buffer = heapBuffer;
+				message->heap_capacity = bufferSize;
+			}
+			message->buffer = message->heap_buffer;
+		}
+		memcpy(message->buffer, buffer, bufferSize);
+	} else {
+		message->buffer = message->inline_buffer;
+	}
 	sPorts[slot].head = (sPorts[slot].head + 1) % sPorts[slot].original_capacity;
 
 	// list_add_item not necessary, already done in Cosmoe

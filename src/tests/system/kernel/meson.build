@@ -19,6 +19,7 @@ kernel_tests_cpp = [
   'lock_node_test',
   'path_resolution_test',
   'port_buffer_size_test',
+  'port_large_message_test',
   'port_close_test_1',
   'port_close_test_2',
   'port_delete_test',
