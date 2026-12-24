@@ -16,7 +16,7 @@ endif
 shared_library(
   'netservices2kittest',
   srcs_netservices2_test,
-  include_directories: [common_inc, cppunit_inc],
+  include_directories: [common_inc, cppunit_inc, '..'],
   dependencies: [dep_libroot, dep_betest],
   link_with: [lib_libbe, lib_libnetapi, lib_libnetservices2],
   name_prefix: '',  # Don't add 'lib' prefix

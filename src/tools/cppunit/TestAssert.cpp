@@ -86,7 +86,6 @@ std::string DecodeResult(status_t result) {
 		case B_PARTITION_TOO_SMALL: return "B_PARTITION_TOO_SMALL";
 		case B_PARTIAL_READ: return "B_PARTIAL_READ";
 		case B_PARTIAL_WRITE: return "B_PARTIAL_WRITE";
-		case B_POSIX_ENOMEM: return "B_POSIX_ENOMEM";
 		case E2BIG: return "E2BIG";
 		case ECHILD: return "ECHILD";
 		case EDEADLK: return "EDEADLK";
@@ -100,13 +99,13 @@ std::string DecodeResult(status_t result) {
 		case ENXIO: return "ENXIO";
 		case ESPIPE: return "ESPIPE";
 		case ESRCH: return "ESRCH";
-		case EFPOS: return "EFPOS";
-		case ESIGPARM: return "ESIGPARM";
 		case EDOM: return "EDOM";
 		case ERANGE: return "ERANGE";
 		case EPROTOTYPE: return "EPROTOTYPE";
 		case EPROTONOSUPPORT: return "EPROTONOSUPPORT";
+#ifdef EPFNOSUPPORT
 		case EPFNOSUPPORT: return "EPFNOSUPPORT";
+#endif
 		case EAFNOSUPPORT: return "EAFNOSUPPORT";
 		case EADDRINUSE: return "EADDRINUSE";
 		case EADDRNOTAVAIL: return "EADDRNOTAVAIL";
@@ -117,7 +116,9 @@ std::string DecodeResult(status_t result) {
 		case ECONNRESET: return "ECONNRESET";
 		case EISCONN: return "EISCONN";
 		case ENOTCONN: return "ENOTCONN";
+#ifdef ESHUTDOWN
 		case ESHUTDOWN: return "ESHUTDOWN";
+#endif
 		case ECONNREFUSED: return "ECONNREFUSED";
 		case EHOSTUNREACH: return "EHOSTUNREACH";
 		case ENOPROTOOPT: return "ENOPROTOOPT";
@@ -126,30 +127,38 @@ std::string DecodeResult(status_t result) {
 		case EALREADY: return "EALREADY";
 		case EILSEQ: return "EILSEQ";
 		case ENOMSG: return "ENOMSG";
+#ifdef ESTALE
 		case ESTALE: return "ESTALE";
+#endif
 		case EOVERFLOW: return "EOVERFLOW";
 		case EMSGSIZE: return "EMSGSIZE";
 		case EOPNOTSUPP: return "EOPNOTSUPP";
 		case ENOTSOCK: return "ENOTSOCK";
+#ifdef EHOSTDOWN
 		case EHOSTDOWN: return "EHOSTDOWN";
+#endif
 		case EBADMSG: return "EBADMSG";
 		case ECANCELED: return "ECANCELED";
 		case EDESTADDRREQ: return "EDESTADDRREQ";
+#ifdef EDQUOT
 		case EDQUOT: return "EDQUOT";
+#endif
 		case EIDRM: return "EIDRM";
+#ifdef EMULTIHOP
 		case EMULTIHOP: return "EMULTIHOP";
+#endif
 		case ENODATA: return "ENODATA";
 		case ENOLINK: return "ENOLINK";
 		case ENOSR: return "ENOSR";
 		case ENOSTR: return "ENOSTR";
-		case ENOTSUP: return "ENOTSUP";
 		case EPROTO: return "EPROTO";
 		case ETIME: return "ETIME";
 		case ETXTBSY: return "ETXTBSY";
-		case ENOATTR: return "ENOATTR";
 		case ENOTRECOVERABLE: return "ENOTRECOVERABLE";
 		case EOWNERDEAD: return "EOWNERDEAD";
+#ifdef ESOCKTNOSUPPORT
 		case ESOCKTNOSUPPORT: return "ESOCKTNOSUPPORT";
+#endif
 		case B_STREAM_NOT_FOUND: return "B_STREAM_NOT_FOUND";
 		case B_SERVER_NOT_FOUND: return "B_SERVER_NOT_FOUND";
 		case B_RESOURCE_NOT_FOUND: return "B_RESOURCE_NOT_FOUND";
