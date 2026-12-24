@@ -103,6 +103,7 @@ Deskbar, and a display-manager session entry.
 %files devel
 %exclude %{_sysconfdir}/macos-bundle.sh
 %{_sysconfdir}/makefile-engine
+%{_sysconfdir}/cosmoe-appimage.sh
 %{_includedir}/
 %{_libdir}/*.a
 %{_bindir}/addattr

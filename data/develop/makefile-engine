@@ -18,12 +18,37 @@ else
 	CPU = $(MACHINE)
 endif
 
+# Directory holding the helper scripts installed next to this file.
+MAKEFILE_ENGINE_DIR := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
+
 # macOS-specific configuration
 ifeq ($(UNAME_S), Darwin)
 	# Add Homebrew ICU path to PKG_CONFIG_PATH for macOS
 	export PKG_CONFIG_PATH := /opt/homebrew/opt/icu4c/lib/pkgconfig:$(PKG_CONFIG_PATH)
-	MAKEFILE_ENGINE_DIR := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 	MACOS_BUNDLE_SCRIPT ?= $(MAKEFILE_ENGINE_DIR)macos-bundle.sh
+endif
+
+# The AppImage packer is shared with other build systems.
+COSMOE_APPIMAGE_SCRIPT ?= $(MAKEFILE_ENGINE_DIR)cosmoe-appimage.sh
+
+# Target platform selection.
+#
+# A plain `make` builds for the machine running it.  `make windows`
+# cross-builds the app for Windows with MinGW-w64, mirroring the `make windows`
+# target that cross-builds Cosmoe itself.  Setting COSMOE_TARGET_OS=windows does
+# the same thing; the `windows` goal below only sets it.
+COSMOE_TARGET_OS ?= host
+ifeq ($(filter windows,$(MAKECMDGOALS)),windows)
+	COSMOE_TARGET_OS := windows
+endif
+ifeq ($(filter windows,$(COSMOE_TARGET_OS)),windows)
+	COSMOE_WINDOWS_TARGET := 1
+endif
+
+ifeq ($(COSMOE_WINDOWS_TARGET),1)
+	ifeq ($(UNAME_S), Darwin)
+		$(error Cross-building for Windows requires Linux or WSL; macOS is not supported)
+	endif
 endif
 
 # Set up defaults.
@@ -50,8 +75,22 @@ ifneq ($(findstring @,$(COSMOE_INSTALL_ROOT_DEFAULT)),)
 	COSMOE_INSTALL_ROOT_DEFAULT := /usr/local
 endif
 COSMOE_INSTALL_ROOT ?= $(if $(PREFIX),$(PREFIX),$(COSMOE_INSTALL_ROOT_DEFAULT))
-COSMOE_INCLUDE_ROOT := $(COSMOE_INSTALL_ROOT)/include
-COSMOE_LIB_ROOT := $(COSMOE_INSTALL_ROOT)/lib
+
+# Headers and import libraries of the Windows target.  A cross build installs
+# nothing, so point these at the two halves of a Cosmoe Windows build tree
+# (COSMOE_WINDOWS_INCLUDE_ROOT=<cosmoe>/headers,
+#  COSMOE_WINDOWS_LIB_ROOT=<cosmoe>/builddir-windows-mingw) or at a staged
+# Windows SDK.  They default to the install root.
+COSMOE_WINDOWS_INCLUDE_ROOT ?= $(COSMOE_INSTALL_ROOT)/include
+COSMOE_WINDOWS_LIB_ROOT ?= $(COSMOE_INSTALL_ROOT)/lib
+
+ifeq ($(COSMOE_WINDOWS_TARGET),1)
+	COSMOE_INCLUDE_ROOT := $(COSMOE_WINDOWS_INCLUDE_ROOT)
+	COSMOE_LIB_ROOT := $(COSMOE_WINDOWS_LIB_ROOT)
+else
+	COSMOE_INCLUDE_ROOT := $(COSMOE_INSTALL_ROOT)/include
+	COSMOE_LIB_ROOT := $(COSMOE_INSTALL_ROOT)/lib
+endif
 DEFAULT_INSTALL_DIR := $(if $(filter STATIC SHARED,$(strip $(TYPE))),$(COSMOE_LIB_ROOT),$(COSMOE_INSTALL_ROOT)/bin)
 EFFECTIVE_INSTALL_DIR := $(if $(INSTALL_DIR),$(INSTALL_DIR),$(DEFAULT_INSTALL_DIR))
 
@@ -61,13 +100,46 @@ EFFECTIVE_INSTALL_DIR := $(if $(INSTALL_DIR),$(INSTALL_DIR),$(DEFAULT_INSTALL_DI
 MIMESET	:= mimeset
 RESCOMP	:= rc
 VICN2ICNS := vicn2icns
+
+# Windows cross toolchain.  A Meson cross file -- the same cross-mingw.ini or
+# cross-mxe.ini that `make windows` uses for Cosmoe -- names the exact tools.
+# Without one, WINDOWS_CROSS_PREFIX is used.
+WINDOWS_CROSS_PREFIX ?= x86_64-w64-mingw32-
+CROSS_FILE_CC :=
+CROSS_FILE_CXX :=
+CROSS_FILE_AR :=
+CROSS_FILE_WINDRES :=
+CROSS_FILE_PKG_CONFIG :=
+ifneq ($(strip $(COSMOE_WINDOWS_CROSS_FILE)),)
+	CROSS_FILE_CC := $(shell sed -n "s/^[[:space:]]*c[[:space:]]*=[[:space:]]*'\(.*\)'[[:space:]]*$$/\1/p" "$(COSMOE_WINDOWS_CROSS_FILE)" | head -n 1)
+	CROSS_FILE_CXX := $(shell sed -n "s/^[[:space:]]*cpp[[:space:]]*=[[:space:]]*'\(.*\)'[[:space:]]*$$/\1/p" "$(COSMOE_WINDOWS_CROSS_FILE)" | head -n 1)
+	CROSS_FILE_AR := $(shell sed -n "s/^[[:space:]]*ar[[:space:]]*=[[:space:]]*'\(.*\)'[[:space:]]*$$/\1/p" "$(COSMOE_WINDOWS_CROSS_FILE)" | head -n 1)
+	CROSS_FILE_WINDRES := $(shell sed -n "s/^[[:space:]]*windres[[:space:]]*=[[:space:]]*'\(.*\)'[[:space:]]*$$/\1/p" "$(COSMOE_WINDOWS_CROSS_FILE)" | head -n 1)
+	CROSS_FILE_PKG_CONFIG := $(shell sed -n "s/^[[:space:]]*pkg-config[[:space:]]*=[[:space:]]*'\(.*\)'[[:space:]]*$$/\1/p" "$(COSMOE_WINDOWS_CROSS_FILE)" | head -n 1)
+	CROSS_FILE_PKG_CONFIG := $(if $(strip $(CROSS_FILE_PKG_CONFIG)),$(CROSS_FILE_PKG_CONFIG),$(shell sed -n "s/^[[:space:]]*pkgconfig[[:space:]]*=[[:space:]]*'\(.*\)'[[:space:]]*$$/\1/p" "$(COSMOE_WINDOWS_CROSS_FILE)" | head -n 1))
+endif
+
+ifeq ($(COSMOE_WINDOWS_TARGET),1)
+	CC := $(if $(strip $(CROSS_FILE_CC)),$(CROSS_FILE_CC),$(WINDOWS_CROSS_PREFIX)gcc)
+	CXX := $(if $(strip $(CROSS_FILE_CXX)),$(CROSS_FILE_CXX),$(WINDOWS_CROSS_PREFIX)g++)
+	AR := $(if $(strip $(CROSS_FILE_AR)),$(CROSS_FILE_AR),$(patsubst %gcc,%ar,$(CC)))
+	OBJCOPY := $(patsubst %gcc,%objcopy,$(CC))
+	WINDRES := $(if $(strip $(CROSS_FILE_WINDRES)),$(CROSS_FILE_WINDRES),$(patsubst %gcc,%windres,$(CC)))
+	# mimeset is a Cosmoe binary: the Windows build's copy cannot run here, and
+	# the Windows target has no MIME database to update.
+	MIMESET := true
+else
 ifeq ($(strip $(CC)),)
 	CC	:= cc
 endif
 ifeq ($(strip $(CXX)),)
 	CXX	:= g++
 endif
+OBJCOPY ?= objcopy
+WINDRES ?= windres
+endif
 C++		:= $(CXX)
+AR		?= ar
 
 # Set up optimization flags.
 ifeq ($(strip $(OPTIMIZE)), FULL)
@@ -111,9 +183,22 @@ endif
 #endif
 #endif
 
+ifeq ($(COSMOE_WINDOWS_TARGET),1)
+	# The Windows toolchain has no mkdepend, so the compiler writes its own
+	# dependency files (the mkdepend rules are skipped further down).
+	CFLAGS += -MMD -MP
+	CXXFLAGS += -MMD -MP
+endif
+
 # Set up the linker & linker flags.
 ifeq ($(origin LD), default)
+ifeq ($(COSMOE_WINDOWS_TARGET),1)
+	# The C++ driver picks the right libstdc++/libgcc for the -static-libgcc
+	# and -static-libstdc++ flags below.
+	LD			:= $(CXX)
+else
 	LD			:= $(CC)
+endif
 endif
 LDFLAGS		+= $(DEBUG)
 
@@ -121,16 +206,23 @@ LDFLAGS		+= $(DEBUG)
 ifeq ($(strip $(TYPE)), SHARED)
 	LDFLAGS += -shared
 	ifeq ($(UNAME_S), Linux)
+	ifneq ($(COSMOE_WINDOWS_TARGET),1)
 		CFLAGS += -fPIC
 		CXXFLAGS += -fPIC
+	endif
 	endif
 endif
 
 # Get the compiler version.
 CC_VER = $(word 1, $(subst -, , $(subst ., , $(shell $(CC) -dumpversion))))
 
-# Set the object directory if it isn't already.
-OBJ_DIR := objects.$(CPU)-$(CC)$(CC_VER)-$(if $(DEBUGGER),debug,release)
+# Set the object directory if it isn't already.  A Windows target gets its own
+# directory so host and cross objects never mix.
+ifeq ($(COSMOE_WINDOWS_TARGET),1)
+	OBJ_DIR := objects.windows-$(CPU)-$(notdir $(CC))$(CC_VER)-$(if $(DEBUGGER),debug,release)
+else
+	OBJ_DIR := objects.$(CPU)-$(CC)$(CC_VER)-$(if $(DEBUGGER),debug,release)
+endif
 
 # Output the binary alongside the objects unless another directory is specified.
 ifeq ($(TARGET_DIR), )
@@ -138,10 +230,14 @@ ifeq ($(TARGET_DIR), )
 endif
 
 # NOTE: make doesn't find the target if its name is enclosed in quotes.
+# Windows executables and DLLs always carry their suffix.
+COSMOE_EXEEXT := $(if $(COSMOE_WINDOWS_TARGET),.exe,)
 ifeq ($(strip $(TYPE)), STATIC)
 	TARGET		:= $(TARGET_DIR)/$(NAME).a
+else ifeq ($(strip $(TYPE)), SHARED)
+	TARGET		:= $(TARGET_DIR)/$(NAME)$(if $(COSMOE_WINDOWS_TARGET),.dll,)
 else
-	TARGET		:= $(TARGET_DIR)/$(NAME)
+	TARGET		:= $(TARGET_DIR)/$(NAME)$(COSMOE_EXEEXT)
 endif
 
 # Psuedo-function for converting a list of source files in SRCS variable to a
@@ -172,6 +268,7 @@ VPATH += $(addprefix :, $(subst  ,:, $(filter-out $($(subst, :, ,$(VPATH))), $(S
 # Add standard Cosmoe system include paths to SYSTEM_INCLUDE_PATHS.
 # Use += to append to any paths already set by the user's Makefile.
 SYSTEM_INCLUDE_PATHS += \
+	$(COSMOE_INCLUDE_ROOT) \
 	$(COSMOE_INCLUDE_ROOT)/config \
 	$(COSMOE_INCLUDE_ROOT)/os \
 	$(COSMOE_INCLUDE_ROOT)/os/app \
@@ -215,6 +312,11 @@ LIBS += cairo pango-1.0 pangocairo-1.0 m
 # Remove libraries that have been folded into libbe in Cosmoe.
 LIBS := $(filter-out shared translation network agg columnlistview media, $(LIBS))
 
+# The Tracker kit is Linux-only, so a Windows build has no libtracker to link.
+ifeq ($(COSMOE_WINDOWS_TARGET),1)
+	LIBS := $(filter-out tracker, $(LIBS))
+endif
+
 # Fix library order for proper linking.
 # Some libraries depend on others and must be linked in the correct order.
 # Dependencies should come AFTER the libraries that use them.
@@ -230,13 +332,22 @@ ifneq ($(filter bnetapi,$(LIBS)),)
 endif
 
 # libstdc++ is a hard requirement - if they didn't bother to include it, add it now.
-ifeq ($(filter stdc++,$(LIBS)),)
+ifeq ($(filter stdc++, $(LIBS)),)
     LIBS += stdc++
+endif
+
+# Under MinGW an explicit -lstdc++ links the DLL import library, defeating
+# -static-libstdc++; the C++ driver used as LD handles it instead.
+ifeq ($(COSMOE_WINDOWS_TARGET),1)
+    LIBS := $(filter-out stdc++, $(LIBS))
 endif
 
 
 # Platform-specific library paths
-ifeq ($(UNAME_S), Darwin)
+ifeq ($(COSMOE_WINDOWS_TARGET),1)
+	# The cross linker finds libbe.dll.a and friends here.
+	LIBPATHS += $(COSMOE_WINDOWS_LIB_ROOT)
+else ifeq ($(UNAME_S), Darwin)
 	# macOS: Add Homebrew library paths
 	LIBPATHS += /opt/homebrew/lib $(COSMOE_LIB_ROOT)
 	LIBS += macmain
@@ -267,6 +378,23 @@ else ifeq ($(UNAME_S), Linux)
 endif
 
 
+
+# Windows: Cosmoe's public headers pull in cairo and pango, whose includes and
+# libraries live in the MinGW sysroot rather than the Cosmoe include root.  Ask
+# the cross pkg-config, and fall back to the plain sysroot layout.
+ifeq ($(COSMOE_WINDOWS_TARGET),1)
+	WINDOWS_PKG_CONFIG ?= $(if $(strip $(CROSS_FILE_PKG_CONFIG)),$(CROSS_FILE_PKG_CONFIG),$(WINDOWS_CROSS_PREFIX)pkg-config)
+	ifeq ($(shell command -v "$(WINDOWS_PKG_CONFIG)" >/dev/null 2>&1 && echo yes),yes)
+		WINDOWS_DEP_CFLAGS := $(shell $(WINDOWS_PKG_CONFIG) --cflags cairo pango pangocairo 2>/dev/null)
+		WINDOWS_DEP_LIBS := $(shell $(WINDOWS_PKG_CONFIG) --libs cairo pango pangocairo 2>/dev/null)
+	else
+		WINDOWS_SYSROOT := $(shell $(CC) -print-sysroot 2>/dev/null)
+		WINDOWS_DEP_CFLAGS := $(if $(strip $(WINDOWS_SYSROOT)),-I$(WINDOWS_SYSROOT)/include -I$(WINDOWS_SYSROOT)/include/cairo)
+		WINDOWS_DEP_LIBS := $(if $(strip $(WINDOWS_SYSROOT)),-L$(WINDOWS_SYSROOT)/lib)
+	endif
+	INCLUDES += $(WINDOWS_DEP_CFLAGS)
+	LDFLAGS += $(WINDOWS_DEP_LIBS)
+endif
 
 # Add the -L prefix to all of the library paths.
 LINK_PATHS = $(foreach path, $(SRC_PATHS) $(LIBPATHS), \
@@ -301,7 +429,20 @@ CXXFLAGS += $(COMPILER_FLAGS)
 LDFLAGS += $(LINKER_FLAGS)
 
 # Platform-specific linker flags
-ifeq ($(UNAME_S), Darwin)
+ifeq ($(COSMOE_WINDOWS_TARGET),1)
+	# PE has no rpath, so the DLLs must sit next to the .exe or be on PATH.
+	# These are the flags the Cosmoe build uses for its own Windows apps.
+	LDFLAGS += -Wl,--disable-stdcall-fixup -Wl,--enable-auto-import \
+		-Wl,--enable-runtime-pseudo-reloc -Wl,--no-insert-timestamp \
+		-static-libgcc -static-libstdc++ -lmsvcrt
+	ifeq ($(strip $(TYPE)), APP)
+		LDFLAGS += -mwindows
+	endif
+	ifeq ($(strip $(TYPE)), SHARED)
+		LDFLAGS += -Wl,--export-all-symbols
+		LDFLAGS += -Wl,--out-implib,$(TARGET_DIR)/lib$(NAME).dll.a
+	endif
+else ifeq ($(UNAME_S), Darwin)
 	# macOS: Add rpath for finding libraries at runtime
 	LDFLAGS += -Wl,-rpath,$(COSMOE_LIB_ROOT) -Wl,-rpath,@executable_path
 	LDFLAGS += -framework Foundation -framework Cocoa
@@ -318,7 +459,7 @@ endif
 # Use the archiving tools to create an an archive if we're building a static
 # library, otherwise use the linker.
 ifeq ($(strip $(TYPE)), STATIC)
-	BUILD_LINE = ar -cru "$(TARGET)" $(OBJS)
+	BUILD_LINE = $(AR) -cru "$(TARGET)" $(OBJS)
 else
 	BUILD_LINE = $(LD) -o "$@" $(OBJS) $(RSRC_OBJS) $(LDFLAGS)
 endif
@@ -345,6 +486,18 @@ ifeq ($(RDEFS), )
 else
 	RSRCS += $(RDEFS_LIST_TO_RSRCS)
 	RSRC_OBJS := $(call RSRCS_LIST_TO_OBJS,$(RSRCS))
+ifeq ($(COSMOE_WINDOWS_TARGET),1)
+	# Windows shows an app's icon from a PE resource, so the first resource file
+	# is also converted to .ico and compiled with windres, as Cosmoe itself does.
+	VICN2ICO ?= vicn2ico
+	WINDOWS_ICON_RSRC := $(firstword $(RSRCS))
+	WINDOWS_ICON_TOOLS_OK := $(shell command -v "$(VICN2ICO)" >/dev/null 2>&1 && command -v "$(WINDRES)" >/dev/null 2>&1 && echo yes)
+	ifeq ($(WINDOWS_ICON_TOOLS_OK),yes)
+		RSRC_OBJS += $(OBJ_DIR)/$(NAME)_icon.o
+	else
+		$(info makefile-engine: vicn2ico or windres not found; $(NAME) will not have a Windows icon)
+	endif
+endif
 endif
 
 .PRECIOUS: $(RSRCS)
@@ -487,7 +640,9 @@ $(CATKEYS_DIR)::
 $(CATALOGS_DIR):: $(OBJ_DIR)
 	@[ -d $(CATALOGS_DIR) ] || mkdir -p $(CATALOGS_DIR) >/dev/null 2>&1
 
-# Rules to create the dependency files.
+# Rules to create the dependency files.  A Windows target uses the compiler's
+# own -MMD output instead, because mkdepend is a Cosmoe host tool.
+ifneq ($(COSMOE_WINDOWS_TARGET),1)
 $(OBJ_DIR)/%.d : %.c
 	mkdir -p $(OBJ_DIR); \
 	mkdepend $(LOC_INCLUDES) -p .c:$(OBJ_DIR)/%n.o -m -f "$@" $<
@@ -515,6 +670,7 @@ $(OBJ_DIR)/%.d : %.CPP
 $(OBJ_DIR)/%.d : %.CXX
 	mkdir -p $(OBJ_DIR); \
 	mkdepend $(LOC_INCLUDES) -p .CXX:$(OBJ_DIR)/%n.o -m -f "$@" $<
+endif
 
 -include $(DEPENDS)
 
@@ -545,9 +701,15 @@ $(OBJ_DIR)/%.rsrc : %.RDEF
 	cat $< | $(CC) -E $(INCLUDES) $(CFLAGS) - | grep -av '^#' | $(RESCOMP) -I $(dir $<) -o "$@" -
 
 # Rule to convert .rsrc files to .rsrc.o object files.
-# Darwin uses ld -sectcreate to inject the resource payload into a stub object.
-# Linux keeps the existing binary-to-object flow and renames the payload section.
-ifeq ($(UNAME_S), Darwin)
+# Windows compiles them into PE objects with the cross objcopy, Darwin uses
+# ld -sectcreate to inject the payload into a stub object, and other ELF
+# targets (Linux, BSD) use the assembler .incbin directive, which needs no
+# special linker support.
+ifeq ($(COSMOE_WINDOWS_TARGET),1)
+$(OBJ_DIR)/%.rsrc.o : $(OBJ_DIR)/%.rsrc
+	$(OBJCOPY) -I binary -O pe-x86-64 -B i386:x86-64 \
+		--rename-section .data=.cosmoe_rsrc "$<" "$@"
+else ifeq ($(UNAME_S), Darwin)
 $(OBJ_DIR)/%.rsrc.o : $(OBJ_DIR)/%.rsrc
 	@INPUT_ABS=$$(cd $$(dirname "$<") && pwd)/$$(basename "$<"); \
 	OUTPUT_ABS=$$(cd $$(dirname "$@") && pwd)/$$(basename "$@"); \
@@ -559,15 +721,22 @@ $(OBJ_DIR)/%.rsrc.o : $(OBJ_DIR)/%.rsrc
 	rm -f "$$STUB_O"
 else
 $(OBJ_DIR)/%.rsrc.o : $(OBJ_DIR)/%.rsrc
-	@INPUT_DIR=$$(dirname "$<"); \
-	INPUT_FILE=$$(basename "$<"); \
-	OUTPUT_ABS=$$(cd $$(dirname "$@") && pwd)/$$(basename "$@"); \
-	cd "$$INPUT_DIR" && \
-	ld -r -b binary "$$INPUT_FILE" -o "$$OUTPUT_ABS" && \
-	objcopy --rename-section .data=.cosmoe_rsrc "$$OUTPUT_ABS" && \
-	objcopy --add-section .note.GNU-stack=/dev/null \
-		--set-section-flags .note.GNU-stack=noload,readonly \
-		"$$OUTPUT_ABS"
+	@printf '.section .cosmoe_rsrc,"a",@progbits\n.incbin "%s"\n.section .note.GNU-stack,"",@progbits\n' "$<" | \
+		$(CC) -c -x assembler - -o "$@"
+endif
+
+# Windows: embed the app icon, generated from the first .rsrc file.
+ifeq ($(COSMOE_WINDOWS_TARGET),1)
+ifeq ($(WINDOWS_ICON_TOOLS_OK),yes)
+$(OBJ_DIR)/$(NAME).ico : $(WINDOWS_ICON_RSRC)
+	$(VICN2ICO) "$<" "$@"
+
+$(OBJ_DIR)/$(NAME)_icon.rc : $(OBJ_DIR)/$(NAME).ico
+	@printf 'IDI_ICON1 ICON "%s"\n' "$(NAME).ico" > "$@"
+
+$(OBJ_DIR)/$(NAME)_icon.o : $(OBJ_DIR)/$(NAME)_icon.rc $(OBJ_DIR)/$(NAME).ico
+	@cd "$(OBJ_DIR)" && $(WINDRES) "$(NAME)_icon.rc" -o "$(NAME)_icon.o"
+endif
 endif
 
 # Rule to compile localization data catalogs.
@@ -594,6 +763,50 @@ $(OBJ_DIR)/%.o: %.l
 $(OBJ_DIR)/%.o: %.y
 	bison -d -y $<
 	$(CC) -c $(INCLUDES) $(CFLAGS) y.tab.c -o "$@"
+
+# Build this app for Windows with MinGW-w64, the same way `make windows`
+# cross-builds Cosmoe itself.
+.PHONY: windows windows-clean
+windows: default
+
+windows-clean:
+	-rm -rf objects.windows-$(CPU)-*
+	-rm -f "$(TARGET_DIR)/$(NAME).exe"
+
+# Build a Linux AppImage of this app.  The packing logic lives in
+# cosmoe-appimage.sh, which other build systems can call too.
+ifeq ($(UNAME_S), Linux)
+APPIMAGE_WORK_DIR ?= $(OBJ_DIR)/appimage
+APPIMAGE_VERSION ?= 1.0
+APPIMAGE_OUTPUT ?= $(CURDIR)/$(NAME)-$(APPIMAGE_VERSION)-$(CPU).AppImage
+
+.PHONY: appimage
+appimage: default
+	@if [ "$(strip $(TYPE))" != "APP" ]; then \
+	    echo "makefile-engine: appimage is only for APP targets (TYPE is $(strip $(TYPE)))" >&2; \
+	    exit 1; \
+	fi
+	@if [ ! -f "$(COSMOE_APPIMAGE_SCRIPT)" ]; then \
+	    echo "makefile-engine: $(COSMOE_APPIMAGE_SCRIPT) not found" >&2; \
+	    exit 1; \
+	fi
+	sh "$(COSMOE_APPIMAGE_SCRIPT)" \
+	    --name "$(NAME)" \
+	    --mime-sig "$(APP_MIME_SIG)" \
+	    --version "$(APPIMAGE_VERSION)" \
+	    --prefix "$(COSMOE_INSTALL_ROOT)" \
+	    --lib-dir "$(DETECTED_LIBDIR)" \
+	    --work-dir "$(APPIMAGE_WORK_DIR)" \
+	    --output "$(APPIMAGE_OUTPUT)" \
+	    --icon "$(strip $(APP_ICON))" \
+	    --rsrc "$(firstword $(RSRCS))" \
+	    "$(TARGET)"
+else
+.PHONY: appimage
+appimage:
+	@echo "makefile-engine: appimage is only supported on Linux" >&2
+	@exit 1
+endif
 
 # The generic "clean" command. (Deletes everything in the object folder.)
 .PHONY: clean
@@ -671,7 +884,7 @@ endif
 else
 install :: default
 	mkdir -p "$(DESTDIR)$(EFFECTIVE_INSTALL_DIR)"
-	cp $(TARGET) "$(DESTDIR)$(EFFECTIVE_INSTALL_DIR)"/$(NAME)
+	cp $(TARGET) "$(DESTDIR)$(EFFECTIVE_INSTALL_DIR)"/$(NAME)$(COSMOE_EXEEXT)
 endif
 
 # Set the catalog installation directory if it isn't already.

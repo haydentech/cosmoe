@@ -181,5 +181,20 @@ windows-mingw-clean:
 	rm -rf $(WINDOWS_MINGW_OUTPUT)
 	@echo "MinGW build directory and $(WINDOWS_MINGW_OUTPUT) directory removed"
 
+# Stage a Windows development tree (headers, import libraries and the
+# makefile-engine) so apps in other directories can be cross-built with their
+# own `make windows`.  Meson's install step is enough: none of it runs on the
+# target.
+WINDOWS_SDK_DIR := sdk-windows
+
+windows-mingw-sdk: windows-mingw
+	rm -rf $(CURDIR)/$(WINDOWS_SDK_DIR)
+	DESTDIR=$(CURDIR)/$(WINDOWS_SDK_DIR) meson install -C $(WINDOWS_MINGW_BUILDDIR) --no-rebuild
+	@echo "Windows development tree staged in $(WINDOWS_SDK_DIR)/usr/local"
+	@echo "Cross-build an app with: make windows COSMOE_INSTALL_ROOT=$(CURDIR)/$(WINDOWS_SDK_DIR)/usr/local COSMOE_WINDOWS_CROSS_FILE=$(CURDIR)/$(WINDOWS_MINGW_CROSS_FILE)"
+
+windows-mingw-sdk-clean:
+	rm -rf $(WINDOWS_SDK_DIR)
+
 .PHONY: build configure install clean distclean deb rpm image windows windows-clean \
-	windows-mingw windows-mingw-clean
+	windows-mingw windows-mingw-clean windows-mingw-sdk windows-mingw-sdk-clean

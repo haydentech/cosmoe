@@ -1,4 +1,5 @@
 etc/makefile-engine
+etc/cosmoe-appimage.sh
 usr/include/
 usr/lib/*/*.a
 usr/bin/addattr

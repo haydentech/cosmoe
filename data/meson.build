@@ -13,6 +13,12 @@ install_data(
 	install_dir : get_option('sysconfdir'),
 )
 
+install_data(
+	'develop/cosmoe-appimage.sh',
+	install_dir : get_option('sysconfdir'),
+	install_mode : 'rwxr-xr-x',
+)
+
 # These scripts run on the machine doing the install, so they get the
 # build-machine tools rather than the target binaries.  They need absolute
 # paths: install scripts do not run from the build directory.
