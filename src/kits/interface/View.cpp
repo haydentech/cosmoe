@@ -5493,11 +5493,17 @@ BView::EndLineArray()
 	BRect* updateRect = fCurrentUpdateRect.IsValid() ? &fCurrentUpdateRect : NULL;
 	CairoContext cr(fOwner->fBackingSurface, fState, &fLocalClipping, &fBounds, &windowViewRect, false, _DisplayScaleFactor(fOwner), updateRect);
 
+	// In B_OP_ALPHA each line's colour carries its own alpha, as on Haiku,
+	// where the array sets it as the high colour; faint streaks came out opaque.
+	// Other modes draw it opaque (a {r, g, b} colour has alpha 0).
+	const bool forceOpaque = fState->drawing_mode != B_OP_ALPHA;
 	for (uint32 i = 0; i < fCommArray->count; i++) {
-		cairo_set_source_rgb(cr,
-			rgb_to_cairo_color(fCommArray->array[i].color.red),
-			rgb_to_cairo_color(fCommArray->array[i].color.green),
-			rgb_to_cairo_color(fCommArray->array[i].color.blue));
+		const rgb_color& color = fCommArray->array[i].color;
+		cairo_set_source_rgba(cr,
+			rgb_to_cairo_color(color.red),
+			rgb_to_cairo_color(color.green),
+			rgb_to_cairo_color(color.blue),
+			rgb_to_cairo_color(forceOpaque ? 255 : color.alpha));
 
 		BPoint start = fCommArray->array[i].startPoint;
 		BPoint end = fCommArray->array[i].endPoint;
