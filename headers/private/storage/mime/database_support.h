@@ -78,6 +78,10 @@ extern const status_t kMimeGuessFailureError;
 DatabaseLocation* default_database_location();
 Database* default_database();
 
+// Whether an application's meta MIME entry already has the attributes that
+// create_app_meta_mime() writes.
+bool is_app_meta_mime_complete(const char* signature, const entry_ref& entry);
+
 // Called by BMimeType to get properly formatted icon data ready
 // to be shipped off to SetIcon*() and written to the database
 status_t get_icon_data(const BBitmap* icon, icon_size size, void** data,

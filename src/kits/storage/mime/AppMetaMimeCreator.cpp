@@ -118,24 +118,32 @@ AppMetaMimeCreator::Do(const entry_ref& entry, bool* _entryIsDir)
 	// Vector Icon
 	if (status == B_OK
 		&& (fForce || typeNode.GetAttrInfo(kIconAttr, &info) != B_OK)) {
-		uint8* data = NULL;
-		size_t size = 0;
-		if (appInfo.GetIcon(&data, &size) == B_OK) {
-			AutoLocker<DatabaseLocker> databaseLocker(fDatabaseLocker);
-			status_t iconStatus = fDatabase->SetIcon(signature, data, size);
-			// Some Linux filesystems reject large xattrs. Keep registering the
-			// application and let bitmap icon fallbacks below be installed.
-			if (iconStatus == B_BAD_VALUE) {
-				fprintf(stderr,
-					"mimeset: warning: failed to write vector icon for \"%s\" (%zu bytes); continuing with bitmap icons\n",
-					entry.name, size);
-				if (size > 4096)
+		// Once the vector icon write has failed, the bitmap fallback icons
+		// below are installed. Do not retry the large vector icon on every
+		// call unless the caller explicitly forces an update.
+		bool hasBitmapFallback = !fForce
+			&& typeNode.GetAttrInfo(kMiniIconAttr, &info) == B_OK
+			&& typeNode.GetAttrInfo(kLargeIconAttr, &info) == B_OK;
+		if (!hasBitmapFallback) {
+			uint8* data = NULL;
+			size_t size = 0;
+			if (appInfo.GetIcon(&data, &size) == B_OK) {
+				AutoLocker<DatabaseLocker> databaseLocker(fDatabaseLocker);
+				status_t iconStatus = fDatabase->SetIcon(signature, data, size);
+				// Some Linux filesystems reject large xattrs. Keep registering the
+				// application and let bitmap icon fallbacks below be installed.
+				if (iconStatus == B_BAD_VALUE) {
 					fprintf(stderr,
-						"mimeset: warning: icon size is %zu bytes, which exceeds the 4 KiB attribute limit of many Linux filesystems\n",
-						size);
-			} else
-				status = iconStatus;
-			free(data);
+						"mimeset: warning: failed to write vector icon for \"%s\" (%zu bytes); continuing with bitmap icons\n",
+						entry.name, size);
+					if (size > 4096)
+						fprintf(stderr,
+							"mimeset: warning: icon size is %zu bytes, which exceeds the 4 KiB attribute limit of many Linux filesystems\n",
+							size);
+				} else
+					status = iconStatus;
+				free(data);
+			}
 		}
 	}
 	// Mini Icon

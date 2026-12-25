@@ -45,6 +45,7 @@
 #include <image.h>
 #include <List.h>
 #include <Mime.h>
+#include <mime/database_support.h>
 #include <Node.h>
 #include <NodeInfo.h>
 #include <OS.h>
@@ -2855,8 +2856,11 @@ BRoster::_ResolveApp(const char* inType, entry_ref* ref,
 	// create meta mime
 	if (!fNoRegistrar && error == B_OK) {
 		BPath path;
-		if (path.SetTo(&appRef) == B_OK)
+		if (path.SetTo(&appRef) == B_OK && (appMeta.InitCheck() != B_OK
+				|| !BPrivate::Storage::Mime::is_app_meta_mime_complete(
+					appMeta.Type(), appRef))) {
 			create_app_meta_mime(path.Path(), false, true, false);
+		}
 	}
 
 	// set the app hint on the type -- but only if the file has the

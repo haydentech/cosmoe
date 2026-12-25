@@ -14,6 +14,7 @@
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #ifndef _WIN32
 #include <sys/ioctl.h>
 #endif
@@ -102,6 +103,49 @@ static bool
 is_shared_object_mime_type(const BString& type)
 {
 	return type.ICompare(B_APP_MIME_TYPE) == 0;
+}
+
+
+bool
+BPrivate::Storage::Mime::is_app_meta_mime_complete(const char* signature,
+	const entry_ref& entry)
+{
+	if (signature == NULL || !BMimeType::IsValid(signature))
+		return false;
+
+	BMimeType type(signature);
+	if (type.InitCheck() != B_OK || !type.IsInstalled())
+		return false;
+
+	char preferredApp[B_MIME_TYPE_LENGTH];
+	if (type.GetPreferredApp(preferredApp) != B_OK
+		|| strcasecmp(preferredApp, signature) != 0)
+		return false;
+
+	char description[B_MIME_TYPE_LENGTH];
+	if (type.GetShortDescription(description) != B_OK)
+		return false;
+
+	entry_ref hint;
+	if (type.GetAppHint(&hint) != B_OK || !(hint == entry))
+		return false;
+
+	uint8* iconData = NULL;
+	size_t iconSize = 0;
+	if (type.GetIcon(&iconData, &iconSize) == B_OK) {
+		free(iconData);
+		return true;
+	}
+
+	// The vector icon may not fit in the filesystem's attribute area. If the
+	// bitmap fallback icons are installed, the entry is complete anyway.
+	BBitmap miniIcon(BRect(0, 0, 15, 15), B_BITMAP_NO_SERVER_LINK, B_CMAP8);
+	BBitmap largeIcon(BRect(0, 0, 31, 31), B_BITMAP_NO_SERVER_LINK, B_CMAP8);
+	if (miniIcon.InitCheck() != B_OK || largeIcon.InitCheck() != B_OK)
+		return false;
+
+	return type.GetIcon(&miniIcon, B_MINI_ICON) == B_OK
+		&& type.GetIcon(&largeIcon, B_LARGE_ICON) == B_OK;
 }
 
 
@@ -331,25 +375,34 @@ create_app_meta_mime_entry(const entry_ref& entry, bool* entryIsDir,
 	}
 
 	if (force || typeNode.GetAttrInfo(kIconAttr, &info) != B_OK) {
-		uint8* data = NULL;
-		size_t size = 0;
-		if (appInfo.GetIcon(&data, &size) == B_OK) {
-			sMimeDatabaseLock.Lock();
-			status_t iconStatus = database->SetIcon(signature.String(), data, size);
-			sMimeDatabaseLock.Unlock();
-			free(data);
-			// Some Linux filesystems reject large xattrs. Keep registering the
-			// application and let bitmap icon fallbacks below be installed.
-			if (iconStatus == B_BAD_VALUE) {
-				fprintf(stderr,
-					"mimeset: warning: failed to write vector icon for \"%s\" (%zu bytes); continuing with bitmap icons\n",
-					entry.name, size);
-				if (size > 4096)
+		// Once the vector icon write has failed, the bitmap fallback icons
+		// below are installed. Do not retry the large vector icon on every
+		// call unless the caller explicitly forces an update.
+		bool hasBitmapFallback = !force
+			&& typeNode.GetAttrInfo(kMiniIconAttr, &info) == B_OK
+			&& typeNode.GetAttrInfo(kLargeIconAttr, &info) == B_OK;
+		if (!hasBitmapFallback) {
+			uint8* data = NULL;
+			size_t size = 0;
+			if (appInfo.GetIcon(&data, &size) == B_OK) {
+				sMimeDatabaseLock.Lock();
+				status_t iconStatus = database->SetIcon(signature.String(),
+					data, size);
+				sMimeDatabaseLock.Unlock();
+				free(data);
+				// Some Linux filesystems reject large xattrs. Keep registering the
+				// application and let bitmap icon fallbacks below be installed.
+				if (iconStatus == B_BAD_VALUE) {
 					fprintf(stderr,
-						"mimeset: warning: icon size is %zu bytes, which exceeds the 4 KiB attribute limit of many Linux filesystems\n",
-						size);
-			} else if (iconStatus != B_OK)
-				return iconStatus;
+						"mimeset: warning: failed to write vector icon for \"%s\" (%zu bytes); continuing with bitmap icons\n",
+						entry.name, size);
+					if (size > 4096)
+						fprintf(stderr,
+							"mimeset: warning: icon size is %zu bytes, which exceeds the 4 KiB attribute limit of many Linux filesystems\n",
+							size);
+				} else if (iconStatus != B_OK)
+					return iconStatus;
+			}
 		}
 	}
 
