@@ -945,7 +945,8 @@ BPoseView::ExtendSelection() const
 	if (!fMultipleSelection)
 		return false;
 
-	return fTrackMouseUp && (modifiers() & B_CONTROL_KEY) != 0;
+	return fTrackMouseUp
+		&& (modifiers() & (B_COMMAND_KEY | B_CONTROL_KEY)) != 0;
 }
 
 

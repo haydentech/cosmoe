@@ -7512,7 +7512,8 @@ BPoseView::MouseDown(BPoint where)
 	// Cmd/ctrl key toggles individual items. Shift range-select is handled in
 	// AddRemoveSelectionRange() and must not be treated as "extend" here,
 	// or WasDoubleClick() is skipped and mouse-up isolation/rename fire.
-	bool extendSelection = fMultipleSelection && (mods & B_COMMAND_KEY) != 0;
+	bool extendSelection = fMultipleSelection && !secondaryMouseButtonDown
+		&& (mods & (B_COMMAND_KEY | B_CONTROL_KEY)) != 0;
 
 	CommitActivePose();
 
@@ -7596,7 +7597,7 @@ BPoseView::MouseUp(BPoint where)
 		if (Window()->CurrentMessage()->FindInt32("modifiers", &messageModifiers) == B_OK)
 			mods |= (uint32)messageModifiers;
 		bool selectionModifyingClick = fMultipleSelection
-			&& (mods & (B_SHIFT_KEY | B_CONTROL_KEY)) != 0;
+			&& (mods & (B_SHIFT_KEY | B_COMMAND_KEY | B_CONTROL_KEY)) != 0;
 
 		if (!fTrackRightMouseUp) {
 			bool dragging = wasDragging || wasRectSelecting;
