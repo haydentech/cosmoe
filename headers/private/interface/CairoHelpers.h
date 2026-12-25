@@ -584,16 +584,16 @@ class CairoContext {
 			|| fabs(combinedOrigin.y) > kTransformEpsilon;
 		const bool hasAffineTransform = !combinedTransform.IsIdentity();
 
-		// For transformed content, update rect clipping can miss newly exposed
-		// pixels due to rotated/sheared/scaled bounds. Disable it conservatively.
-		const bool useConservativeUpdateClip = hasScale || hasOriginTranslation
-			|| hasAffineTransform;
-
 		// Keep a separate region for update rect optimization.
 		// We'll apply this separately in Cairo after the view boundary clipping,
-		// to avoid the boundary clip rectangles from shrinking.
+		// to avoid the boundary clip rectangles from shrinking. Like the view
+		// clipping, it is applied in the view's pixels, before the origin, scale
+		// and transform below, so it holds whatever those are: app_server never
+		// lets a Draw() paint outside the update region either. Without it, a
+		// Draw() that sets an origin painted outside the update rect while the
+		// rest of it stayed clipped, leaving the view half redrawn.
 		BRegion* updateRegion = NULL;
-		if (!useConservativeUpdateClip && updateRect != NULL && updateRect->IsValid()) {
+		if (updateRect != NULL && updateRect->IsValid()) {
 			// Convert from content coordinates to bounds coordinates by offsetting
 			BRect boundsUpdateRect = *updateRect;
 			boundsUpdateRect.OffsetBy(-bounds->left, -bounds->top);
