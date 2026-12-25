@@ -64,6 +64,10 @@ typedef void (*windowframe_resize_handler_t)(backend_windowframe_t frame, int32_
 typedef void (*move_handler_t)(backend_window_t window, int32_t x, int32_t y, void* user_data);
 typedef void (*move_start_handler_t)(backend_window_t window, void* user_data);
 typedef void (*focus_handler_t)(backend_window_t window, bool focused, void* user_data);
+// files dropped on a window from another application: their paths, where
+// they were dropped in `widget`'s surface coordinates
+typedef void (*file_drop_handler_t)(backend_widget_t widget, float x, float y,
+				const char* const* paths, int32_t count, void* user_data);
 
 typedef void (*button_handler_t)(backend_widget_t widget, void* input,
 				uint32_t time, uint32_t button,
