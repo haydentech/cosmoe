@@ -105,7 +105,10 @@ AppMetaMimeCreator::Do(const entry_ref& entry, bool* _entryIsDir)
 		&& (fForce
 			|| typeNode.GetAttrInfo(kShortDescriptionAttr, &info) != B_OK)) {
 		AutoLocker<DatabaseLocker> databaseLocker(fDatabaseLocker);
-		status = fDatabase->SetShortDescription(signature, entry.name);
+		// Cosmoe entry_ref names may hold the full path; store the leaf name.
+		const char* appName = strrchr(entry.name, '/');
+		appName = appName != NULL ? appName + 1 : entry.name;
+		status = fDatabase->SetShortDescription(signature, appName);
 	}
 
 	// App Hint

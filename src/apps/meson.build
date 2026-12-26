@@ -297,6 +297,7 @@ deskbar_preferences_menu = [
     'Bluetooth',
 	'DataTranslations',
     'DeskbarPreferences',
+	'FileTypes',
 	'Keymap',
 	'Locale',
 	'Network',

@@ -778,7 +778,10 @@ BPrivate::Storage::dup_dir(int dir, int &result)
 	if (dir == -1)
 		result = -1;
 	else {
-		result = ::dup(dir);
+		// Open a new directory description instead of ::dup(), which shares
+		// the file offset with the original descriptor. Iterating the copy
+		// would rewind or consume the parent's directory stream.
+		result = ::openat(dir, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
 		if (result == -1)
 			error = errno;
 	}
