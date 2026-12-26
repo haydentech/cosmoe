@@ -19,6 +19,7 @@ cosmoe_app_resource_artwork = custom_target('cosmoe app resource artwork',
 
 app_dirs = [
     'aboutsystem',
+	'activitymonitor',
 	'chart',
     'clock',
     'charactermap',
@@ -270,6 +271,10 @@ deskbar_applications_menu = [
     'StyledEdit',
     'Terminal',
 ]
+
+if is_linux or build_system == 'freebsd'
+    deskbar_applications_menu += ['ActivityMonitor']
+endif
 
 deskbar_demos_menu = [
     'Showcase',
