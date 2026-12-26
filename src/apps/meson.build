@@ -294,6 +294,7 @@ endif
 deskbar_preferences_menu = [
     'Appearance',
 	'Backgrounds',
+    'Bluetooth',
 	'DataTranslations',
     'DeskbarPreferences',
 	'Keymap',
