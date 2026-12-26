@@ -14,17 +14,23 @@
 #include <set>
 
 #include <net/if_media.h>
+#include <sys/socket.h>
 
 #include <AutoDeleter.h>
+#include <Alert.h>
 #include <Button.h>
 #include <Catalog.h>
 #include <ControlLook.h>
 #include <LayoutBuilder.h>
+#include <Menu.h>
+#include <MenuItem.h>
 #include <NetworkAddress.h>
 #include <NetworkDevice.h>
+#include <String.h>
 #include <StringForSize.h>
 #include <StringView.h>
 #include <TextControl.h>
+#include <TextView.h>
 
 // Cosmoe has no net80211 wireless layer yet, so the list of wireless networks
 // is left out. The interface itself is still shown when it is a wireless one.
@@ -34,7 +40,9 @@
 #	define ENABLE_WIRELESS_NETWORKS 0
 #endif
 
+#include "InterfaceAddressView.h"
 #include "MediaTypes.h"
+#include "NetworkBackend.h"
 
 #if ENABLE_WIRELESS_NETWORKS
 #include "WirelessNetworkMenuItem.h"
@@ -44,6 +52,8 @@
 static const uint32 kMsgInterfaceToggle = 'onof';
 static const uint32 kMsgInterfaceRenegotiate = 'redo';
 static const uint32 kMsgJoinNetwork = 'join';
+static const uint32 kMsgWifiSelect = 'wsel';
+static const uint32 kMsgWifiConnect = 'wcon';
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -53,10 +63,13 @@ static const uint32 kMsgJoinNetwork = 'join';
 // #pragma mark - InterfaceView
 
 
-InterfaceView::InterfaceView()
+InterfaceView::InterfaceView(BNetworkKit::BNetworkSettings& settings)
 	:
 	BGroupView(B_VERTICAL),
-	fPulseCount(0)
+	fPulseCount(0),
+	fAddressView(NULL),
+	fWifiPasswordField(NULL),
+	fWifiConnectButton(NULL)
 {
 	SetFlags(Flags() | B_PULSE_NEEDED);
 
@@ -97,8 +110,23 @@ InterfaceView::InterfaceView()
 		new BMessage(kMsgInterfaceRenegotiate));
 	fRenegotiateButton->SetEnabled(false);
 
-	BLayoutBuilder::Group<>(this)
-		.AddGrid()
+	fWifiPasswordField = new BTextControl("wifi password",
+		B_TRANSLATE("Password:"), "", NULL);
+	fWifiPasswordField->SetAlignment(B_ALIGN_RIGHT, B_ALIGN_LEFT);
+	if (fWifiPasswordField->TextView() != NULL)
+		fWifiPasswordField->TextView()->HideTyping(true);
+	fWifiPasswordField->Hide();
+
+	fWifiConnectButton = new BButton("wifi connect",
+		B_TRANSLATE("Connect"), new BMessage(kMsgWifiConnect));
+	fWifiConnectButton->Hide();
+
+	if (gNetworkBackend != NULL && gNetworkBackend->IsAvailable()) {
+		fAddressView = new InterfaceAddressView(AF_INET, NULL, settings);
+	}
+
+	BLayoutBuilder::Group<> builder(this);
+	builder.AddGrid()
 			.Add(statusLabel, 0, 0)
 			.Add(fStatusField, 1, 0)
 			.AddMenuField(fNetworkMenuField, 0, 1, B_ALIGN_RIGHT, 1, 2)
@@ -110,10 +138,16 @@ InterfaceView::InterfaceView()
 			.Add(fLinkTxField, 1, 4)
 			.Add(linkRxLabel, 0, 5)
 			.Add(fLinkRxField, 1, 5)
-		.End()
-		.AddGlue()
+			.AddTextControl(fWifiPasswordField, 0, 6, B_ALIGN_RIGHT)
+		.End();
+
+	if (fAddressView != NULL)
+		builder.Add(fAddressView);
+
+	builder.AddGlue()
 		.AddGroup(B_HORIZONTAL)
 			.AddGlue()
+			.Add(fWifiConnectButton)
 			.Add(fToggleButton)
 			.Add(fRenegotiateButton)
 		.End();
@@ -129,6 +163,27 @@ void
 InterfaceView::SetTo(const char* name)
 {
 	fInterface.SetTo(name);
+	if (fAddressView != NULL)
+		fAddressView->SetTo(name);
+	if (fWifiPasswordField != NULL)
+		fWifiPasswordField->SetText("");
+	_Update();
+}
+
+
+bool
+InterfaceView::IsRevertable() const
+{
+	return fAddressView != NULL && fAddressView->IsRevertable();
+}
+
+
+status_t
+InterfaceView::Revert()
+{
+	if (fAddressView == NULL)
+		return B_OK;
+	return fAddressView->Revert();
 }
 
 
@@ -165,14 +220,63 @@ InterfaceView::MessageReceived(BMessage* message)
 			break;
 		}
 #endif
+		case kMsgWifiSelect:
+			// The selected menu item holds the SSID and the security flag.
+			break;
+
+		case kMsgWifiConnect:
+		{
+			if (gNetworkBackend == NULL || !gNetworkBackend->IsAvailable())
+				break;
+
+			BMenuItem* item = fNetworkMenuField->Menu()->FindMarked();
+			if (item == NULL || item->Message() == NULL)
+				break;
+
+			const char* ssid = NULL;
+			bool secured = false;
+			item->Message()->FindString("ssid", &ssid);
+			item->Message()->FindBool("secured", &secured);
+
+			BString password = fWifiPasswordField->Text();
+			password.Trim();
+
+			if (gNetworkBackend->ConnectWifi(fInterface.Name(), ssid,
+					secured, password.String()) != B_OK) {
+				BAlert* alert = new BAlert(B_TRANSLATE("Network"),
+					gNetworkBackend->LastError().String(),
+					B_TRANSLATE("OK"));
+				alert->Go();
+			} else
+				fWifiPasswordField->SetText("");
+
+			_Update();
+			break;
+		}
+
 		case kMsgInterfaceToggle:
 		{
 			// Disable/enable interface
 			uint32 flags = fInterface.Flags();
-			if ((flags & IFF_UP) != 0)
-				flags &= ~IFF_UP;
-			else
+			bool enable = (flags & IFF_UP) == 0;
+
+			if (gNetworkBackend != NULL
+				&& gNetworkBackend->IsAvailable()) {
+				if (gNetworkBackend->SetInterfaceEnabled(fInterface.Name(),
+						enable) != B_OK) {
+					BAlert* alert = new BAlert(B_TRANSLATE("Network"),
+						gNetworkBackend->LastError().String(),
+						B_TRANSLATE("OK"));
+					alert->Go();
+				}
+				_Update();
+				break;
+			}
+
+			if (enable)
 				flags |= IFF_UP;
+			else
+				flags &= ~IFF_UP;
 
 			if (fInterface.SetFlags(flags) == B_OK)
 				_Update();
@@ -196,6 +300,84 @@ InterfaceView::Pulse()
 {
 	// Update the wireless network menu every 5 seconds
 	_Update((fPulseCount++ % 5) == 0);
+}
+
+
+void
+InterfaceView::_ShowWifiControls(bool show)
+{
+	if (fWifiPasswordField == NULL || fWifiConnectButton == NULL)
+		return;
+
+	if (show) {
+		fWifiPasswordField->Show();
+		fWifiConnectButton->Show();
+	} else {
+		fWifiPasswordField->Hide();
+		fWifiConnectButton->Hide();
+	}
+}
+
+
+void
+InterfaceView::_UpdateWifiNetworks()
+{
+	if (gNetworkBackend == NULL || !gNetworkBackend->IsAvailable())
+		return;
+
+	std::vector<WifiNetworkInfo> networks;
+	if (gNetworkBackend->ListWifiNetworks(fInterface.Name(), networks)
+			!= B_OK)
+		return;
+
+	BMenu* menu = fNetworkMenuField->Menu();
+
+	BString selectedSsid;
+	BMenuItem* selectedItem = menu->FindMarked();
+	if (selectedItem != NULL && selectedItem->Message() != NULL) {
+		const char* ssid = NULL;
+		if (selectedItem->Message()->FindString("ssid", &ssid) == B_OK)
+			selectedSsid = ssid;
+	}
+
+	while (menu->CountItems() > 0) {
+		BMenuItem* item = menu->RemoveItem((int32)0);
+		delete item;
+	}
+
+	BMenuItem* activeItem = NULL;
+	BMenuItem* selectedToMark = NULL;
+	for (size_t i = 0; i < networks.size(); i++) {
+		BMessage* message = new BMessage(kMsgWifiSelect);
+		message->AddString("ssid", networks[i].ssid);
+		message->AddBool("secured", networks[i].secured);
+
+		BString label = networks[i].ssid;
+		if (networks[i].secured)
+			label << " (" << B_TRANSLATE("secured") << ")";
+
+		BMenuItem* item = new BMenuItem(label.String(), message);
+		menu->AddItem(item);
+		if (networks[i].active)
+			activeItem = item;
+		if (selectedSsid.Length() > 0 && networks[i].ssid == selectedSsid)
+			selectedToMark = item;
+	}
+
+	if (menu->CountItems() == 0) {
+		BMenuItem* item = new BMenuItem(
+			B_TRANSLATE("<no wireless networks found>"), NULL);
+		item->SetEnabled(false);
+		menu->AddItem(item);
+	} else {
+		if (selectedToMark == NULL)
+			selectedToMark = activeItem != NULL ? activeItem
+				: menu->ItemAt(0);
+		if (selectedToMark != NULL)
+			selectedToMark->SetMarked(true);
+	}
+
+	menu->SetTargetForItems(this);
 }
 
 
@@ -252,6 +434,12 @@ InterfaceView::_Update(bool updateWirelessNetworks)
 		fNetworkMenuField->Show();
 	else if (!fNetworkMenuField->IsHidden(fNetworkMenuField) && !isWireless)
 		fNetworkMenuField->Hide();
+
+	if (gNetworkBackend != NULL && gNetworkBackend->IsAvailable()) {
+		_ShowWifiControls(isWireless);
+		if (isWireless && updateWirelessNetworks)
+			_UpdateWifiNetworks();
+	}
 
 #if ENABLE_WIRELESS_NETWORKS
 	if (isWireless && updateWirelessNetworks) {

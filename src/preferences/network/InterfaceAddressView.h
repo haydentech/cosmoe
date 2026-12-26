@@ -15,6 +15,8 @@
 #include <NetworkSettings.h>
 #include <NetworkSettingsAddOn.h>
 
+#include "NetworkBackend.h"
+
 
 class BButton;
 class BMenuField;
@@ -42,8 +44,13 @@ public:
 			bool				IsRevertable() const;
 
 			void				ConfigurationUpdated(const BMessage& message);
+			void				SetTo(const char* interface);
+
 
 private:
+			bool				_UseBackend() const;
+			void				_UpdateKernelAddress();
+			void				_ShowError(const char* message);
 			void				_EnableFields(bool enable);
 			void				_UpdateFields();
 			void				_SetModeField(uint32 mode);
@@ -62,6 +69,8 @@ private:
 			uint32				fLastMode;
 
 			BMessage			fOriginalSettings;
+			NetworkIPv4Settings fOriginalBackendSettings;
+			bool				fHasBackendOrigin;
 
 			BPopUpMenu*			fModePopUpMenu;
 			BMenuField*			fModeField;

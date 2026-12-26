@@ -140,7 +140,7 @@ NetworkWindow::NetworkWindow()
 	fAddOnShellView->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
 	fAddOnShellView->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNLIMITED));
 
-	fInterfaceView = new InterfaceView();
+	fInterfaceView = new InterfaceView(fSettings);
 
 	// Build the layout
 	BLayoutBuilder::Group<>(this, B_VERTICAL)
@@ -235,9 +235,14 @@ NetworkWindow::MessageReceived(BMessage* message)
 
 		case kMsgRevert:
 		{
+			if (fInterfaceView != NULL)
+				fInterfaceView->Revert();
+
 			SettingsMap::const_iterator iterator = fSettingsMap.begin();
 			for (; iterator != fSettingsMap.end(); iterator++)
 				iterator->second->Revert();
+
+			_UpdateRevertButton();
 			break;
 		}
 
@@ -525,12 +530,13 @@ NetworkWindow::_SelectItem(BListItem* listItem)
 	if (item != NULL) {
 		nextView = item->View();
 	} else {
-		InterfaceListItem* item = dynamic_cast<InterfaceListItem*>(
-			listItem);
-		if (item != NULL) {
-			fInterfaceView->SetTo(item->Name());
-			nextView = fInterfaceView;
-		}
+					InterfaceListItem* item = dynamic_cast<InterfaceListItem*>(
+				listItem);
+			if (item != NULL) {
+				fInterfaceView->SetTo(item->Name());
+				nextView = fInterfaceView;
+				_UpdateRevertButton();
+			}
 	}
 
 	if (nextView != NULL)
@@ -581,12 +587,15 @@ NetworkWindow::_BroadcastConfigurationUpdate(const BMessage& message)
 void
 NetworkWindow::_UpdateRevertButton()
 {
-	bool enabled = false;
-	SettingsMap::const_iterator iterator = fSettingsMap.begin();
-	for (; iterator != fSettingsMap.end(); iterator++) {
-		if (iterator->second->IsRevertable()) {
-			enabled = true;
-			break;
+	bool enabled = fInterfaceView != NULL
+		&& fInterfaceView->IsRevertable();
+	if (!enabled) {
+		SettingsMap::const_iterator iterator = fSettingsMap.begin();
+		for (; iterator != fSettingsMap.end(); iterator++) {
+			if (iterator->second->IsRevertable()) {
+				enabled = true;
+				break;
+			}
 		}
 	}
 

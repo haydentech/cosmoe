@@ -15,25 +15,35 @@
 #include <NetworkInterface.h>
 
 
+namespace BNetworkKit {
+	class BNetworkSettings;
+}
+
 class BButton;
 class BMenuField;
 class BMessage;
 class BStringView;
+class BTextControl;
+class InterfaceAddressView;
 
 
 class InterfaceView : public BGroupView {
 public:
-								InterfaceView();
+								InterfaceView(BNetworkKit::BNetworkSettings& settings);
 	virtual						~InterfaceView();
 
-			void				SetTo(const char* name);
+						void				SetTo(const char* name);
+			bool				IsRevertable() const;
+			status_t			Revert();
 
-	virtual	void				MessageReceived(BMessage* message);
+virtual	void				MessageReceived(BMessage* message);
 	virtual void				AttachedToWindow();
 	virtual	void				Pulse();
 
 private:
 			status_t			_Update(bool updateWirelessNetworks = true);
+			void				_UpdateWifiNetworks();
+			void				_ShowWifiControls(bool show);
 			void				_EnableFields(bool enabled);
 
 private:
@@ -50,6 +60,9 @@ private:
 
 			BButton*			fToggleButton;
 			BButton*			fRenegotiateButton;
+			InterfaceAddressView*	fAddressView;
+			BTextControl*		fWifiPasswordField;
+			BButton*			fWifiConnectButton;
 };
 
 

@@ -12,6 +12,7 @@
 
 #include <stdio.h>
 
+#include <Alert.h>
 #include <Button.h>
 #include <Catalog.h>
 #include <ControlLook.h>
@@ -25,6 +26,7 @@
 #include <TextControl.h>
 
 #include "IPAddressControl.h"
+#include "NetworkWindow.h"
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -46,7 +48,8 @@ InterfaceAddressView::InterfaceAddressView(int family,
 	BGroupView(B_VERTICAL),
 	fFamily(family),
 	fInterface(interface),
-	fSettings(settings)
+	fSettings(settings),
+	fHasBackendOrigin(false)
 {
 	SetLayout(new BGroupLayout(B_VERTICAL));
 
@@ -97,8 +100,8 @@ InterfaceAddressView::InterfaceAddressView(int family,
 	fApplyButton = new BButton("apply", B_TRANSLATE("Apply"),
 		new BMessage(kMsgApply));
 
-	fSettings.GetInterface(interface, fOriginalSettings);
-	_UpdateFields();
+	if (interface != NULL && interface[0] != '\0')
+		SetTo(interface);
 
 	BLayoutBuilder::Group<>(this)
 		.AddGrid()
@@ -159,9 +162,33 @@ InterfaceAddressView::MessageReceived(BMessage* message)
 // #pragma mark - InterfaceAddressView public methods
 
 
+void
+InterfaceAddressView::SetTo(const char* interface)
+{
+	fInterface.SetTo(interface);
+	fSettings.GetInterface(interface, fOriginalSettings);
+
+	fHasBackendOrigin = false;
+	if (_UseBackend()
+		&& gNetworkBackend->GetIPv4Settings(interface,
+			fOriginalBackendSettings) == B_OK)
+		fHasBackendOrigin = true;
+
+	_UpdateFields();
+}
+
+
 status_t
 InterfaceAddressView::Revert()
 {
+	if (_UseBackend() && fHasBackendOrigin) {
+		status_t status = gNetworkBackend->ApplyIPv4Settings(
+			fInterface.Name(), fOriginalBackendSettings);
+		if (status == B_OK)
+			_UpdateFields();
+		return status;
+	}
+
 	return fSettings.AddInterface(fOriginalSettings);
 }
 
@@ -169,6 +196,14 @@ InterfaceAddressView::Revert()
 bool
 InterfaceAddressView::IsRevertable() const
 {
+	if (_UseBackend() && fHasBackendOrigin) {
+		NetworkIPv4Settings current;
+		if (gNetworkBackend->GetIPv4Settings(fInterface.Name(),
+				current) != B_OK)
+			return false;
+		return current != fOriginalBackendSettings;
+	}
+
 	BMessage settings;
 	fSettings.GetInterface(fInterface.Name(), settings);
 
@@ -190,6 +225,51 @@ InterfaceAddressView::ConfigurationUpdated(const BMessage& message)
 // #pragma mark - InterfaceAddressView private methods
 
 
+bool
+InterfaceAddressView::_UseBackend() const
+{
+	return gNetworkBackend != NULL && gNetworkBackend->IsAvailable();
+}
+
+
+void
+InterfaceAddressView::_ShowError(const char* message)
+{
+	if (message == NULL || message[0] == '\0')
+		message = B_TRANSLATE("The network settings could not be changed.");
+
+	BAlert* alert = new BAlert(B_TRANSLATE("Network"), message,
+		B_TRANSLATE("OK"));
+	alert->Go();
+}
+
+
+void
+InterfaceAddressView::_UpdateKernelAddress()
+{
+	BNetworkInterfaceAddress address;
+	status_t status = B_ERROR;
+
+	int32 index = fInterface.FindFirstAddress(fFamily);
+	if (index >= 0)
+		status = fInterface.GetAddressAt(index, address);
+
+	if (status == B_OK) {
+		fAddressField->SetText(address.Address().ToString());
+		fNetmaskField->SetText(address.Mask().ToString());
+	} else {
+		fAddressField->SetText(NULL);
+		fNetmaskField->SetText(NULL);
+	}
+
+	BNetworkAddress gateway;
+	if (fInterface.GetDefaultGateway(fFamily, gateway) == B_OK)
+		fGatewayField->SetText(gateway.ToString());
+	else
+		fGatewayField->SetText(NULL);
+}
+
+
 void
 InterfaceAddressView::_EnableFields(bool enable)
 {
@@ -209,6 +289,26 @@ InterfaceAddressView::_EnableFields(bool enable)
 void
 InterfaceAddressView::_UpdateFields()
 {
+	if (_UseBackend()) {
+		NetworkIPv4Settings backendSettings;
+		if (gNetworkBackend->GetIPv4Settings(fInterface.Name(),
+				backendSettings) == B_OK) {
+			if (backendSettings.mode == NetworkIPv4Settings::MODE_STATIC) {
+				_SetModeField(kModeStatic);
+				fAddressField->SetText(backendSettings.address);
+				fNetmaskField->SetText(backendSettings.netmask);
+				fGatewayField->SetText(backendSettings.gateway);
+			} else if (backendSettings.mode
+					== NetworkIPv4Settings::MODE_DISABLED) {
+				_SetModeField(kModeDisabled);
+			} else {
+				_SetModeField(kModeAuto);
+				_UpdateKernelAddress();
+			}
+			return;
+		}
+	}
+
 	BMessage interfaceSettings;
 	fSettings.GetInterface(fInterface.Name(), interfaceSettings);
 
@@ -270,6 +370,40 @@ InterfaceAddressView::_SetModeField(uint32 mode)
 void
 InterfaceAddressView::_UpdateSettings()
 {
+	if (_UseBackend()) {
+		NetworkIPv4Settings backendSettings;
+		uint32 mode = _Mode();
+		if (mode == kModeStatic)
+			backendSettings.mode = NetworkIPv4Settings::MODE_STATIC;
+		else if (mode == kModeDisabled)
+			backendSettings.mode = NetworkIPv4Settings::MODE_DISABLED;
+		else
+			backendSettings.mode = NetworkIPv4Settings::MODE_AUTO;
+
+		if (mode == kModeStatic) {
+			BString address = fAddressField->Text();
+			BString netmask = fNetmaskField->Text();
+			BString gateway = fGatewayField->Text();
+			address.Trim();
+			netmask.Trim();
+			gateway.Trim();
+			backendSettings.address = address;
+			backendSettings.netmask = netmask;
+			backendSettings.gateway = gateway;
+		}
+
+		if (gNetworkBackend->ApplyIPv4Settings(fInterface.Name(),
+				backendSettings) != B_OK) {
+			_ShowError(gNetworkBackend->LastError().String());
+			return;
+		}
+
+		_UpdateFields();
+		BMessage updated(kMsgSettingsItemUpdated);
+		gNetworkWindow.SendMessage(&updated);
+		return;
+	}
+
 	BMessage interface;
 	fSettings.GetInterface(fInterface.Name(), interface);
 	BNetworkInterfaceSettings settings(interface);

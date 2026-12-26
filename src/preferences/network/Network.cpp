@@ -10,6 +10,7 @@
 #include <Locale.h>
 #include <Window.h>
 
+#include "NetworkBackend.h"
 #include "NetworkWindow.h"
 
 
@@ -35,6 +36,8 @@ Application::Application()
 void
 Application::ReadyToRun()
 {
+	gNetworkBackend = CreateNetworkBackend();
+
 	NetworkWindow* window = new NetworkWindow();
 	window->Show();
 }
@@ -49,5 +52,7 @@ main()
 	Application* app = new Application();
 	app->Run();
 	delete app;
+	delete gNetworkBackend;
+	gNetworkBackend = NULL;
 	return 0;
 }
