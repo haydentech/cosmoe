@@ -14,8 +14,11 @@
 #include <File.h>
 #include <Messenger.h>
 #include <NodeInfo.h>
+#include <Path.h>
 #include <String.h>
 #include <Window.h>
+
+#include <string.h>
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -140,6 +143,34 @@ SoundFilePanel::MessageReceived(BMessage* msg)
 }
 
 
+static bool
+has_audio_extension(const char* leaf)
+{
+	if (leaf == NULL)
+		return false;
+
+	const char* dot = strrchr(leaf, '.');
+	if (dot == NULL || dot[1] == '\0')
+		return false;
+
+	BString extension(dot + 1);
+	extension.ToLower();
+
+	static const char* const kAudioExtensions[] = {
+		"wav", "wave", "aif", "aiff", "mp3", "ogg", "oga", "flac",
+		"m4a", "aac", "opus", "wma", "mid", "midi", "mod", "s3m",
+		"xm", "it", NULL
+	};
+
+	for (size_t i = 0; kAudioExtensions[i] != NULL; i++) {
+		if (extension == kAudioExtensions[i])
+			return true;
+	}
+
+	return false;
+}
+
+
 bool
 SoundFileFilter::Filter(const entry_ref* entryRef, BNode* node, struct stat_beos* stat,
 	const char* fileType)
@@ -157,6 +188,11 @@ SoundFileFilter::Filter(const entry_ref* entryRef, BNode* node, struct stat_beos
 	} else {
 		nodeInfo.GetType(type);
 		admitIt = (mask.Compare(type, mask.CountChars()) == 0);
+		if (!admitIt) {
+			BPath path(entryRef);
+			if (path.InitCheck() == B_OK)
+				admitIt = has_audio_extension(path.Leaf());
+		}
 	}
 
 	return admitIt;

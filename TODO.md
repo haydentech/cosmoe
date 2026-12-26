@@ -11,7 +11,7 @@
 
 - Several APIs are empty stubs or absent altogether
   - `get_mouse()`
-  - `BFont::GetGlyphShapes`, `BFont::LoadFont`, `BFont::UnloadFont` are stubs
+  - `BFont::LoadFont` and `BFont::UnloadFont` are stubs
   - Media Kit audio writing functions and all video functions
   - Game Kit advanced sound playback and streaming functionality
 
@@ -39,8 +39,6 @@
   - Only borderless windows are currently supported (ironically via B_BORDERED_WINDOW)
 
 - Enhancement: optional native file open/save dialogs on Windows and Mac
-
-- The hack to make translators both shared libraries and launchable executables no longer works
 
 - GetBoundingBoxes returns incorrect boxes if font shear is changed from the default
 

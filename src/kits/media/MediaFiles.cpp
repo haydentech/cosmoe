@@ -24,6 +24,8 @@
 
 #include <MediaSounds.h>
 
+#include <sys/stat.h>
+
 #include <cstring>
 #include <map>
 #include <mutex>
@@ -52,6 +54,10 @@ typedef std::map<std::string, ItemMap> TypeMap;
 
 static std::mutex sLock;
 static bool sLoaded = false;
+static bool sLoadedExists = false;
+static time_t sLoadedMTime = 0;
+static long sLoadedMTimeNsec = 0;
+static off_t sLoadedSize = 0;
 static TypeMap sMap;
 
 static const char* kSettingsDirectory = "Media";
@@ -159,14 +165,59 @@ load_state()
 }
 
 
+static void
+settings_signature(bool& exists, time_t& mtime, long& mtimeNsec,
+	off_t& size)
+{
+	exists = false;
+	mtime = 0;
+	mtimeNsec = 0;
+	size = 0;
+
+	BPath path;
+	if (settings_path(path, false) != B_OK)
+		return;
+
+	struct stat st;
+	if (stat(path.Path(), &st) != 0)
+		return;
+
+	exists = true;
+	mtime = st.st_mtime;
+	size = st.st_size;
+#if defined(__linux__)
+	mtimeNsec = st.st_mtim.tv_nsec;
+#elif defined(__APPLE__) || defined(__FreeBSD__) || defined(__NetBSD__) \
+	|| defined(__OpenBSD__) || defined(__DragonFly__)
+	mtimeNsec = st.st_mtimespec.tv_nsec;
+#else
+	mtimeNsec = 0;
+#endif
+}
+
+
 // sLock must be held.
 static void
 ensure_loaded()
 {
-	if (sLoaded)
+	bool exists;
+	time_t mtime;
+	long mtimeNsec;
+	off_t size;
+	settings_signature(exists, mtime, mtimeNsec, size);
+
+	if (sLoaded && exists == sLoadedExists
+		&& (!exists || (mtime == sLoadedMTime
+			&& mtimeNsec == sLoadedMTimeNsec && size == sLoadedSize)))
 		return;
 
 	sLoaded = true;
+	sLoadedExists = exists;
+	sLoadedMTime = mtime;
+	sLoadedMTimeNsec = mtimeNsec;
+	sLoadedSize = size;
+
+	sMap.clear();
 	insert_defaults();
 	load_state();
 }
@@ -208,7 +259,12 @@ save_state()
 	if (file.InitCheck() != B_OK)
 		return;
 
-	settings.Flatten(&file);
+	if (settings.Flatten(&file) == B_OK) {
+		bool exists;
+		settings_signature(exists, sLoadedMTime, sLoadedMTimeNsec,
+			sLoadedSize);
+		sLoadedExists = exists;
+	}
 }
 
 
