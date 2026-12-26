@@ -1115,6 +1115,20 @@ if meson.is_cross_build()
         configuration : config_h_build)
 endif
 
+# Provide the configured Cosmoe library directory to the Linux dynamic linker.
+# /etc/ld.so.conf.d is intentionally absolute: Meson adds DESTDIR for staged installs.
+if is_linux
+    cosmoe_ldsoconf = configuration_data()
+    cosmoe_ldsoconf.set('LIBDIR', dir_lib)
+    configure_file(
+        input: 'data/cosmoe.conf.in',
+        output: 'cosmoe.conf',
+        configuration: cosmoe_ldsoconf,
+        install: true,
+        install_dir: '/etc/ld.so.conf.d'
+    )
+endif
+
 # Clean up stale libbe.so from /usr/local/lib if installing to a different directory
 # This prevents the dynamic linker from finding an outdated library.
 # Staged (DESTDIR) installs are for packaging and must not touch the host.

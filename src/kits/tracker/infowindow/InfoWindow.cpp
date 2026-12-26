@@ -542,7 +542,7 @@ BInfoWindow::CalcSize(void* castToWindow)
 		// size/counts for all present trash dirs
 		off_t totalSize = 0, currentSize;
 		int32 totalFileCount = 0, currentFileCount;
-		int32 totalDirCount = 0, currentDirCount;
+		int32 currentDirCount;
 		BVolumeRoster volRoster;
 		volRoster.Rewind();
 		BVolume volume;
@@ -561,7 +561,6 @@ BInfoWindow::CalcSize(void* castToWindow)
 					&currentSize, &currentFileCount, &currentDirCount);
 				totalSize += currentSize;
 				totalFileCount += currentFileCount;
-				totalDirCount += currentDirCount;
 			}
 		}
 		GetSizeString(sizeString, totalSize, totalFileCount);
