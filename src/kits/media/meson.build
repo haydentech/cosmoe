@@ -1,6 +1,7 @@
 srcs_media = [
     'MediaDefs.cpp',
     'MediaFile.cpp',
+    'MediaFiles.cpp',
     'MediaTrack.cpp',
     'MediaNode.cpp',
     'MediaRecorder.cpp',

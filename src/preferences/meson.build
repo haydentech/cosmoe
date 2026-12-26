@@ -7,6 +7,7 @@ if is_linux or is_bsd
 	subdir('tracker')
 	subdir('deskbar')
 	subdir('filetypes')
+    subdir('sounds')
 	subdir('keymap')
     subdir('locale')
 	subdir('network')
