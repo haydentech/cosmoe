@@ -126,9 +126,19 @@ InvertColorSmart(rgb_color color)
 bool
 SecondaryMouseButtonDown(int32 modifiers, int32 buttons)
 {
-	return (buttons & B_SECONDARY_MOUSE_BUTTON) != 0
-		|| ((buttons & B_PRIMARY_MOUSE_BUTTON) != 0
-			&& (modifiers & B_CONTROL_KEY) != 0);
+	if ((buttons & B_SECONDARY_MOUSE_BUTTON) != 0)
+		return true;
+	if ((buttons & B_PRIMARY_MOUSE_BUTTON) == 0
+		|| (modifiers & B_CONTROL_KEY) == 0)
+		return false;
+
+	// On Linux the Control key is also reported as Command. In that case
+	// Ctrl-click toggles the selection in Tracker and must not be treated
+	// as a secondary-button click.
+	if ((modifiers & B_COMMAND_KEY) != 0)
+		return false;
+
+	return true;
 }
 
 
