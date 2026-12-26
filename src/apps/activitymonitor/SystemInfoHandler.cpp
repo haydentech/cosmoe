@@ -238,12 +238,12 @@ float
 SystemInfoHandler::Temperature() const
 {
 	if (!fHasThermalSensor)
-		return std::nanf("");
+		return NAN;
 
 #ifdef __linux__
 	BString contents;
 	if (!ReadFileString(fThermalTemperaturePath.String(), contents))
-		return std::nanf("");
+		return NAN;
 
 	// sysfs reports millidegrees Celsius.
 	double millidegrees = strtod(contents.String(), NULL);
@@ -253,12 +253,12 @@ SystemInfoHandler::Temperature() const
 	size_t size = sizeof(temperature);
 	if (sysctlbyname("hw.acpi.thermal.tz0.temperature", &temperature,
 			&size, NULL, 0) != 0 || temperature <= 0)
-		return std::nanf("");
+		return NAN;
 
 	// ACPI reports temperature in tenths of Kelvin.
 	return (float)(temperature / 10.0 - 273.15);
 #else
-	return std::nanf("");
+	return NAN;
 #endif
 }
 

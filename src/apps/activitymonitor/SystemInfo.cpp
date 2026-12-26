@@ -135,7 +135,7 @@ SystemInfo::SystemInfo(SystemInfoHandler* handler)
 	fMediaNodes(0),
 	fMediaConnections(0),
 	fMediaBuffers(0),
-	fTemperature(std::nanf(""))
+	fTemperature(NAN)
 {
 #if defined(__linux__) || defined(__FreeBSD__)
 	_RetrieveCPU();
