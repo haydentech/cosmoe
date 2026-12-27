@@ -124,6 +124,9 @@ BTokenSpace::RemoveToken(int32 token)
 	if (iterator == fTokenMap.end())
 		return false;
 
+	if (iterator->second.target != NULL)
+		iterator->second.target->Release();
+
 	fTokenMap.erase(iterator);
 	return true;
 }
