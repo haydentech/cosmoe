@@ -85,6 +85,8 @@ display_run(struct display *display);
 
 void
 display_exit(struct display *display);
+void
+display_destroy(struct display *display);
 
 void
 display_flush(struct display *display);

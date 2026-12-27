@@ -147,9 +147,7 @@ public:
 
 	virtual void DisplayDestroy(backend_display_t display)
 	{
-		// X11 window.h doesn't have display_destroy yet - may need to add
-		// For now, do nothing - X will clean up on exit
-		(void)display;
+		display_destroy((struct display*)display);
 	}
 
 	virtual void DisplayRun(backend_display_t display)

@@ -2489,7 +2489,12 @@ void
 display_exit(struct display *display)
 {
 	display->exit_requested = true;
-	
+	display->running = false;
+}
+
+void
+display_destroy(struct display *display)
+{
 	/* Destroy all windows */
 	while (display->num_windows > 0) {
 		struct window *window = display->windows[0];
