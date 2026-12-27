@@ -440,6 +440,9 @@ BApplication::~BApplication()
 	// unregister from the roster
 	BPrivate::UnregisterRemoteAppMessenger();
 
+	delete fServerLink;
+	fServerLink = NULL;
+
 	delete static_cast<BCursor*>(fCursorData);
 	fCursorData = NULL;
 
@@ -1469,6 +1472,7 @@ BApplication::_ConnectToServer()
 	// PortLink(send_port, receive_port)
 	// - send_port: where we WRITE (backend reads) → backendPort
 	// - receive_port: where we READ (backend writes) → appPort
+	delete fServerLink;
 	fServerLink = new BPrivate::PortLink(backendPort, appPort);
 	
 	// Tell the display to listen on this port
@@ -1640,11 +1644,17 @@ BApplication::InitialWorkspace()
 int32
 BApplication::_CountWindows(bool includeMenus) const
 {
+	AutoLocker<BLooperList> listLock(gLooperList);
+	if (!listLock.IsLocked())
+		return 0;
+
 	uint32 count = 0;
-	for (int32 i = 0; i < gLooperList.CountLoopers(); i++) {
+	int32 total = gLooperList.CountLoopers();
+	for (int32 i = 0; i < total; i++) {
 		BWindow* window = dynamic_cast<BWindow*>(gLooperList.LooperAt(i));
-		if (window != NULL && !window->fOffscreen && (includeMenus
-				|| dynamic_cast<BMenuWindow*>(window) == NULL)) {
+		// Skip windows that are not running yet, so their members are valid.
+		if (window != NULL && window->Thread() >= 0 && !window->fOffscreen
+			&& (includeMenus || dynamic_cast<BMenuWindow*>(window) == NULL)) {
 			count++;
 		}
 	}
@@ -1661,16 +1671,16 @@ BApplication::_WindowAt(uint32 index, bool includeMenus) const
 		return NULL;
 
 	uint32 count = gLooperList.CountLoopers();
-	for (uint32 i = 0; i < count && index < count; i++) {
+	for (uint32 i = 0; i < count; i++) {
 		BWindow* window = dynamic_cast<BWindow*>(gLooperList.LooperAt(i));
-		if (window == NULL || (window != NULL && window->fOffscreen)
+		if (window == NULL || window->Thread() < 0 || window->fOffscreen
 			|| (!includeMenus && dynamic_cast<BMenuWindow*>(window) != NULL)) {
-			index++;
 			continue;
 		}
 
-		if (i == index)
+		if (index == 0)
 			return window;
+		index--;
 	}
 
 	return NULL;
