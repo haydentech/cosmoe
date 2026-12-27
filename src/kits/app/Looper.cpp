@@ -1110,6 +1110,10 @@ BLooper::_ReadMessageFromPort(bigtime_t timeout)
 	if (bufferSize < B_OK)
 		return NULL;
 
+	// A zero-byte port message is only a wakeup for the looper.
+	if (bufferSize < (ssize_t)sizeof(uint32))
+		return NULL;
+
 	PRINT(("BLooper::_ReadMessageFromPort() read: %.4s, %p (%d bytes)\n",
 		(char*)msgCode, buffer, bufferSize));
 

@@ -1328,7 +1328,7 @@ status_t
 BMessage::Unflatten(const void* flatBuffer, size_t flatBufferSize)
 {
 	DEBUG_FUNCTION_ENTER;
-	if (flatBuffer == NULL)
+	if (flatBuffer == NULL || flatBufferSize < sizeof(uint32))
 		return B_BAD_VALUE;
 
 	uint32 format = *(uint32*)flatBuffer;
