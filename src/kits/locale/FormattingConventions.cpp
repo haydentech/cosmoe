@@ -609,7 +609,7 @@ bool
 BFormattingConventions::Use24HourClock() const
 {
 	int8 use24HourClock = fExplicitUse24HourClock != CLOCK_HOURS_UNSET
-		?  fExplicitUse24HourClock : fCachedUse24HourClock;
+		? fExplicitUse24HourClock : fCachedUse24HourClock;
 
 	if (use24HourClock == CLOCK_HOURS_UNSET) {
 		BString format;
@@ -619,7 +619,7 @@ BFormattingConventions::Use24HourClock() const
 		return fCachedUse24HourClock == CLOCK_HOURS_24;
 	}
 
-	return fExplicitUse24HourClock == CLOCK_HOURS_24;
+	return use24HourClock == CLOCK_HOURS_24;
 }
 
 
@@ -630,10 +630,9 @@ BFormattingConventions::SetExplicitUse24HourClock(bool value)
 	if (fExplicitUse24HourClock == newUse24HourClock)
 		return;
 
+	UnsetExplicitUse24HourClock();
+		// clears cache
 	fExplicitUse24HourClock = newUse24HourClock;
-
-	for (int s = 0; s < B_TIME_FORMAT_STYLE_COUNT; ++s)
-		fCachedTimeFormats[s].Truncate(0);
 }
 
 
@@ -644,6 +643,10 @@ BFormattingConventions::UnsetExplicitUse24HourClock()
 
 	for (int s = 0; s < B_TIME_FORMAT_STYLE_COUNT; ++s)
 		fCachedTimeFormats[s].Truncate(0);
+	for (int s = 0; s < B_DATE_FORMAT_STYLE_COUNT; ++s) {
+		for (int t = 0; t < B_TIME_FORMAT_STYLE_COUNT; ++t)
+			fCachedDateTimeFormats[s][t].Truncate(0);
+	}
 }
 
 
