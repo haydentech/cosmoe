@@ -138,8 +138,11 @@ Model::Model(const node_ref* dirNode, const entry_ref* ref, const char* name,
 	bool open, bool writable)
 	:
 	fPreferredAppName(NULL),
+	fBaseType(kUnknownNode),
+	fIconFrom(kUnknownSource),
 	fWritable(false),
 	fNode(NULL),
+	fStatus(B_NO_INIT),
 	fHasLocalizedName(false),
 	fLocalizedNameIsCached(false)
 {
@@ -150,8 +153,11 @@ Model::Model(const node_ref* dirNode, const entry_ref* ref, const char* name,
 Model::Model(const BEntry* entry, bool open, bool writable)
 	:
 	fPreferredAppName(NULL),
+	fBaseType(kUnknownNode),
+	fIconFrom(kUnknownSource),
 	fWritable(false),
 	fNode(NULL),
+	fStatus(B_NO_INIT),
 	fHasLocalizedName(false),
 	fLocalizedNameIsCached(false)
 {

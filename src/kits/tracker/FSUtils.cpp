@@ -2721,7 +2721,7 @@ FSGetTrashDir(BDirectory* trashDir, dev_t dev)
 
 	if (result == B_OK) {
 		// make Trash directory invisible
-		PoseInfo poseInfo;
+		PoseInfo poseInfo = {};
 		poseInfo.fInvisible = true;
 
 		StatStruct statbuf;
