@@ -64,49 +64,41 @@ BLocker messageRunnersLock("message runners");
 
 void destroy_runner(int32 token)
 {
-	if (token >= 0) {
-		messageRunnersLock.Lock();
+	if (token < 0)
+		return;
 
-		for (int32 i = 0; i < messageRunners.CountItems(); i++) {
-			RunnerData* runner = (RunnerData*)messageRunners.ItemAt(i);
-			if (runner->token == token) {
+	// Remove the runner from the list first, but do not hold the list lock
+	// while waiting for the thread. The thread needs that lock to look
+	// itself up.
+	RunnerData* runner = NULL;
+	messageRunnersLock.Lock();
+	for (int32 i = 0; i < messageRunners.CountItems(); i++) {
+		RunnerData* candidate = (RunnerData*)messageRunners.ItemAt(i);
+		if (candidate != NULL && candidate->token == token) {
+			runner = candidate;
 			messageRunners.RemoveItem(i);
-
-			BMessage* message = runner->message;
-
-			if (!runner->detach) {
-				// Signal thread to stop gracefully
-				pthread_mutex_lock(&runner->mutex);
-				runner->shouldStop = true;
-				pthread_cond_signal(&runner->condition);
-				
-				// Wait for any in-progress SendMessage to complete
-				// The thread increments refCount before SendMessage and decrements after
-				while (runner->refCount > 0) {
-					pthread_mutex_unlock(&runner->mutex);
-					sched_yield();  // Give the thread time to finish
-					pthread_mutex_lock(&runner->mutex);
-				}
-				pthread_mutex_unlock(&runner->mutex);
-				
-				// Now wait for thread to exit completely
-				pthread_join(runner->thread, NULL);
-				
-				pthread_mutex_destroy(&runner->mutex);
-				pthread_cond_destroy(&runner->condition);
-				free(runner);
-			}
-			
-			// Delete the message after the thread has exited
-			if (message != NULL)
-				delete message;
-			
 			break;
-			}
 		}
-	
-		messageRunnersLock.Unlock();
 	}
+	messageRunnersLock.Unlock();
+
+	if (runner == NULL || runner->detach)
+		return;
+
+	// Signal the thread to stop and wait until it is fully gone before
+	// freeing the runner data.
+	pthread_mutex_lock(&runner->mutex);
+	runner->shouldStop = true;
+	pthread_cond_signal(&runner->condition);
+	pthread_mutex_unlock(&runner->mutex);
+
+	pthread_join(runner->thread, NULL);
+
+	BMessage* message = runner->message;
+	pthread_mutex_destroy(&runner->mutex);
+	pthread_cond_destroy(&runner->condition);
+	delete message;
+	free(runner);
 }
 
 
@@ -435,22 +427,18 @@ void* MessageRunnerLoop(void *data)
 {
 	int32 runnerToken = *(int32 *)data;
 	free(data);  // Take ownership and free the heap-allocated token
+
+	// Use the token to find our runner. Do not keep the last item if no
+	// item matches, or we could use another runner's data.
 	RunnerData* runner = NULL;
-
 	messageRunnersLock.Lock();
-
-	// Use the token to find our runner
 	for (int32 i = 0; i < messageRunners.CountItems(); i++) {
-		runner = (RunnerData*)messageRunners.ItemAt(i);
-
-		if (runner == NULL)
-			continue;
-
-		if (runner->token == runnerToken) {
+		RunnerData* candidate = (RunnerData*)messageRunners.ItemAt(i);
+		if (candidate != NULL && candidate->token == runnerToken) {
+			runner = candidate;
 			break;
 		}
 	}
-
 	messageRunnersLock.Unlock();
 
 	// Bad token?  We never found the desired runner
@@ -463,28 +451,15 @@ void* MessageRunnerLoop(void *data)
 	// Main message sending loop
 	for (;;) {
 		pthread_mutex_lock(&runner->mutex);
-		bool shouldStop = runner->shouldStop;
-		
-		if (shouldStop) {
-			pthread_mutex_unlock(&runner->mutex);
-			break;
-		}
-		
-		// Check if we still have messages to send
-		if (runner->count == 0) {
-			pthread_mutex_unlock(&runner->mutex);
-			break;
-		}
-		
-		// Get next send time and interval for this iteration
-		bigtime_t nextTime = runner->nextTime;
-		bigtime_t interval = runner->interval;
-		pthread_mutex_unlock(&runner->mutex);
-		
-		// Wait until the next send time, or until parameters or shutdown change.
-		bigtime_t now = system_time();
-		if (nextTime > now) {
-			bigtime_t sleepTime = nextTime - now;
+
+		// Wait until the next send time, a parameter change, or a stop.
+		// Keep the condition inside the loop so a signal is never lost.
+		while (!runner->shouldStop && runner->count != 0) {
+			bigtime_t now = system_time();
+			if (runner->nextTime <= now)
+				break;
+
+			bigtime_t sleepTime = runner->nextTime - now;
 			struct timespec ts;
 			clock_gettime(CLOCK_REALTIME, &ts);
 			ts.tv_sec += sleepTime / 1000000;
@@ -493,93 +468,79 @@ void* MessageRunnerLoop(void *data)
 				ts.tv_sec++;
 				ts.tv_nsec -= 1000000000;
 			}
-
-			pthread_mutex_lock(&runner->mutex);
 			pthread_cond_timedwait(&runner->condition, &runner->mutex, &ts);
-			pthread_mutex_unlock(&runner->mutex);
 		}
-		
-		// Check again if we should stop after sleeping
-		pthread_mutex_lock(&runner->mutex);
-		shouldStop = runner->shouldStop;
-		if (shouldStop) {
+
+		if (runner->shouldStop || runner->count == 0) {
 			pthread_mutex_unlock(&runner->mutex);
 			break;
 		}
-		
-		// Check if we still have messages to send
-		if (runner->count == 0) {
-			pthread_mutex_unlock(&runner->mutex);
-			break;
-		}
-		
+
 		// Decrement count before sending
 		if (runner->count > 0)
 			runner->count--;
-		
+
 		// Set reply target on the message before sending
 		BMessage::Private(runner->message).SetReply(runner->replyTo);
-		
-		// Increment refCount to prevent runner from being freed during SendMessage
+
 		runner->refCount++;
+		BMessenger target = runner->target;
+		BMessenger replyTo = runner->replyTo;
+		BMessage* message = runner->message;
 		pthread_mutex_unlock(&runner->mutex);
-		
+
 		// Send the message without blocking on a full target port
-		status_t err = runner->target.SendMessage(runner->message, runner->replyTo, 0);
-		
-		// Decrement refCount after SendMessage completes
+		status_t err = target.SendMessage(message, replyTo, 0);
+
 		pthread_mutex_lock(&runner->mutex);
 		runner->refCount--;
-		shouldStop = runner->shouldStop;
-		int32 remainingCount = runner->count;
-		interval = runner->interval;
-		
-		// B_WOULD_BLOCK means target port is full but target still exists - treat as success
-		// Any other error means target is likely gone - stop the runner
+
+		// B_WOULD_BLOCK means target port is full but target still exists.
+		// Any other error means the target is likely gone - stop the runner.
 		if (err != B_OK && err != B_WOULD_BLOCK) {
 			runner->count = 0;
 			printf("----- message runner: target gone or serious error (err = %d), stopping\n", err);
 			pthread_mutex_unlock(&runner->mutex);
 			break;
 		}
-		
-		// Check if we should stop
-		if (shouldStop) {
+
+		if (runner->shouldStop || runner->count == 0) {
 			pthread_mutex_unlock(&runner->mutex);
 			break;
 		}
-		
-		// Check if we've finished all messages
-		if (remainingCount == 0) {
-			bool shouldFree = (runner->detach && runner->refCount == 0);
-			pthread_mutex_unlock(&runner->mutex);
-			
-			if (shouldFree) {
-				// Don't delete message here - destroy_runner will do it
-				free(runner);
-				runner = NULL;
-			}
-			break;
-		}
-		
+
 		// Calculate next send time using absolute timing to avoid drift
+		bigtime_t interval = runner->interval;
 		runner->nextTime = add_time(runner->nextTime, interval);
-		
-		// For unlimited runners (count < 0), skip missed messages if we're late
-		now = system_time();
-		if (runner->nextTime < now && remainingCount < 0) {
+
+		// For unlimited runners (count < 0), skip missed messages if late
+		bigtime_t now = system_time();
+		if (runner->nextTime < now && runner->count < 0) {
 			// Keep the remainder modulo interval to maintain phase
 			bigtime_t behind = now - runner->nextTime;
 			bigtime_t remainder = behind % interval;
 			runner->nextTime = add_time(now, interval - remainder);
 		}
-		
+
 		pthread_mutex_unlock(&runner->mutex);
 	}
 
-	// If we are detached, we must clean up after ourselves
-	if (runner && runner->detach) {
-		destroy_runner(runnerToken);
+	// Detached runners have no BMessageRunner object to clean up after them.
+	if (runner->detach) {
+		messageRunnersLock.Lock();
+		for (int32 i = 0; i < messageRunners.CountItems(); i++) {
+			if (messageRunners.ItemAt(i) == runner) {
+				messageRunners.RemoveItem(i);
+				break;
+			}
+		}
+		messageRunnersLock.Unlock();
+
+		BMessage* message = runner->message;
+		pthread_mutex_destroy(&runner->mutex);
+		pthread_cond_destroy(&runner->condition);
+		delete message;
+		free(runner);
 	}
 
 	return NULL;
@@ -626,6 +587,7 @@ BMessageRunner::_RegisterRunner(BMessenger target, const BMessage* message,
 	runner->count = count;
 	runner->detach = detach;
 	runner->replyTo = replyTo;
+	runner->thread = 0;
 	runner->token = -1;
 	runner->shouldStop = false;
 	runner->refCount = 0;
