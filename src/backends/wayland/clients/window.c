@@ -87,6 +87,8 @@ enum {
 enum {
 	COSMOE_WINDOW_LOOK_DESKTOP = 4,
 	COSMOE_WINDOW_FEEL_MODAL_APP = 1,
+	COSMOE_WINDOW_FEEL_MODAL_SUBSET = 2,
+	COSMOE_WINDOW_FEEL_MODAL_ALL = 3,
 	COSMOE_WINDOW_FEEL_FLOATING_APP = 4,
 	COSMOE_WINDOW_FEEL_DESKTOP = 1024
 };
@@ -812,6 +814,14 @@ struct window {
 	int32_t token;  /* BWindow object token for PortLink window identification */
 	struct widget *topview_widget;
 };
+
+static int
+window_is_modal(const struct window *window)
+{
+	return window->feel == COSMOE_WINDOW_FEEL_MODAL_APP
+		|| window->feel == COSMOE_WINDOW_FEEL_MODAL_SUBSET
+		|| window->feel == COSMOE_WINDOW_FEEL_MODAL_ALL;
+}
 
 static int
 window_has_visible_modal_child(struct window *window)
@@ -7577,11 +7587,18 @@ window_sync_parent(struct window *window)
 	if (!window->xdg_surface)
 		return;
 
-	if (parent == NULL && window->always_on_top && window->appid != NULL) {
+	/* A floating or modal window with no parent of its own is kept above
+	 * the app's other windows by giving it one of them as its parent, as
+	 * app_server keeps it above them on Haiku. Without one, clicking the
+	 * main window raised it over an open modal dialog, which then blocked
+	 * the main window from behind it. */
+	if (parent == NULL && (window->always_on_top || window_is_modal(window))
+		&& window->appid != NULL) {
 		struct window *candidate;
 		wl_list_for_each(candidate, &window->display->window_list, link) {
 			if (candidate != window && !candidate->hidden
-				&& !candidate->always_on_top && candidate->appid != NULL
+				&& !candidate->always_on_top && !window_is_modal(candidate)
+				&& candidate->appid != NULL
 				&& strcmp(candidate->appid, window->appid) == 0) {
 				parent = candidate;
 				break;

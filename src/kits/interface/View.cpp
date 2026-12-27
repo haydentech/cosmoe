@@ -6092,7 +6092,7 @@ BView::InvertRect(BRect rect)
 	// but I'm not sure this is the right way to handle this.
 
 	// Trigger redraw to copy backing surface to window
-	if (fOwner->fWindowToken != B_NULL_TOKEN) {
+	if (updateRect == NULL && fOwner->fWindowToken != B_NULL_TOKEN) {
 		if (!fOwner->fUpdateRequested) {
 			fOwner->fUpdateRequested = true;
 			BEGIN_MESSAGE

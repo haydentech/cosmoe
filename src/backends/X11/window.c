@@ -2198,6 +2198,10 @@ display_handle_redraw(struct display *display)
 	for (int i = 0; i < display->num_windows; i++) {
 		struct window *window = display->windows[i];
 		if (window && window->need_redraw && window->widget) {
+			/* Clear before calling the handler so the handler can ask for
+			 * another redraw while it runs (for example when the backing
+			 * surface lock is busy) without that request being lost. */
+			window->need_redraw = false;
 			if (window->widget->redraw_handler) {
 				window->widget->redraw_handler(window->widget,
 							       window->widget->user_data);
@@ -2219,7 +2223,6 @@ display_handle_redraw(struct display *display)
 				
 				did_redraw = true;
 			}
-			window->need_redraw = false;
 		}
 	}
 	
