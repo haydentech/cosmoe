@@ -247,7 +247,9 @@ void*
 BMessage::operator new(size_t size)
 {
 	DEBUG_FUNCTION_ENTER2;
-	return sMsgCache->Get(size);
+	if (sMsgCache != NULL)
+		return sMsgCache->Get(size);
+	return ::operator new[](size);
 }
 
 
@@ -255,7 +257,9 @@ void*
 BMessage::operator new(size_t size, const std::nothrow_t& noThrow)
 {
 	DEBUG_FUNCTION_ENTER2;
-	return sMsgCache->Get(size);
+	if (sMsgCache != NULL)
+		return sMsgCache->Get(size);
+	return ::operator new[](size, noThrow);
 }
 
 
@@ -273,7 +277,10 @@ BMessage::operator delete(void* pointer, size_t size)
 	DEBUG_FUNCTION_ENTER2;
 	if (pointer == NULL)
 		return;
-	sMsgCache->Save(pointer, size);
+	if (sMsgCache != NULL)
+		sMsgCache->Save(pointer, size);
+	else
+		::operator delete[](pointer);
 }
 
 

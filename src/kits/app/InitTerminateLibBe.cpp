@@ -122,12 +122,11 @@ terminate_after()
 
 	BRoster::Private::DeleteBeRoster();
 	
-    // Don't clean up the message cache on exit - it causes crashes
-    // when other static objects (like BClipboard) are destroyed after
-    // this and try to delete BMessages that reference the cache.
-    // The OS will clean up the memory anyway.
+    // BMessage allocation falls back to the normal heap once the cache is
+    // cleared, so static objects destroyed after this can still delete
+    // messages safely.
+    BMessage::Private::StaticCacheCleanup();
     // BMessage::Private::StaticCleanup();
-    // BMessage::Private::StaticCacheCleanup();
 
 	DBG(OUT("terminate_after() done\n"));
 }
