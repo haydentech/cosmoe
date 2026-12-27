@@ -1918,7 +1918,6 @@ MergeFileView::MergeFileView(const char* name)
 	fLastFocusedSide(0),
 	fFileFields{NULL, NULL},
 	fFileButtons{NULL, NULL},
-	fFilePanels{NULL, NULL},
 	fTextViews{NULL, NULL},
 	fLinksView(NULL),
 	fOverviewMaps{NULL, NULL},
@@ -1936,22 +1935,6 @@ MergeFileView::MergeFileView(const char* name)
 	SetResizingMode(B_FOLLOW_ALL);
 	SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
 	SetLayout(new BGroupLayout(B_VERTICAL, B_USE_DEFAULT_SPACING));
-
-	fFilePanels[0] = new(std::nothrow) BFilePanel(B_OPEN_PANEL, NULL, NULL,
-		B_FILE_NODE, false);
-	fFilePanels[1] = new(std::nothrow) BFilePanel(B_OPEN_PANEL, NULL, NULL,
-		B_FILE_NODE, false);
-	if (fFilePanels[0] == NULL || fFilePanels[1] == NULL)
-		fprintf(stderr, "Unable to allocate file selection panels\n");
-
-	if (fFilePanels[0] != NULL) {
-		BMessage message(SELECT_LEFT_FILE);
-		fFilePanels[0]->SetMessage(&message);
-	}
-	if (fFilePanels[1] != NULL) {
-		BMessage message(SELECT_RIGHT_FILE);
-		fFilePanels[1]->SetMessage(&message);
-	}
 
 	DifferenceTextView* textViews[2] = {NULL, NULL};
 	BScrollView* contentAreas[2] = {NULL, NULL};
@@ -2058,8 +2041,6 @@ MergeFileView::MergeFileView(const char* name)
 
 MergeFileView::~MergeFileView()
 {
-	for (int32 side = 0; side < 2; side++)
-		delete fFilePanels[side];
 }
 
 
@@ -2070,8 +2051,6 @@ MergeFileView::AttachedToWindow()
 	_UpdateTabLabel();
 	BMessenger target(this);
 	for (int32 side = 0; side < 2; side++) {
-		if (fFilePanels[side] != NULL)
-			fFilePanels[side]->SetTarget(target);
 		if (fFileButtons[side] != NULL) {
 			status_t status = fFileButtons[side]->SetTarget(target);
 			if (status != B_OK) {
@@ -2108,14 +2087,25 @@ MergeFileView::MessageReceived(BMessage* message)
 {
 	switch (message->what) {
 		case BROWSE_LEFT_FILE:
-			if (fFilePanels[0] != NULL)
-				fFilePanels[0]->Show();
-			break;
-
 		case BROWSE_RIGHT_FILE:
-			if (fFilePanels[1] != NULL)
-				fFilePanels[1]->Show();
+		{
+			int32 side = message->what == BROWSE_LEFT_FILE ? 0 : 1;
+			MergeWindow* mergeWindow = dynamic_cast<MergeWindow*>(Window());
+			BFilePanel* panel = mergeWindow != NULL
+				? mergeWindow->OpenPanel() : NULL;
+			if (panel == NULL) {
+				fprintf(stderr, "Unable to allocate file selection panel\n");
+				break;
+			}
+			BMessage selection(side == 0 ? SELECT_LEFT_FILE
+				: SELECT_RIGHT_FILE);
+			panel->SetTarget(BMessenger(this));
+			panel->SetMessage(&selection);
+			panel->SetNodeFlavors(B_FILE_NODE);
+			panel->Refresh();
+			panel->Show();
 			break;
+		}
 
 		case LOAD_FILE:
 			_LoadComparison();

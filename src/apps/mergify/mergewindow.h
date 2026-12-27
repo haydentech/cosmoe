@@ -34,6 +34,7 @@ class MergeWindow : public BWindow
 {
 public:
 		MergeWindow (BRect aRect);
+virtual	~MergeWindow();
 
 virtual	bool			QuitRequested();
 virtual	void			MessageReceived(BMessage* message);
@@ -41,6 +42,8 @@ virtual	void			MessageReceived(BMessage* message);
 		void			Populate();
 		void			UpdateSaveState();
 		void			UpdateNavigationState();
+		BFilePanel*		OpenPanel();
+		BFilePanel*		SavePanel();
 private:
 		enum { kRecentDiffLimit = 5 };
 
@@ -80,9 +83,8 @@ private:
 		int32			fRecentFolderCount = 0;
 
 		BBitmap*		fIcon;
-		BFilePanel*		fFilePanel;
-		BFilePanel*		fSavePanel;
-		BFilePanel*		fTrackerPanel;
+		BFilePanel*		fOpenPanel = NULL;
+		BFilePanel*		fSavePanel = NULL;
 
 		bool			fResized = false;
 };

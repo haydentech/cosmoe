@@ -14,7 +14,6 @@
 
 class BBitmap;
 class BButton;
-class BFilePanel;
 class BGroupView;
 class BTextControl;
 class DifferenceLinksView;
@@ -76,7 +75,6 @@ private:
 	int32				fLastFocusedSide;
 	BTextControl*		fFileFields[2];
 	BButton*			fFileButtons[2];
-	BFilePanel*			fFilePanels[2];
 	DifferenceTextView*	fTextViews[2];
 	DifferenceLinksView* fLinksView;
 	OverviewMapView*		fOverviewMaps[2];

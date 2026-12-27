@@ -1,4 +1,5 @@
 #include <Application.h>
+#include <new>
 #include "mergewindow.h"
 #include "IconTab.h"
 #include "IconTabView.h"
@@ -267,10 +268,35 @@ private:
 
 
 MergeWindow::MergeWindow(BRect rect)
-	: BWindow(rect, B_TRANSLATE_SYSTEM_NAME("Mergify"), B_TITLED_WINDOW, 0),
-	fFilePanel(new BFilePanel(B_OPEN_PANEL)),
-	fSavePanel(new BFilePanel(B_SAVE_PANEL))
+	: BWindow(rect, B_TRANSLATE_SYSTEM_NAME("Mergify"), B_TITLED_WINDOW, 0)
 {
+}
+
+
+MergeWindow::~MergeWindow()
+{
+	delete fOpenPanel;
+	delete fSavePanel;
+}
+
+
+BFilePanel*
+MergeWindow::OpenPanel()
+{
+	if (fOpenPanel == NULL) {
+		fOpenPanel = new(std::nothrow) BFilePanel(B_OPEN_PANEL, NULL, NULL,
+			B_FILE_NODE, false);
+	}
+	return fOpenPanel;
+}
+
+
+BFilePanel*
+MergeWindow::SavePanel()
+{
+	if (fSavePanel == NULL)
+		fSavePanel = new(std::nothrow) BFilePanel(B_SAVE_PANEL);
+	return fSavePanel;
 }
 
 
@@ -993,8 +1019,14 @@ void MergeWindow::MessageReceived(BMessage* message)
 
 		case SHOW_FILE_PANEL:
 			{
-				if (fFilePanel) {
-					fFilePanel->Show();
+				BFilePanel* panel = OpenPanel();
+				if (panel != NULL) {
+					BMessage refs(B_REFS_RECEIVED);
+					panel->SetTarget(BMessenger(be_app));
+					panel->SetMessage(&refs);
+					panel->SetNodeFlavors(B_FILE_NODE);
+					panel->Refresh();
+					panel->Show();
 				} else {
 					printf("Warning: File panel not initialized\n");
 				}
@@ -1003,8 +1035,9 @@ void MergeWindow::MessageReceived(BMessage* message)
 
 		case SHOW_SAVE_PANEL:
 			{
-				if (fSavePanel) {
-					fSavePanel->Show();
+				BFilePanel* panel = SavePanel();
+				if (panel != NULL) {
+					panel->Show();
 				} else {
 					printf("Warning: Save panel not initialized\n");
 				}

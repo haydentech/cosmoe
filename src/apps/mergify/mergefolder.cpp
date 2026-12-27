@@ -963,7 +963,6 @@ MergeFolderView::MergeFolderView(const char* name)
 	fFolderFields{NULL, NULL},
 	fLists{NULL, NULL},
 	fFolderButtons{NULL, NULL},
-	fFolderPanels{NULL, NULL},
 	fFolderIcon(NULL),
 	fFileIcon(NULL),
 	fOverviewMaps{NULL, NULL},
@@ -996,22 +995,6 @@ MergeFolderView::MergeFolderView(const char* name)
 		fprintf(stderr, "Unable to load file_icon resource: %d\n", iconStatus);
 		delete fFileIcon;
 		fFileIcon = NULL;
-	}
-
-	fFolderPanels[0] = new(std::nothrow) BFilePanel(B_OPEN_PANEL, NULL, NULL,
-		B_DIRECTORY_NODE, false);
-	fFolderPanels[1] = new(std::nothrow) BFilePanel(B_OPEN_PANEL, NULL, NULL,
-		B_DIRECTORY_NODE, false);
-	if (fFolderPanels[0] == NULL || fFolderPanels[1] == NULL)
-		fprintf(stderr, "Unable to allocate folder selection panels\n");
-
-	if (fFolderPanels[0] != NULL) {
-		BMessage message(SELECT_LEFT_FOLDER);
-		fFolderPanels[0]->SetMessage(&message);
-	}
-	if (fFolderPanels[1] != NULL) {
-		BMessage message(SELECT_RIGHT_FOLDER);
-		fFolderPanels[1]->SetMessage(&message);
 	}
 
 	auto createFolderPane = [this](const char* paneName,
@@ -1124,7 +1107,6 @@ MergeFolderView::~MergeFolderView()
 		BIconOutlineListView* list = fLists[side];
 		if (list != NULL)
 			list->MakeEmpty();
-		delete fFolderPanels[side];
 	}
 
 	delete fFolderIcon;
@@ -1138,8 +1120,6 @@ MergeFolderView::AttachedToWindow()
 	BView::AttachedToWindow();
 	BMessenger target(this);
 	for (int32 side = 0; side < 2; side++) {
-		if (fFolderPanels[side] != NULL)
-			fFolderPanels[side]->SetTarget(target);
 		if (fFolderButtons[side] != NULL) {
 			status_t status = fFolderButtons[side]->SetTarget(target);
 			if (status != B_OK) {
@@ -1175,14 +1155,25 @@ MergeFolderView::MessageReceived(BMessage* message)
 {
 	switch (message->what) {
 		case BROWSE_LEFT_FOLDER:
-			if (fFolderPanels[0] != NULL)
-				fFolderPanels[0]->Show();
-			break;
-
 		case BROWSE_RIGHT_FOLDER:
-			if (fFolderPanels[1] != NULL)
-				fFolderPanels[1]->Show();
+		{
+			int32 side = message->what == BROWSE_LEFT_FOLDER ? 0 : 1;
+			MergeWindow* mergeWindow = dynamic_cast<MergeWindow*>(Window());
+			BFilePanel* panel = mergeWindow != NULL
+				? mergeWindow->OpenPanel() : NULL;
+			if (panel == NULL) {
+				fprintf(stderr, "Unable to allocate folder selection panel\n");
+				break;
+			}
+			BMessage selection(side == 0 ? SELECT_LEFT_FOLDER
+				: SELECT_RIGHT_FOLDER);
+			panel->SetTarget(BMessenger(this));
+			panel->SetMessage(&selection);
+			panel->SetNodeFlavors(B_DIRECTORY_NODE);
+			panel->Refresh();
+			panel->Show();
 			break;
+		}
 
 		case LOAD_DIRECTORY:
 			_LoadComparison();

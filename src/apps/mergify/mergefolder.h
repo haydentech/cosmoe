@@ -9,7 +9,6 @@
 
 class BBitmap;
 class BButton;
-class BFilePanel;
 class BGroupView;
 class BIconOutlineListView;
 class BTextControl;
@@ -63,7 +62,6 @@ private:
 	BTextControl*		fFolderFields[2];
 	BIconOutlineListView* fLists[2];
 	BButton*			fFolderButtons[2];
-	BFilePanel*			fFolderPanels[2];
 	BBitmap*			fFolderIcon;
 	BBitmap*			fFileIcon;
 	OverviewMapView*	fOverviewMaps[2];
