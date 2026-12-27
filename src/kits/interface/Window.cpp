@@ -5698,6 +5698,8 @@ BWindow::task_looper()
 
 			if (fTerminating) {
 				// we leave the looper locked when we quit
+				delete fLastMessage;
+				fLastMessage = NULL;
 				return;
 			}
 

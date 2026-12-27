@@ -115,12 +115,11 @@ BLooper::~BLooper()
 
 	Lock();
 
-	// COSMOE: Don't delete fLastMessage if the thread is/was running!
-	// The thread's task_looper() is responsible for cleaning up fLastMessage
-	// before returning. If we delete it here while the thread is still
-	// processing it, we get a use-after-free crash.
-	// Only delete if the thread never ran (fRunCalled == false).
-	if (fLastMessage && !fRunCalled) {
+	// The thread's task_looper() deletes fLastMessage before it returns.
+	// When the looper deletes itself from its own thread (Quit()), the
+	// dispatch loop unwinds through this destructor, so delete the message
+	// here. Do not touch it when another thread deletes a running looper.
+	if (fLastMessage && (!fRunCalled || find_thread(NULL) == fThread)) {
 		delete fLastMessage;
 		fLastMessage = NULL;
 	}
@@ -1235,6 +1234,8 @@ BLooper::task_looper()
 
 			if (fTerminating) {
 				// we leave the looper locked when we quit
+				delete fLastMessage;
+				fLastMessage = NULL;
 				return;
 			}
 
