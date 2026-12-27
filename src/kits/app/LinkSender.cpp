@@ -265,7 +265,7 @@ LinkSender::AttachShape(BShape& shape)
 		Attach(opList, opCount * sizeof(uint32));
 	if (ptCount > 0)
 		Attach(ptList, ptCount * sizeof(BPoint));
-	return B_OK;
+	return fCurrentStatus;
 }
 
 
@@ -342,7 +342,7 @@ LinkSender::AttachGradient(const BGradient& gradient)
 			break;
 		}
 	}
-	return B_OK;
+	return fCurrentStatus;
 }
 
 
