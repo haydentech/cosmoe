@@ -14,6 +14,7 @@
 #include <errno.h>
 #include <cstring>
 #include <new>
+#include <optional>
 #include <stdio.h>
 #include <string>
 #include <vector>
@@ -74,6 +75,7 @@ const uint32 OPEN_RIGHT_FILE = 'OpRt';
 const uint32 UPDATE_OVERVIEW_MAPS = 'UpOv';
 const uint32 COPY_PATH_TO_CLIPBOARD = 'CpPt';
 const uint32 OPEN_CONTAINING_FOLDER = 'OpCf';
+const uint32 REEVALUATE_SELECTED = 'RvSl';
 
 
 class MergeOutlineItem : public BIconStringItem {
@@ -701,6 +703,82 @@ FilesDiffer(const DirectoryEntry& left, const DirectoryEntry& right,
 	}
 
 	return B_OK;
+}
+
+
+bool
+ReadEntryFromPath(const BString& path, DirectoryEntry& entry, bool& exists)
+{
+	exists = false;
+	struct stat entryStat;
+	if (lstat(path.String(), &entryStat) != 0)
+		return errno == ENOENT;
+
+	const char* fullPath = path.String();
+	const char* leaf = strrchr(fullPath, '/');
+	leaf = leaf != NULL ? leaf + 1 : fullPath;
+	const bool isSymlink = S_ISLNK(entryStat.st_mode);
+	bool isDirectory = S_ISDIR(entryStat.st_mode);
+	if (isSymlink) {
+		struct stat targetStat;
+		if (stat(fullPath, &targetStat) == 0)
+			isDirectory = S_ISDIR(targetStat.st_mode);
+	}
+	entry = DirectoryEntry(entry_ref(), fullPath, leaf, isDirectory, isSymlink,
+		S_ISREG(entryStat.st_mode), entryStat.st_size, entryStat.st_dev,
+		entryStat.st_ino);
+	exists = true;
+	return true;
+}
+
+
+void
+EvaluateAppearances(const DirectoryEntry* left, const DirectoryEntry* right,
+	MergeOutlineItem::Appearance& leftAppearance,
+	MergeOutlineItem::Appearance& rightAppearance)
+{
+	leftAppearance = MergeOutlineItem::NORMAL;
+	rightAppearance = MergeOutlineItem::NORMAL;
+	if (left == NULL && right == NULL)
+		return;
+	if (left == NULL) {
+		rightAppearance = MergeOutlineItem::ADDED;
+		leftAppearance = MergeOutlineItem::MISSING;
+	} else if (right == NULL) {
+		leftAppearance = MergeOutlineItem::ADDED;
+		rightAppearance = MergeOutlineItem::MISSING;
+	} else if (left->isDirectory != right->isDirectory
+		|| left->isSymlink != right->isSymlink) {
+		leftAppearance = MergeOutlineItem::ADDED;
+		rightAppearance = MergeOutlineItem::ADDED;
+	} else if (!left->isDirectory && !left->isSymlink
+		&& left->isRegularFile && right->isRegularFile) {
+		bool filesDiffer = false;
+		status_t status = FilesDiffer(*left, *right, filesDiffer);
+		if (status != B_OK) {
+			fprintf(stderr, "Unable to compare file '%s': %d\n",
+				left->name.c_str(), status);
+		}
+		if (filesDiffer) {
+			leftAppearance = MergeOutlineItem::MODIFIED;
+			rightAppearance = MergeOutlineItem::MODIFIED;
+		}
+	}
+}
+
+
+MergeOutlineItem*
+FindFolderItemForPath(BIconOutlineListView* list, const BString& relativePath)
+{
+	if (list == NULL)
+		return NULL;
+	for (int32 i = 0; i < list->FullListCountItems(); i++) {
+		MergeOutlineItem* item
+			= dynamic_cast<MergeOutlineItem*>(list->FullListItemAt(i));
+		if (item != NULL && item->RelativePath() == relativePath)
+			return item;
+	}
+	return NULL;
 }
 
 
@@ -1544,6 +1622,11 @@ MergeFolderView::ShowContextMenu(int32 side, BPoint screenWhere, int32 index)
 	BMenuItem* compareMenuItem = new BMenuItem("Compare", compareMessage);
 	compareMenuItem->SetEnabled(canCompare);
 	menu->AddItem(compareMenuItem);
+	BMenuItem* reevaluateItem = new BMenuItem("Reevaluate",
+		new BMessage(REEVALUATE_SELECTED));
+	reevaluateItem->SetEnabled(hasSelection
+		&& (hasSourceRoot || hasDestinationRoot));
+	menu->AddItem(reevaluateItem);
 	BMenuItem* copyItem = new BMenuItem(
 		side == 0 ? "Copy to Right" : "Copy to Left",
 		new BMessage(side == 0 ? MOVE_RIGHT : MOVE_LEFT));
@@ -1576,6 +1659,9 @@ MergeFolderView::ShowContextMenu(int32 side, BPoint screenWhere, int32 index)
 				_HandleFileActivation(chosen->Message(),
 					chosen->Message()->what == OPEN_LEFT_FILE);
 				break;
+			case REEVALUATE_SELECTED:
+				_ReevaluateSelection();
+				break;
 			case COPY_PATH_TO_CLIPBOARD:
 				_CopyPathsToClipboard(side);
 				break;
@@ -1587,6 +1673,89 @@ MergeFolderView::ShowContextMenu(int32 side, BPoint screenWhere, int32 index)
 		}
 	}
 	delete menu;
+}
+
+
+bool
+MergeFolderView::_ReevaluateSelection()
+{
+	if (fLists[0] == NULL || fLists[1] == NULL
+		|| fFolderFields[0] == NULL || fFolderFields[1] == NULL) {
+		return false;
+	}
+	const char* roots[2] = {fFolderFields[0]->Text(),
+		fFolderFields[1]->Text()};
+	if ((roots[0] == NULL || roots[0][0] == '\0')
+		&& (roots[1] == NULL || roots[1][0] == '\0')) {
+		return false;
+	}
+
+	std::vector<BString> selectedPaths;
+	for (int32 side = 0; side < 2; side++) {
+		BIconOutlineListView* list = fLists[side];
+		for (int32 i = 0; i < list->CountItems(); i++) {
+			if (!list->IsItemSelected(i))
+				continue;
+			MergeOutlineItem* selected
+				= dynamic_cast<MergeOutlineItem*>(list->ItemAt(i));
+			if (selected == NULL)
+				continue;
+			if (std::find(selectedPaths.begin(), selectedPaths.end(),
+					selected->RelativePath()) == selectedPaths.end()) {
+				selectedPaths.push_back(selected->RelativePath());
+			}
+		}
+	}
+	if (selectedPaths.empty())
+		return false;
+
+	bool success = true;
+	for (size_t i = 0; i < selectedPaths.size(); i++) {
+		const BString& relativePath = selectedPaths[i];
+		std::optional<DirectoryEntry> entries[2];
+		bool exists[2] = {false, false};
+		for (int32 side = 0; side < 2; side++) {
+			if (roots[side] == NULL || roots[side][0] == '\0')
+				continue;
+			BPath path(roots[side]);
+			status_t status = path.InitCheck();
+			if (status == B_OK)
+				status = path.Append(relativePath.String());
+			if (status != B_OK) {
+				fprintf(stderr, "Unable to resolve selected path: %d\n", status);
+				success = false;
+				continue;
+			}
+			DirectoryEntry entry(entry_ref(), "", "", false, false, false, 0,
+				0, 0);
+			if (!ReadEntryFromPath(path.Path(), entry, exists[side])) {
+				fprintf(stderr, "Unable to inspect selected path '%s'\n",
+					path.Path());
+				success = false;
+			}
+			if (exists[side])
+				entries[side] = entry;
+		}
+
+		MergeOutlineItem::Appearance appearances[2];
+		EvaluateAppearances(exists[0] ? &*entries[0] : NULL,
+			exists[1] ? &*entries[1] : NULL, appearances[0], appearances[1]);
+		for (int32 side = 0; side < 2; side++) {
+			MergeOutlineItem* item
+				= FindFolderItemForPath(fLists[side], relativePath);
+			if (item == NULL)
+				continue;
+			item->SetAppearance(appearances[side]);
+			int32 index = fLists[side]->IndexOf(item);
+			if (index >= 0)
+				fLists[side]->InvalidateItem(index);
+		}
+	}
+
+	UpdateOverviewMaps();
+	RequestOverviewUpdate();
+	_UpdateNavigationState();
+	return success;
 }
 
 

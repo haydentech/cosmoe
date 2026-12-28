@@ -43,6 +43,7 @@ private:
 	bool				_IsChangedFile(int32 index) const;
 	bool				_HasSelectedItems(int32 side) const;
 	bool				_CopySelection(int32 side);
+	bool				_ReevaluateSelection();
 	void				_CopyPathsToClipboard(int32 side);
 	void				_OpenContainingFolder(int32 side);
 	void				_UpdateNavigationState();
