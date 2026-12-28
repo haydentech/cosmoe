@@ -49,6 +49,13 @@ BBufferIO::~BBufferIO()
 }
 
 
+status_t
+BBufferIO::InitCheck() const
+{
+	return fBuffer == NULL ? B_NO_MEMORY : B_OK;
+}
+
+
 ssize_t
 BBufferIO::ReadAt(off_t pos, void* buffer, size_t size)
 {
