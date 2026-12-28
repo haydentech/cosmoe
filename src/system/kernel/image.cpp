@@ -78,6 +78,8 @@
 #include <mach-o/dyld.h>      // For _dyld_image_count(), _dyld_get_image_name(), etc.
 #include <mach-o/loader.h>    // For Mach-O header structures
 #include <mach/mach.h>         // For vm_region APIs (if needed for segment info)
+#include <errno.h>
+#include <signal.h>
 #endif
 
 #ifdef __FreeBSD__
@@ -394,6 +396,98 @@ status_t get_image_symbol(image_id imid, const char* name, int32 sclass, void** 
 }
 
 
+#ifdef __APPLE__
+// Finds the dyld image behind a dlopen() handle. The handle is opaque on
+// macOS, so match it against a RTLD_NOLOAD open of each loaded image.
+static bool
+find_apple_image(IMG_HANDLE handle, const struct mach_header** header,
+	intptr_t* slide, const char** name)
+{
+	uint32_t count = _dyld_image_count();
+	for (uint32_t i = 0; i < count; i++) {
+		const char* candidate = _dyld_get_image_name(i);
+		if (candidate == NULL)
+			continue;
+		void* candidateHandle = dlopen(candidate, RTLD_LAZY | RTLD_NOLOAD);
+		if (candidateHandle == NULL)
+			continue;
+		bool match = candidateHandle == handle;
+		dlclose(candidateHandle);
+		if (!match)
+			continue;
+		*header = _dyld_get_image_header(i);
+		*slide = _dyld_get_image_vmaddr_slide(i);
+		*name = candidate;
+		return true;
+	}
+	return false;
+}
+
+
+// Reads the __TEXT and __DATA segments of a loaded Mach-O image.
+static void
+get_apple_image_segments(const struct mach_header* header, intptr_t slide,
+	void** text_start, void** text_end, void** data_start, void** data_end)
+{
+	*text_start = NULL;
+	*text_end = NULL;
+	*data_start = NULL;
+	*data_end = NULL;
+
+	// Determine if this is 64-bit or 32-bit Mach-O
+	bool is_64bit = (header->magic == MH_MAGIC_64 || header->magic == MH_CIGAM_64);
+
+	if (is_64bit) {
+		const struct mach_header_64* header64 = (const struct mach_header_64*)header;
+		const struct load_command* cmd = (const struct load_command*)(header64 + 1);
+
+		for (uint32_t i = 0; i < header64->ncmds; i++) {
+			if (cmd->cmd == LC_SEGMENT_64) {
+				const struct segment_command_64* seg = (const struct segment_command_64*)cmd;
+
+				// __TEXT segment (executable code)
+				if (strcmp(seg->segname, "__TEXT") == 0) {
+					*text_start = (void*)(seg->vmaddr + slide);
+					*text_end = (void*)(seg->vmaddr + seg->vmsize + slide);
+				}
+				// __DATA segment (initialized data)
+				else if (strcmp(seg->segname, "__DATA") == 0 || strcmp(seg->segname, "__DATA_CONST") == 0) {
+					if (!*data_start) {
+						*data_start = (void*)(seg->vmaddr + slide);
+					}
+					*data_end = (void*)(seg->vmaddr + seg->vmsize + slide);
+				}
+			}
+			cmd = (const struct load_command*)((char*)cmd + cmd->cmdsize);
+		}
+	} else {
+		// 32-bit Mach-O (less common on modern macOS, but included for completeness)
+		const struct load_command* cmd = (const struct load_command*)(header + 1);
+
+		for (uint32_t i = 0; i < header->ncmds; i++) {
+			if (cmd->cmd == LC_SEGMENT) {
+				const struct segment_command* seg = (const struct segment_command*)cmd;
+
+				// __TEXT segment (executable code)
+				if (strcmp(seg->segname, "__TEXT") == 0) {
+					*text_start = (void*)(seg->vmaddr + slide);
+					*text_end = (void*)(seg->vmaddr + seg->vmsize + slide);
+				}
+				// __DATA segment (initialized data)
+				else if (strcmp(seg->segname, "__DATA") == 0) {
+					if (!*data_start) {
+						*data_start = (void*)(seg->vmaddr + slide);
+					}
+					*data_end = (void*)(seg->vmaddr + seg->vmsize + slide);
+				}
+			}
+			cmd = (const struct load_command*)((char*)cmd + cmd->cmdsize);
+		}
+	}
+}
+#endif
+
+
 status_t
 _get_image_info(image_id image, image_info *info, size_t size)
 {
@@ -479,6 +573,17 @@ _get_image_info(image_id image, image_info *info, size_t size)
 	if (address == NULL && record.isMainExecutable)
 		address = (void*)&_get_image_info;
 
+#ifdef __APPLE__
+	const struct mach_header* appleHeader = NULL;
+	intptr_t appleSlide = 0;
+	const char* appleName = NULL;
+	if (address == NULL && record.handle != NULL
+		&& find_apple_image(record.handle, &appleHeader, &appleSlide,
+			&appleName)) {
+		address = (void*)((uintptr_t)appleHeader + appleSlide);
+	}
+#endif
+
 #ifdef __unix__
 	if (address == NULL && record.handle != NULL) {
 		struct link_map* linkMap = NULL;
@@ -503,6 +608,15 @@ _get_image_info(image_id image, image_info *info, size_t size)
 	if (dl_info.dli_fname)
 		strncpy(image_path, dl_info.dli_fname, sizeof(image_path) - 1);
 	bool is_main_executable = false;
+
+#ifdef __APPLE__
+	if (appleHeader != NULL) {
+		get_apple_image_segments(appleHeader, appleSlide,
+			&text_start, &text_end, &data_start, &data_end);
+		if (appleName != NULL)
+			strncpy(image_path, appleName, sizeof(image_path) - 1);
+	}
+#endif
 
 #ifdef __linux__
 	char maps_path[64];
@@ -1016,6 +1130,11 @@ _get_next_image_info(team_id team, int32 *cookie, image_info *info, size_t size)
 	// macOS implementation: Use dyld APIs to enumerate loaded images
 	
 #ifdef __APPLE__
+	// dyld APIs enumerate this process, so reject nonexistent teams first.
+	pid_t pid = team == B_CURRENT_TEAM ? getpid() : (pid_t)team;
+	if (pid <= 0 || (kill(pid, 0) != 0 && errno != EPERM))
+		return B_BAD_TEAM_ID;
+
 	// Get the total number of loaded images
 	uint32_t image_count = _dyld_image_count();
 	
@@ -1044,57 +1163,8 @@ _get_next_image_info(team_id team, int32 *cookie, image_info *info, size_t size)
 	void* text_end = NULL;
 	void* data_start = NULL;
 	void* data_end = NULL;
-	
-	// Determine if this is 64-bit or 32-bit Mach-O
-	bool is_64bit = (header->magic == MH_MAGIC_64 || header->magic == MH_CIGAM_64);
-	
-	if (is_64bit) {
-		const struct mach_header_64* header64 = (const struct mach_header_64*)header;
-		const struct load_command* cmd = (const struct load_command*)(header64 + 1);
-		
-		for (uint32_t i = 0; i < header64->ncmds; i++) {
-			if (cmd->cmd == LC_SEGMENT_64) {
-				const struct segment_command_64* seg = (const struct segment_command_64*)cmd;
-				
-				// __TEXT segment (executable code)
-				if (strcmp(seg->segname, "__TEXT") == 0) {
-					text_start = (void*)(seg->vmaddr + slide);
-					text_end = (void*)(seg->vmaddr + seg->vmsize + slide);
-				}
-				// __DATA segment (initialized data)
-				else if (strcmp(seg->segname, "__DATA") == 0 || strcmp(seg->segname, "__DATA_CONST") == 0) {
-					if (!data_start) {
-						data_start = (void*)(seg->vmaddr + slide);
-					}
-					data_end = (void*)(seg->vmaddr + seg->vmsize + slide);
-				}
-			}
-			cmd = (const struct load_command*)((char*)cmd + cmd->cmdsize);
-		}
-	} else {
-		// 32-bit Mach-O (less common on modern macOS, but included for completeness)
-		const struct load_command* cmd = (const struct load_command*)(header + 1);
-		
-		for (uint32_t i = 0; i < header->ncmds; i++) {
-			if (cmd->cmd == LC_SEGMENT) {
-				const struct segment_command* seg = (const struct segment_command*)cmd;
-				
-				// __TEXT segment (executable code)
-				if (strcmp(seg->segname, "__TEXT") == 0) {
-					text_start = (void*)(seg->vmaddr + slide);
-					text_end = (void*)(seg->vmaddr + seg->vmsize + slide);
-				}
-				// __DATA segment (initialized data)
-				else if (strcmp(seg->segname, "__DATA") == 0) {
-					if (!data_start) {
-						data_start = (void*)(seg->vmaddr + slide);
-					}
-					data_end = (void*)(seg->vmaddr + seg->vmsize + slide);
-				}
-			}
-			cmd = (const struct load_command*)((char*)cmd + cmd->cmdsize);
-		}
-	}
+	get_apple_image_segments(header, slide, &text_start, &text_end,
+		&data_start, &data_end);
 	
 	// Fill in the image_info structure
 	info->id = register_discovered_image(NULL, image_name, base_address,

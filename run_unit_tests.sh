@@ -110,7 +110,12 @@ if [ $use_wine -eq 1 ]; then
 	exit $?
 fi
 
-BUILD_DIR="$SCRIPT_DIR/$BUILD_SUBDIR"
+# Detect if we're on macOS and using the case-sensitive build image
+if [ "$(uname -s)" = "Darwin" ] && [ -d "/Volumes/cosmoe-build/cosmoe/$BUILD_SUBDIR" ]; then
+	BUILD_DIR="/Volumes/cosmoe-build/cosmoe/$BUILD_SUBDIR"
+else
+	BUILD_DIR="$SCRIPT_DIR/$BUILD_SUBDIR"
+fi
 
 if [ ! -d "$BUILD_DIR" ]; then
 	echo "Error: Build directory $BUILD_DIR not found"
@@ -125,6 +130,10 @@ echo "Using build directory: $BUILD_DIR"
 # The backends are dlopen()ed by bare name, so their build dirs must be on the
 # path too, or the first test that creates a BApplication ends the run.
 export LD_LIBRARY_PATH=$PWD:$PWD/src/kits:$PWD/src/tools/cppunit:$PWD/src/backends/X11:$PWD/src/backends/wayland/backend${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
+if [ "$(uname -s)" = "Darwin" ]; then
+	# dyld ignores LD_LIBRARY_PATH; without this, installed libs are used.
+	export DYLD_LIBRARY_PATH=$PWD:$PWD/src/kits:$PWD/src/tools/cppunit:$PWD/src/backends/X11:$PWD/src/backends/wayland/backend${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}
+fi
 
 # Create test addon directory if it doesn't exist.
 mkdir -p src/tests/lib

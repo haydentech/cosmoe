@@ -95,6 +95,10 @@ echo "Using build directory: $BUILD_DIR"
 
 # Prefer the just-built libraries over any installed copies under /usr/local.
 export LD_LIBRARY_PATH="$BUILD_DIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+if [ "$(uname -s)" = "Darwin" ]; then
+    # dyld ignores LD_LIBRARY_PATH; without this, installed libs are used.
+    export DYLD_LIBRARY_PATH="$BUILD_DIR:$BUILD_DIR/src/kits${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
+fi
 
 if [ "$use_wine" -eq 1 ]; then
     echo "Running kernel tests under Wine"

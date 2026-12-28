@@ -7,6 +7,7 @@
 #include <cppunit/portability/Stream.h>
 #include <cppunit/tools/StringHelper.h>
 #include <stdio.h>
+#include <string.h>
 #include <float.h> // For struct assertion_traits<double>
 #include <type_traits>
 
@@ -73,6 +74,33 @@ struct assertion_traits
     static std::string toString( const T& x )
     {
         return CPPUNIT_NS::StringHelper::toString(x);
+    }
+};
+
+/*! \brief Traits for C strings: compare the text, not the pointers.
+ * A NULL pointer counts as an empty string, as Haiku tests expect.
+ */
+template <>
+struct assertion_traits<const char*>
+{
+    static bool equal( const char* x, const char* y )
+    {
+        return strcmp( x != NULL ? x : "", y != NULL ? y : "" ) == 0;
+    }
+
+    static bool less( const char* x, const char* y )
+    {
+        return strcmp( x != NULL ? x : "", y != NULL ? y : "" ) < 0;
+    }
+
+    static bool lessEqual( const char* x, const char* y )
+    {
+        return strcmp( x != NULL ? x : "", y != NULL ? y : "" ) <= 0;
+    }
+
+    static std::string toString( const char* x )
+    {
+        return x != NULL ? std::string(x) : std::string("");
     }
 };
 

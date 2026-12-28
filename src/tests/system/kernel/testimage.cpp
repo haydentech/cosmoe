@@ -80,6 +80,9 @@ void test_get_image_info()
 #ifdef _WIN32
 	const char* lib_name = "libbe.dll";
 	const char* sym_name = "create_sem";
+#elif defined(__APPLE__)
+	const char* lib_name = "libm.dylib";
+	const char* sym_name = "cos";
 #elif defined(HAIKU_HOST_PLATFORM_BSD)
 	const char* lib_name = "libm.so";
 	const char* sym_name = "cos";
@@ -201,8 +204,8 @@ void test_get_next_image_info()
 		count++;
 		
 		// Safety check - don't iterate forever
-		if (count > 100) {
-			printf("WARNING: stopped after 100 images\n");
+		if (count > 1000) {
+			printf("WARNING: stopped after 1000 images\n");
 			break;
 		}
 	}
