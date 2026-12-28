@@ -33,9 +33,14 @@
 #include "../app/bmessenger/Helpers.h"
 
 // test dirs/files/types
-static const char *testDir			= "/tmp/testDir";
-static const char *testFile1		= "/tmp/testDir/file1";
-static const char *testMountPoint	= "/tmp/testDir/mount_point";
+#if defined(__APPLE__)
+#define TEST_TMP_DIR "/private/tmp"
+#else
+#define TEST_TMP_DIR "/tmp"
+#endif
+static const char *testDir			= TEST_TMP_DIR "/testDir";
+static const char *testFile1		= TEST_TMP_DIR "/testDir/file1";
+static const char *testMountPoint	= TEST_TMP_DIR "/testDir/mount_point";
 
 // icon_equal
 [[maybe_unused]] static
@@ -125,7 +130,20 @@ CheckVolume(BVolume &volume, dev_t device, status_t error)
 		CHK(rootStat.st_ino == info.root);
 		// capacity, free bytes
 		CHK(volume.Capacity() == info.total_blocks * info.block_size);
-		CHK(volume.FreeBytes() == info.free_blocks * info.block_size);
+		// Free space can change between two calls on a live file system.
+		// Take a snapshot before and after FreeBytes() and check the value
+		// lies between them.
+		fs_info freeInfoBefore, freeInfoAfter;
+		CHK(fs_stat_dev(device, &freeInfoBefore) == 0);
+		off_t freeBytes = volume.FreeBytes();
+		CHK(fs_stat_dev(device, &freeInfoAfter) == 0);
+		off_t freeBefore	= freeInfoBefore.free_blocks * freeInfoBefore.block_size;
+		off_t freeAfter		= freeInfoAfter.free_blocks * freeInfoAfter.block_size;
+		off_t minFree		= freeBefore < freeAfter ? freeBefore : freeAfter;
+		off_t maxFree		= freeBefore > freeAfter ? freeBefore : freeAfter;
+		off_t blockSize		= freeInfoBefore.block_size;
+		CHK(freeBytes >= minFree - blockSize
+			&& freeBytes <= maxFree + blockSize);
 		// name
 		char name[B_FILE_NAME_LENGTH];
 		CHK(volume.GetName(name) == B_OK);
@@ -363,7 +381,7 @@ VolumeTest::ComparissonTest()
 		for (int32 k = 0; k < volumeCount; k++) {
 			const char *volumeRootDir2 = volumes[k];
 			dev_t device2 = dev_for_path(volumeRootDir2);
-			status_t initError2 = (device2 >= 0 ? B_OK : B_BAD_VALUE);
+			status_t initError2 = (device2 != (dev_t)-1 ? B_OK : B_BAD_VALUE);
 			BVolume volume2(device2);
 			CheckVolume(volume2, device2, initError2);
 			bool equal = (i == k
@@ -380,7 +398,7 @@ VolumeTest::ComparissonTest()
 		for (int32 k = 0; k < volumeCount; k++) {
 			const char *volumeRootDir2 = volumes[k];
 			dev_t device2 = dev_for_path(volumeRootDir2);
-			status_t initError2 = (device2 >= 0 ? B_OK : B_BAD_VALUE);
+			status_t initError2 = (device2 != (dev_t)-1 ? B_OK : B_BAD_VALUE);
 			BVolume volume2(device2);
 			CheckVolume(volume2, device2, initError2);
 			CHK((volume == volume2) == false);
@@ -614,7 +632,7 @@ VolumeTest::WatchingTest()
 	CHK(roster.StartWatching(target) == B_OK);
 	CHK(roster.Messenger() == target);
 	dev_t device = dev_for_path(testMountPoint);
-	CHK(device >= 0);
+	CHK(device != (dev_t)-1);
 	// unmount volume
 	NextSubTest();
 	deleteVolume(testFile1, testMountPoint, false);
@@ -628,7 +646,7 @@ VolumeTest::WatchingTest()
 	createVolume(testFile1, testMountPoint, 1, false);
 	CHK(roster.Messenger() == target);
 	device = dev_for_path(testMountPoint);
-	CHK(device >= 0);
+	CHK(device != (dev_t)-1);
 	CheckWatchingMessage(true, device, fApplication->Handler(), nodeRef);
 	// start watching with another target
 	BTestHandler *handler2 = fApplication->CreateTestHandler();
@@ -645,7 +663,7 @@ VolumeTest::WatchingTest()
 	createVolume(testFile1, testMountPoint, 1, false);
 	CHK(roster.Messenger() == target2);
 	device = dev_for_path(testMountPoint);
-	CHK(device >= 0);
+	CHK(device != (dev_t)-1);
 	CheckWatchingMessage(true, device, *handler2, nodeRef);
 	// stop watching
 	NextSubTest();

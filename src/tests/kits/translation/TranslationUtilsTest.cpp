@@ -46,6 +46,12 @@
 #include <stdio.h>
 #include <string.h>
 
+#if defined(__APPLE__)
+#define TEST_TMP_DIR "/private/tmp"
+#else
+#define TEST_TMP_DIR "/tmp"
+#endif
+
 /* cppunit framework */
 #include <cppunit/Test.h>
 #include <cppunit/TestCaller.h>
@@ -107,7 +113,7 @@ TranslationUtilsTest::GetBitmapTest()
 	pbits = NULL;
 	
 	// File (passing it a file that isn't actually there)
-	pbits = BTranslationUtils::GetBitmap("/tmp/no-file-here.bmp");
+	pbits = BTranslationUtils::GetBitmap(TEST_TMP_DIR "/no-file-here.bmp");
 	CPPUNIT_ASSERT(pbits == NULL);
 	
 	// File (GetBitmapFile)
@@ -120,7 +126,7 @@ TranslationUtilsTest::GetBitmapTest()
 	
 	// File (passing GetBitmapFile a file that isn't there)
 	NextSubTest();
-	pbits = BTranslationUtils::GetBitmapFile("/tmp/no-file-here.bmp");
+	pbits = BTranslationUtils::GetBitmapFile(TEST_TMP_DIR "/no-file-here.bmp");
 	CPPUNIT_ASSERT(pbits == NULL);
 	
 	// File (entry_ref)
@@ -245,7 +251,7 @@ TranslationUtilsTest::GetPutStyledTextTest()
 	// Write current contents of the BTextView to a file, and make
 	// sure that it matches the source file exactly
 	NextSubTest();
-	BFile tmpfile("/tmp/out_styled_text.stxt", B_READ_WRITE | B_CREATE_FILE | B_ERASE_FILE);
+	BFile tmpfile(TEST_TMP_DIR "/out_styled_text.stxt", B_READ_WRITE | B_CREATE_FILE | B_ERASE_FILE);
 	CPPUNIT_ASSERT(tmpfile.InitCheck() == B_OK);
 	CPPUNIT_ASSERT(BTranslationUtils::PutStyledText(ptextview, &tmpfile) == B_OK);
 	off_t stylsize = 0, tmpsize = 0;

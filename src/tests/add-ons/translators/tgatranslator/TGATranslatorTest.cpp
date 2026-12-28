@@ -28,6 +28,12 @@
 // DEALINGS IN THE SOFTWARE.
 /*****************************************************************************/
 #include "TGATranslatorTest.h"
+
+#if defined(__APPLE__)
+#define TEST_TMP_DIR "/private/tmp"
+#else
+#define TEST_TMP_DIR "/tmp"
+#endif
 #include <cppunit/Test.h>
 #include <cppunit/TestCaller.h>
 #include <cppunit/TestSuite.h>
@@ -301,9 +307,9 @@ TranslateTests(TGATranslatorTest *ptest, BTranslatorRoster *proster,
 			
 		// create temporary files where the translated data will
 		// be stored
-		BFile tmpfile("/tmp/tgatmp", B_READ_WRITE | B_CREATE_FILE |
+		BFile tmpfile(TEST_TMP_DIR "/tgatmp", B_READ_WRITE | B_CREATE_FILE |
 			B_ERASE_FILE);
-		BFile dtmpfile("/tmp/tgadtmp", B_READ_WRITE | B_CREATE_FILE |
+		BFile dtmpfile(TEST_TMP_DIR "/tgadtmp", B_READ_WRITE | B_CREATE_FILE |
 			B_ERASE_FILE);
 		CPPUNIT_ASSERT(tmpfile.InitCheck() == B_OK);
 		CPPUNIT_ASSERT(dtmpfile.InitCheck() == B_OK);
@@ -376,7 +382,7 @@ TGATranslatorTest::TranslateTest()
 	BFile wronginput("../src/tests/kits/translation/data/images/image.jpg",
 		B_READ_ONLY);
 	CPPUNIT_ASSERT(wronginput.InitCheck() == B_OK);
-	BFile output("/tmp/tga_test.out", B_WRITE_ONLY | 
+	BFile output(TEST_TMP_DIR "/tga_test.out", B_WRITE_ONLY | 
 		B_CREATE_FILE | B_ERASE_FILE);
 	CPPUNIT_ASSERT(output.InitCheck() == B_OK);
 	

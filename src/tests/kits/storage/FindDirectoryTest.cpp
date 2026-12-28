@@ -66,8 +66,13 @@ const directory_which directories[] = {
 
 const int32 directoryCount = sizeof(directories) / sizeof(directory_which);
 
-const char *testFile		= "/tmp/testFile";
-const char *testMountPoint	= "/tmp/non-existing-mount-point";
+#if defined(__APPLE__)
+#define TEST_TMP_DIR "/private/tmp"
+#else
+#define TEST_TMP_DIR "/tmp"
+#endif
+const char *testFile		= TEST_TMP_DIR "/testFile";
+const char *testMountPoint	= TEST_TMP_DIR "/non-existing-mount-point";
 
 
 // Suite
@@ -373,18 +378,18 @@ FindDirectoryTest::Test()
 	// /dev
 	NextSubTest();
 	device = dev_for_path("/dev");
-	CPPUNIT_ASSERT( device > 0 );
+	CPPUNIT_ASSERT( device != (dev_t)-1 );
 	TestDirectories(device);
 	// /
 	NextSubTest();
 	device = dev_for_path("/");
-	CPPUNIT_ASSERT( device > 0 );
+	CPPUNIT_ASSERT( device != (dev_t)-1 );
 	TestDirectories(device);
 	// test image
 	if (fMountedTestVolume) {
 		NextSubTest();
 		device = dev_for_path(testMountPoint);
-		CPPUNIT_ASSERT( device > 0 );
+		CPPUNIT_ASSERT( device != (dev_t)-1 );
 		TestDirectories(device);
 	}
 	// invalid device ID
@@ -419,7 +424,7 @@ FindDirectoryTest::Test()
 	// R5: crashes
 	NextSubTest();
 	device = dev_for_path("/");
-	CPPUNIT_ASSERT( device > 0 );
+	CPPUNIT_ASSERT( device != (dev_t)-1 );
 #if !TEST_R5
 	CPPUNIT_ASSERT( find_directory(B_BEOS_DIRECTORY, NULL, false, NULL)
 					== B_BAD_VALUE );

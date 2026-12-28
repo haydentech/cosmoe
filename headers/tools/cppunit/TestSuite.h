@@ -2,7 +2,7 @@
 #define _beos_test_suite_h_
 
 #include <BeBuild.h>
-#include <cppunit/TestSuite.h>
+#include <cppunit/Test.h>
 #include <map>
 #include <string>
 
@@ -11,7 +11,7 @@ class TestResult;
 }
 
 //! Groups together a set of tests for a given kit.
-class CPPUNIT_API BTestSuite : public CppUnit::TestSuite {
+class CPPUNIT_API BTestSuite : public CppUnit::Test {
 public:
 	BTestSuite(std::string name = "");
 	virtual ~BTestSuite();

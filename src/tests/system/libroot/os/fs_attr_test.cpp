@@ -13,7 +13,12 @@
 #include <stdlib.h>
 
 
-const char* kTestFileName = "/tmp/fs_attr_test";
+#if defined(__APPLE__)
+#define TEST_TMP_DIR "/private/tmp"
+#else
+#define TEST_TMP_DIR "/tmp"
+#endif
+const char* kTestFileName = TEST_TMP_DIR "/fs_attr_test";
 
 
 void

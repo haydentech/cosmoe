@@ -36,7 +36,12 @@
 using namespace std;
 
 // MIME database directories
-static const char *testDir				= "/tmp/mimeTestDir";
+#if defined(__APPLE__)
+#define TEST_TMP_DIR "/private/tmp"
+#else
+#define TEST_TMP_DIR "/tmp"
+#endif
+static const char *testDir				= TEST_TMP_DIR "/mimeTestDir";
 static const char *R5DatabaseDir		= "/boot/home/config/settings/beos_mime";
 #if TEST_R5
 static std::string mimeDatabaseDir		= R5DatabaseDir;

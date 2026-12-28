@@ -19,6 +19,12 @@
 
 using BPrivate::BPathMonitor;
 
+#if defined(__APPLE__)
+#define TEST_TMP_DIR "/private/tmp"
+#else
+#define TEST_TMP_DIR "/tmp"
+#endif
+
 
 class Looper : public BLooper {
 	public:
@@ -107,20 +113,20 @@ test_a()
 {
 	puts("******************* test A ********************");
 
-	create_test_directory("/tmp/a");
-	create_test_directory("/tmp/ab");
-	create_test_directory("/tmp/a/b");
-	create_test_directory("/tmp/a/bc");
-	create_test_directory("/tmp/a/b/c");
-	create_test_directory("/tmp/a/b/cd");
+	create_test_directory(TEST_TMP_DIR "/a");
+	create_test_directory(TEST_TMP_DIR "/ab");
+	create_test_directory(TEST_TMP_DIR "/a/b");
+	create_test_directory(TEST_TMP_DIR "/a/bc");
+	create_test_directory(TEST_TMP_DIR "/a/b/c");
+	create_test_directory(TEST_TMP_DIR "/a/b/cd");
 
-	create_file("/tmp/a/b/c/d");
+	create_file(TEST_TMP_DIR "/a/b/c/d");
 	snooze(100000);
-	remove_file("/tmp/a/b/c/d");
+	remove_file(TEST_TMP_DIR "/a/b/c/d");
 
-	remove_directory("/tmp/a/b/cd");
-	remove_directory("/tmp/a/bc");
-	remove_directory("/tmp/ab");
+	remove_directory(TEST_TMP_DIR "/a/b/cd");
+	remove_directory(TEST_TMP_DIR "/a/bc");
+	remove_directory(TEST_TMP_DIR "/ab");
 
 	snooze(100000);
 }
@@ -130,11 +136,11 @@ void
 test_b()
 {
 	puts("******************* test B ********************");
-	remove_directory("/tmp/a/b/c");
+	remove_directory(TEST_TMP_DIR "/a/b/c");
 	snooze(100000);
-	create_file("/tmp/a/b/c");
+	create_file(TEST_TMP_DIR "/a/b/c");
 	snooze(100000);
-	remove_file("/tmp/a/b/c");
+	remove_file(TEST_TMP_DIR "/a/b/c");
 }
 
 
@@ -142,11 +148,11 @@ void
 test_c()
 {
 	puts("******************* test C ********************");
-	create_test_directory("/tmp/a/b/c");
-	create_test_directory("/tmp/a/b/c/d");
+	create_test_directory(TEST_TMP_DIR "/a/b/c");
+	create_test_directory(TEST_TMP_DIR "/a/b/c/d");
 	snooze(100000);
-	remove_directory("/tmp/a/b/c/d");
-	remove_directory("/tmp/a/b/c");
+	remove_directory(TEST_TMP_DIR "/a/b/c/d");
+	remove_directory(TEST_TMP_DIR "/a/b/c");
 }
 
 
@@ -154,8 +160,8 @@ void
 test_d()
 {
 	puts("******************* test D ********************");
-	remove_directory("/tmp/a/b");
-	remove_directory("/tmp/a");
+	remove_directory(TEST_TMP_DIR "/a/b");
+	remove_directory(TEST_TMP_DIR "/a");
 }
 
 
@@ -163,7 +169,7 @@ int
 main()
 {
 	// start looper
-	Looper& looper = *new Looper("/tmp/a/b/c");
+	Looper& looper = *new Looper(TEST_TMP_DIR "/a/b/c");
 	looper.Run();
 
 	// run tests

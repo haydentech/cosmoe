@@ -13,12 +13,13 @@
 #include <map>
 #include <set>
 #include <string>
-#include <vector>
 
 class BDirectory;
 class BLocker;
 class BPath;
 
+// Cosmoe does not provide the Haiku ELF symbol patcher; TestShell.cpp defines
+// NO_ELF_SYMBOL_PATCHING, so a forward declaration is enough here.
 class ElfSymbolPatchGroup;
 
 // Defines SuiteFunction to be a pointer to a function that

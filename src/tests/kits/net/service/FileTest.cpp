@@ -21,6 +21,12 @@
 
 using namespace BPrivate::Network;
 
+#if defined(__APPLE__)
+#define TEST_TMP_DIR "/private/tmp"
+#else
+#define TEST_TMP_DIR "/tmp"
+#endif
+
 
 class StopTestListener : public BDataIO {
 public:
@@ -49,7 +55,7 @@ void
 FileTest::StopTest()
 {
 	StopTestListener listener;
-	char tmpl[] = "/tmp/filestoptestXXXXXX";
+	char tmpl[] = TEST_TMP_DIR "/filestoptestXXXXXX";
 	int fd = mkstemp(tmpl);
 	CHK(fd != -1);
 	close(fd);

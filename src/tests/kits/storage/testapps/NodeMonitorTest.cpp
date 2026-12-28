@@ -15,6 +15,12 @@
 #include <stdio.h>
 #include <string.h>
 
+#if defined(__APPLE__)
+#define TEST_TMP_DIR "/private/tmp"
+#else
+#define TEST_TMP_DIR "/tmp"
+#endif
+
 
 class Looper : public BLooper {
 	public:
@@ -59,7 +65,7 @@ Looper::MessageReceived(BMessage* message)
 int
 main()
 {
-	BEntry entry("/tmp", true);
+	BEntry entry(TEST_TMP_DIR, true);
 	node_ref nodeRef;
 	if (entry.GetNodeRef(&nodeRef) != B_OK) {
 		fprintf(stderr, "Could not open /tmp.\n");
@@ -73,7 +79,7 @@ main()
 	looper.Run();
 
 	// run tests
-	entry.SetTo("/tmp/_watch_test_");
+	entry.SetTo(TEST_TMP_DIR "/_watch_test_");
 
 	BFile file;
 	status_t status = file.SetTo(&entry, B_CREATE_FILE | B_READ_WRITE);

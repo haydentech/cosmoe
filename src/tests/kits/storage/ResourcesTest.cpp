@@ -24,18 +24,23 @@ using std::vector;
 #pragma GCC diagnostic ignored "-Wdeprecated-declarations"
 #endif
 
-static const char *testDir		= "/tmp/testDir";
-static const char *x86ResFile	= "/tmp/testDir/x86.rsrc";
-static const char *ppcResFile	= "/tmp/testDir/ppc.rsrc";
-static const char *elfFile		= "/tmp/testDir/elf";
-static const char *elfNoResFile	= "/tmp/testDir/elf-no-res";
-static const char *pefFile		= "/tmp/testDir/pef";
-static const char *pefNoResFile	= "/tmp/testDir/pef-no-res";
-static const char *emptyFile	= "/tmp/testDir/empty-file";
-static const char *noResFile	= "/tmp/testDir/no-res-file";
-static const char *testFile1	= "/tmp/testDir/testFile1";
-static const char *testFile2	= "/tmp/testDir/testFile2";
-static const char *noSuchFile	= "/tmp/testDir/no-such-file";
+#if defined(__APPLE__)
+#define TEST_TMP_DIR "/private/tmp"
+#else
+#define TEST_TMP_DIR "/tmp"
+#endif
+static const char *testDir		= TEST_TMP_DIR "/testDir";
+static const char *x86ResFile	= TEST_TMP_DIR "/testDir/x86.rsrc";
+static const char *ppcResFile	= TEST_TMP_DIR "/testDir/ppc.rsrc";
+static const char *elfFile		= TEST_TMP_DIR "/testDir/elf";
+static const char *elfNoResFile	= TEST_TMP_DIR "/testDir/elf-no-res";
+static const char *pefFile		= TEST_TMP_DIR "/testDir/pef";
+static const char *pefNoResFile	= TEST_TMP_DIR "/testDir/pef-no-res";
+static const char *emptyFile	= TEST_TMP_DIR "/testDir/empty-file";
+static const char *noResFile	= TEST_TMP_DIR "/testDir/no-res-file";
+static const char *testFile1	= TEST_TMP_DIR "/testDir/testFile1";
+static const char *testFile2	= TEST_TMP_DIR "/testDir/testFile2";
+static const char *noSuchFile	= TEST_TMP_DIR "/testDir/no-such-file";
 static const char *x86ResName	= "x86.rsrc";
 static const char *ppcResName	= "ppc.rsrc";
 static const char *elfName		= "elf";

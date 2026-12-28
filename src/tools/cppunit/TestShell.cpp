@@ -13,7 +13,7 @@
 #include <String.h>
 //#include <TLS.h>
 
-
+// Cosmoe does not provide Haiku's ELF symbol patcher.
 #define NO_ELF_SYMBOL_PATCHING
 
 #include <cppunit/Exception.h>
@@ -32,21 +32,18 @@ using std::endl;
 using std::set;
 using std::string;
 
-
-using namespace std;
-
 _EXPORT BTestShell *BTestShell::fGlobalShell = NULL;
 const char BTestShell::indent[] = "  ";
 
 _EXPORT
 BTestShell::BTestShell(const string &description, SyncObject *syncObject)
-	: fVerbosityLevel(v4)
+	: fVerbosityLevel(v2)
 	, fTestResults(syncObject)
 	, fDescription(description)
 	, fListTestsAndExit(false)
 	, fTestDir(NULL)
 #ifndef NO_ELF_SYMBOL_PATCHING
-	, fPatchGroupLocker(new(nothrow) BLocker)
+	, fPatchGroupLocker(new BLocker)
 	, fPatchGroup(NULL)
 	, fOldDebuggerHook(NULL)
 	, fOldLoadAddOnHook(NULL)
@@ -145,15 +142,16 @@ BTestShell::LoadSuitesFrom(BDirectory *libDir) {
 	nameFunc nameF;
 
 	while (libDir->GetNextEntry(&addonEntry, true) == B_OK) {
-		status_t err;
+		status_t err = B_ERROR;
 		status_t addonStatus = B_ERROR;
 		bool getTestSuiteFound = false;
 		err = addonEntry.GetPath(&addonPath);
 		if (!err) {
-			cout << "Checking " << addonPath.Path() << endl;
+			cout << "Checking " << addonPath.Path() << "";
 			BString filename(addonPath.Leaf());
-			if (!filename.EndsWith(".so") && !filename.EndsWith(".dylib") && !filename.EndsWith(".dll")) {
-				cout << "Wrong file extension. Skipping." << endl;
+			if (!filename.EndsWith(".so") && !filename.EndsWith(".dylib")
+				&& !filename.EndsWith(".dll")) {
+				cout << ", wrong extension. Skipping." << endl;
 				continue;
 			}
 			addonImage = load_add_on(addonPath.Path());
@@ -166,18 +164,20 @@ BTestShell::LoadSuitesFrom(BDirectory *libDir) {
 			// cout << ", getTestSuite error == " << err << endl;
 		}
 		if (err == B_OK) {
-			cout << "Found getTestSuite()" << endl;
+			cout << ", found getTestSuite()";
 			getTestSuiteFound = true;
 			err = AddSuite(func());
 			if (err == B_OK)
 				count++;
 		}
-		// We only care about getTestSuiteName if the getTestSuite symbol was missing
-		if(err != B_OK) {
+		// Cosmoe keeps the dual loader: only fall back to getTestSuiteName()
+		// when the addon does not export getTestSuite(). This avoids loading
+		// a suite twice when an addon exports both symbols.
+		if (addonStatus == B_OK && err != B_OK) {
 			err = get_image_symbol(addonImage, "getTestSuiteName",
 				B_SYMBOL_TYPE_TEXT, reinterpret_cast<void **>(&nameF));
 			if(err == B_OK) {
-				cout << "Found getTestSuiteName()" << endl;
+				cout << ", found getTestSuiteName()";
 				const char* testSuiteName = nameF();
 				CppUnit::TestFactoryRegistry &registry =
 					CppUnit::TestFactoryRegistry::getRegistry(testSuiteName);
@@ -188,6 +188,7 @@ BTestShell::LoadSuitesFrom(BDirectory *libDir) {
 				continue;
 			}
 		}
+		cout << ", OK." << endl;
 	}
 	return count;
 }
@@ -279,6 +280,7 @@ BTestShell::Run(int argc, char *argv[]) {
 	UninstallPatches();
 	PrintResults();
 
+	// Cosmoe keeps a non-zero exit status when tests fail.
 	return fResultsCollector.testFailuresTotal() > 0 ? 1 : 0;
 }
 
@@ -323,7 +325,7 @@ BTestShell::WasDebuggerCalled()
 {
 	// void *var = tls_get(fTLSDebuggerCall);
 	// tls_set(fTLSDebuggerCall, NULL);
-	// return ((int)var > 1);
+	// return ((addr_t)var > 1);
 	return false;
 }
 
@@ -571,6 +573,43 @@ _EXPORT
 void
 BTestShell::InstallPatches()
 {
+#ifndef NO_ELF_SYMBOL_PATCHING
+	if (fPatchGroup) {
+		std::cerr << "BTestShell::InstallPatches(): Patch group already exist!"
+			<< endl;
+		return;
+	}
+	BAutolock locker(fPatchGroupLocker);
+	if (!locker.IsLocked()) {
+		std::cerr << "BTestShell::InstallPatches(): Failed to acquire patch "
+			"group lock!" << endl;
+		return;
+	}
+	fPatchGroup = new(std::nothrow) ElfSymbolPatchGroup;
+	// init the symbol patch group
+	if (!fPatchGroup) {
+		std::cerr << "BTestShell::InstallPatches(): Failed to allocate patch "
+			"group!" << endl;
+		return;
+	}
+	if (// debugger()
+		fPatchGroup->AddPatch("debugger", (void*)&_DebuggerHook,
+							  (void**)&fOldDebuggerHook) == B_OK
+		// load_add_on()
+		&& fPatchGroup->AddPatch("load_add_on", (void*)&_LoadAddOnHook,
+								 (void**)&fOldLoadAddOnHook) == B_OK
+		// unload_add_on()
+		&& fPatchGroup->AddPatch("unload_add_on", (void*)&_UnloadAddOnHook,
+								 (void**)&fOldUnloadAddOnHook) == B_OK
+		) {
+		// everything went fine
+		fPatchGroup->Patch();
+	} else {
+		std::cerr << "BTestShell::InstallPatches(): Failed to patch all "
+			"symbols!" << endl;
+		UninstallPatches();
+	}
+#endif // ! NO_ELF_SYMBOL_PATCHING
 }
 
 // UninstallPatches
@@ -587,11 +626,11 @@ BTestShell::UninstallPatches()
 			"Failed to acquire patch group lock!" << endl;
 		return;
 	}
-	//if (fPatchGroup) {
-	//	fPatchGroup->Restore();
-	//	delete fPatchGroup;
-	//	fPatchGroup = NULL;
-	//}
+	if (fPatchGroup) {
+		fPatchGroup->Restore();
+		delete fPatchGroup;
+		fPatchGroup = NULL;
+	}
 #endif // ! NO_ELF_SYMBOL_PATCHING
 }
 
@@ -602,7 +641,7 @@ _EXPORT
 void
 BTestShell::_Debugger(const char *message)
 {
-	if (!fPatchGroup) {
+	if (!this || !fPatchGroup) {
 		debugger(message);
 		return;
 	}
@@ -612,11 +651,11 @@ BTestShell::_Debugger(const char *message)
 		return;
 	}
 	cout << "debugger() called: " << message << endl;
-	//void *var = tls_get(fTLSDebuggerCall);
-	//if (var)
-	//	tls_set(fTLSDebuggerCall, (void*)((addr_t)var + 1));
-	//else
-	//	(*fOldDebuggerHook)(message);
+	void *var = tls_get(fTLSDebuggerCall);
+	if (var)
+		tls_set(fTLSDebuggerCall, (void*)((addr_t)var + 1));
+	else
+		(*fOldDebuggerHook)(message);
 }
 
 // _LoadAddOn
@@ -624,13 +663,13 @@ _EXPORT
 image_id
 BTestShell::_LoadAddOn(const char *path)
 {
-	if (!fPatchGroup)
+	if (!this || !fPatchGroup)
 		return load_add_on(path);
 	BAutolock locker(fPatchGroupLocker);
 	if (!locker.IsLocked() || !fPatchGroup)
 		return load_add_on(path);
 	image_id result = (*fOldLoadAddOnHook)(path);
-	//fPatchGroup->Update();
+	fPatchGroup->Update();
 	return result;
 }
 
@@ -639,16 +678,16 @@ _EXPORT
 status_t
 BTestShell::_UnloadAddOn(image_id image)
 {
-	if (!fPatchGroup)
+	if (!this || !fPatchGroup)
 		return unload_add_on(image);
 	BAutolock locker(fPatchGroupLocker);
 	if (!locker.IsLocked() || !fPatchGroup)
 		return unload_add_on(image);
 
-	if (!fPatchGroup)
+	if (!this || !fPatchGroup)
 		return unload_add_on(image);
 	status_t result = (*fOldUnloadAddOnHook)(image);
-	//fPatchGroup->Update();
+	fPatchGroup->Update();
 	return result;
 }
 

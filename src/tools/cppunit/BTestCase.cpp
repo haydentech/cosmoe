@@ -25,7 +25,7 @@ _EXPORT
 void
 BTestCase::NextSubTest() {
 	if (BTestShell::GlobalBeVerbose()) {
-		printf("[%" B_PRId32 "]\n", fSubTestNum++);
+		printf("[%" B_PRId32 "]", fSubTestNum++);
 		fflush(stdout);
 	}
 }

@@ -21,7 +21,12 @@
 //#include <ObjectList.h>
 #include <OS.h>
 
-const char *kTestFileDevice = "/tmp/test-file-device";
+#if defined(__APPLE__)
+#define TEST_TMP_DIR "/private/tmp"
+#else
+#define TEST_TMP_DIR "/tmp"
+#endif
+const char *kTestFileDevice = TEST_TMP_DIR "/test-file-device";
 
 // DumpVisitor
 class DumpVisitor : public BDiskDeviceVisitor {

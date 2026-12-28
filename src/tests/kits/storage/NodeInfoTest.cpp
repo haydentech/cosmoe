@@ -28,14 +28,20 @@ using std::string;
 #include "NodeInfoTest.h"
 #include "../app/bmessenger/Helpers.h"
 
+#if defined(__APPLE__)
+#define TEST_TMP_DIR "/private/tmp"
+#else
+#define TEST_TMP_DIR "/tmp"
+#endif
+
 // test dirs/files/types
-static const char *testDir			= "/tmp/testDir";
-static const char *testFile1		= "/tmp/testDir/file1";
-static const char *testFile2		= "/tmp/testDir/file2";
-static const char *testFile3		= "/tmp/testDir/file3";
-static const char *testFile4		= "/tmp/testDir/file4";
-static const char *testSymlink		= "/tmp/testDir/link";
-static const char *abstractTestEntry = "/tmp/testDir/abstract-entry";
+static const char *testDir			= TEST_TMP_DIR "/testDir";
+static const char *testFile1		= TEST_TMP_DIR "/testDir/file1";
+static const char *testFile2		= TEST_TMP_DIR "/testDir/file2";
+static const char *testFile3		= TEST_TMP_DIR "/testDir/file3";
+static const char *testFile4		= TEST_TMP_DIR "/testDir/file4";
+static const char *testSymlink		= TEST_TMP_DIR "/testDir/link";
+static const char *abstractTestEntry = TEST_TMP_DIR "/testDir/abstract-entry";
 static const char *testType1		= "application/x-vnd.obos.node-info-test1";
 static const char *testType2		= "application/x-vnd.obos.node-info-test2";
 static const char *invalidTestType	= "invalid-mime-type";

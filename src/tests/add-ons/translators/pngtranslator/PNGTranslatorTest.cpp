@@ -3,6 +3,12 @@
 // NOTE: Most of the PNG images used in this test are from PNGSuite:
 // http://www.schaik.com/pngsuite/pngsuite.html
 #include "PNGTranslatorTest.h"
+
+#if defined(__APPLE__)
+#define TEST_TMP_DIR "/private/tmp"
+#else
+#define TEST_TMP_DIR "/tmp"
+#endif
 #include <cppunit/Test.h>
 #include <cppunit/TestCaller.h>
 #include <cppunit/TestSuite.h>
@@ -315,7 +321,7 @@ PNGTranslatorTest::TranslateTest()
 	BFile wronginput("../src/tests/kits/translation/data/images/image.jpg",
 		B_READ_ONLY);
 	CPPUNIT_ASSERT(wronginput.InitCheck() == B_OK);
-	BFile output("/tmp/png_test.out", B_WRITE_ONLY | 
+	BFile output(TEST_TMP_DIR "/png_test.out", B_WRITE_ONLY | 
 		B_CREATE_FILE | B_ERASE_FILE);
 	CPPUNIT_ASSERT(output.InitCheck() == B_OK);
 	

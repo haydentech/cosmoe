@@ -11,6 +11,12 @@
 #include <View.h>
 #include <Window.h>
 
+#if defined(__APPLE__)
+#define TEST_TMP_DIR "/private/tmp"
+#else
+#define TEST_TMP_DIR "/tmp"
+#endif
+
 static const char* kAppSignature = "application/x.vnd-Haiku.ArchivedView";
 static const uint32 kMsgIncrementData = 0x494e4352;
 
@@ -98,7 +104,7 @@ TestView::DetachedFromWindow()
 status_t
 TestView::_SaveArchive() const
 {
-	BFile file("/tmp/archived_view",
+	BFile file(TEST_TMP_DIR "/archived_view",
 			   B_CREATE_FILE | B_ERASE_FILE | B_WRITE_ONLY);
 	status_t err = file.InitCheck();
 	if (err != B_OK) {
@@ -185,7 +191,7 @@ status_t
 show_window(BRect frame, const char* name)
 {
 	BView* view = NULL;
-	BFile file("/tmp/archived_view", B_READ_ONLY);
+	BFile file(TEST_TMP_DIR "/archived_view", B_READ_ONLY);
 	status_t err = file.InitCheck();
 	if (err == B_OK) {
 		printf("found archive file\n");

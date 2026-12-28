@@ -103,6 +103,7 @@ rsync -av --delete \
     --exclude='*.o' \
     --exclude='*.dylib' \
     --exclude='*.a' \
+    --include='src/tests/**/*.rsrc' \
     --exclude='*.rsrc' \
     --exclude='__pycache__' \
     --exclude='.DS_Store' \

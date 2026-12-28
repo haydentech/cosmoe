@@ -36,7 +36,12 @@
 using BPrivate::BPathMonitor;
 
 
-static const char* const kTestBasePath = "/tmp/path-monitor-test";
+#if defined(__APPLE__)
+#define TEST_TMP_DIR "/private/tmp"
+#else
+#define TEST_TMP_DIR "/tmp"
+#endif
+static const char* const kTestBasePath = TEST_TMP_DIR "/path-monitor-test";
 static const bigtime_t kMaxNotificationDelay = 100000;
 
 

@@ -12,6 +12,8 @@
 
 #include <string>
 
+std::string DecodeResult(status_t result);
+
 namespace CppUnit {
 
 template<>
@@ -23,7 +25,7 @@ struct assertion_traits<status_t> {
 
 	static std::string toString( const status_t& x )
 	{
-		return StringHelper::toString(x);
+		return DecodeResult(x);
 	}
 };
 

@@ -30,7 +30,12 @@ using std::string;
 
 namespace {
 
-const char* kTestDir = "/tmp/mimeUpdateTestDir";
+#if defined(__APPLE__)
+#define TEST_TMP_DIR "/private/tmp"
+#else
+#define TEST_TMP_DIR "/tmp"
+#endif
+const char* kTestDir = TEST_TMP_DIR "/mimeUpdateTestDir";
 
 
 class MimeInfoTestFile {

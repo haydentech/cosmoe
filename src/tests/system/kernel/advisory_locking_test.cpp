@@ -19,7 +19,12 @@ static const char *__progname = "advisory_locking_test";
 extern const char *__progname;
 #endif
 
-const char* kTemporaryFile = "/tmp/axels-lock-test";
+#if defined(__APPLE__)
+#define TEST_TMP_DIR "/private/tmp"
+#else
+#define TEST_TMP_DIR "/tmp"
+#endif
+const char* kTemporaryFile = TEST_TMP_DIR "/axels-lock-test";
 
 
 const char*

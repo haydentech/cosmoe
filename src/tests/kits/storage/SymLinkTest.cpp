@@ -13,6 +13,12 @@ using std::string;
 
 #include "SymLinkTest.h"
 
+#if defined(__APPLE__)
+#define TEST_TMP_DIR "/private/tmp"
+#else
+#define TEST_TMP_DIR "/tmp"
+#endif
+
 // Suite
 SymLinkTest::Test*
 SymLinkTest::Suite()
@@ -42,7 +48,7 @@ SymLinkTest::CreateRONodes(TestNodes& testEntries)
 {
 	testEntries.clear();
 	const char *filename;
-	filename = "/tmp";
+	filename = TEST_TMP_DIR;
 	testEntries.add(new BSymLink(filename), filename);
 	filename = dirLinkname;
 	testEntries.add(new BSymLink(filename), filename);
@@ -564,10 +570,11 @@ SymLinkTest::ReadLinkTest()
 	// Invoke with one extra byte of length to ensure that the result is NULL
 	// terminated.
 	NextSubTest();
-	buffer[17] = 'x';
-	CPPUNIT_ASSERT(link.ReadLink(buffer, 18));
-	CPPUNIT_ASSERT_EQUAL('\0', buffer[17]);
-	CPPUNIT_ASSERT_EQUAL(strcmp(buffer, "/tmp/existing-dir"), 0);
+	size_t existingDirLength = strlen(TEST_TMP_DIR "/existing-dir");
+	buffer[existingDirLength] = 'x';
+	CPPUNIT_ASSERT(link.ReadLink(buffer, existingDirLength + 1));
+	CPPUNIT_ASSERT_EQUAL('\0', buffer[existingDirLength]);
+	CPPUNIT_ASSERT_EQUAL(strcmp(buffer, TEST_TMP_DIR "/existing-dir"), 0);
 
 	// bad args
 	NextSubTest();

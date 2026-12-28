@@ -431,7 +431,26 @@ static const string testPrefix = [] {
 	snprintf(buffer, sizeof(buffer), "cosmoe-query-%ld-", query_test_process_id());
 	return string(buffer);
 }();
-static const string testMountPoint = string("/tmp/") + testPrefix + "mount";
+#if defined(__APPLE__)
+#define TEST_TMP_DIR "/private/tmp"
+#else
+#define TEST_TMP_DIR "/tmp"
+#endif
+static const string testMountPoint = string(TEST_TMP_DIR "/") + testPrefix + "mount";
+static dev_t
+testVolumeDevice()
+{
+#if defined(__APPLE__)
+	// On macOS the root volume is very large. Use the small test volume
+	// mounted at the test mount point instead.
+	return dev_for_path(testMountPoint.c_str());
+#else
+	return dev_for_path("/");
+#endif
+}
+#if defined(__APPLE__)
+static const string testImageFile = string(TEST_TMP_DIR "/") + testPrefix + "image.dmg";
+#endif
 
 // the test entry hierarchy:
 // mountPoint
@@ -556,8 +575,14 @@ delete_test_entries(QueryTestEntry **testEntries, int32 count)
 static void
 prepare_test_directory()
 {
+#if defined(__APPLE__)
+	// On macOS the test directory is a mounted disk image, so it must not
+	// be removed here.
+	BasicTest::execCommand("mkdir -p " + testMountPoint);
+#else
 	BasicTest::execCommand("rm -rf " + testMountPoint + " && mkdir -p "
 		+ testMountPoint);
+#endif
 }
 
 
@@ -586,6 +611,9 @@ void
 QueryTest::setUp()
 {
 	BasicTest::setUp();
+#if defined(__APPLE__)
+	createVolume(testImageFile, testMountPoint, 4);
+#endif
 	fApplication = new BTestApp("application/x-vnd.obos.query-test");
 	if (fApplication->Init() != B_OK) {
 		fprintf(stderr, "Failed to initialize application.\n");
@@ -599,7 +627,6 @@ QueryTest::setUp()
 void
 QueryTest::tearDown()
 {
-	BasicTest::tearDown();
 	if (fApplication) {
 		fApplication->Terminate();
 		// The application thread finishes Run() with the looper still locked,
@@ -608,9 +635,17 @@ QueryTest::tearDown()
 		fApplication = NULL;
 	}
 	if (fTestDirectoryCreated) {
+#if defined(__APPLE__)
+		// The disk image is detached and removed below.
+#else
 		BasicTest::execCommand("rm -rf " + testMountPoint);
+#endif
 		fTestDirectoryCreated = false;
 	}
+#if defined(__APPLE__)
+	deleteVolume(testImageFile, testMountPoint, true);
+#endif
+	BasicTest::tearDown();
 }
 
 // TestPredicate
@@ -879,7 +914,7 @@ QueryTest::PredicateTest()
 		Query query;
 		CPPUNIT_ASSERT( query.SetPredicate("name=\"ThisShouldNotExist\"")
 						== B_OK );
-		BVolume volume(dev_for_path("/"));
+		BVolume volume(testVolumeDevice());
 		CPPUNIT_ASSERT( volume.InitCheck() == B_OK );
 		CPPUNIT_ASSERT( query.SetVolume(&volume) == B_OK );
 		CPPUNIT_ASSERT( query.Fetch() == B_OK );
@@ -962,7 +997,7 @@ QueryTest::ParameterTest()
 	NextSubTest();
 	{
 		BQuery query;
-		dev_t device = dev_for_path("/");
+		dev_t device = testVolumeDevice();
 		BVolume volume(device);
 		CPPUNIT_ASSERT( volume.InitCheck() == B_OK );
 		CPPUNIT_ASSERT( query.SetVolume(&volume) == B_OK );
@@ -1001,7 +1036,7 @@ QueryTest::ParameterTest()
 		Query query;
 		CPPUNIT_ASSERT( query.SetPredicate("name=\"ThisShouldNotExist\"")
 						== B_OK );
-		BVolume volume(dev_for_path("/"));
+		BVolume volume(testVolumeDevice());
 		CPPUNIT_ASSERT( volume.InitCheck() == B_OK );
 		CPPUNIT_ASSERT( query.SetVolume(&volume) == B_OK );
 		CPPUNIT_ASSERT( query.Fetch() == B_OK );
@@ -1171,7 +1206,7 @@ QueryTest::FetchTest()
 	NextSubTest();
 	{
 		Query query;
-		BVolume volume(dev_for_path("/"));
+		BVolume volume(testVolumeDevice());
 		CPPUNIT_ASSERT( volume.InitCheck() == B_OK );
 		CPPUNIT_ASSERT( query.SetVolume(&volume) == B_OK );
 		CPPUNIT_ASSERT( query.Fetch() == B_NO_INIT );
@@ -1190,7 +1225,7 @@ QueryTest::FetchTest()
 		Query query;
 		CPPUNIT_ASSERT( query.SetPredicate("name=\"ThisShouldNotExist\"&&")
 						== B_OK );
-		BVolume volume(dev_for_path("/"));
+		BVolume volume(testVolumeDevice());
 		CPPUNIT_ASSERT( volume.InitCheck() == B_OK );
 		CPPUNIT_ASSERT( query.SetVolume(&volume) == B_OK );
 		CPPUNIT_ASSERT( query.Fetch() == B_BAD_VALUE );
@@ -1201,7 +1236,7 @@ QueryTest::FetchTest()
 		Query query;
 		CPPUNIT_ASSERT( query.SetPredicate("name=\"ThisShouldNotExist\"")
 						== B_OK );
-		BVolume volume(dev_for_path("/"));
+		BVolume volume(testVolumeDevice());
 		CPPUNIT_ASSERT( volume.InitCheck() == B_OK );
 		CPPUNIT_ASSERT( query.SetVolume(&volume) == B_OK );
 		CPPUNIT_ASSERT( query.Fetch() == B_OK );
@@ -1261,7 +1296,7 @@ QueryTest::FetchTest()
 		Query query;
 		CPPUNIT_ASSERT( query.SetPredicate("name=\"ThisShouldNotExist\"")
 						== B_OK );
-		BVolume volume(dev_for_path("/"));
+		BVolume volume(testVolumeDevice());
 		CPPUNIT_ASSERT( volume.InitCheck() == B_OK );
 		CPPUNIT_ASSERT( query.SetVolume(&volume) == B_OK );
 		CPPUNIT_ASSERT( query.Fetch() == B_OK );
@@ -1274,14 +1309,14 @@ QueryTest::FetchTest()
 		Query query;
 		CPPUNIT_ASSERT( query.SetPredicate("name=\"ThisShouldNotExist\"")
 						== B_OK );
-		BVolume volume(dev_for_path("/"));
+		BVolume volume(testVolumeDevice());
 		CPPUNIT_ASSERT( volume.InitCheck() == B_OK );
 		CPPUNIT_ASSERT( query.SetVolume(&volume) == B_OK );
 		CPPUNIT_ASSERT( query.Fetch() == B_OK );
 		CPPUNIT_ASSERT( query.Clear() == B_OK );
 		CPPUNIT_ASSERT( query.SetPredicate("name=\"ThisShouldNotExist\"")
 						== B_OK );
-		CPPUNIT_ASSERT( volume.SetTo(dev_for_path("/")) == B_OK );
+		CPPUNIT_ASSERT( volume.SetTo(testVolumeDevice()) == B_OK );
 		CPPUNIT_ASSERT( query.SetVolume(&volume) == B_OK );
 		CPPUNIT_ASSERT( query.Fetch() == B_OK );
 	}
@@ -1293,7 +1328,7 @@ QueryTest::FetchTest()
 		Query query;
 		CPPUNIT_ASSERT( query.SetPredicate("name=\"ThisShouldNotExist\"")
 						== B_OK );
-		BVolume volume(dev_for_path("/"));
+		BVolume volume(testVolumeDevice());
 		CPPUNIT_ASSERT( volume.InitCheck() == B_OK );
 		CPPUNIT_ASSERT( query.SetVolume(&volume) == B_OK );
 		CPPUNIT_ASSERT( query.Fetch() == B_OK );
@@ -1326,7 +1361,7 @@ QueryTest::FetchTest()
 		Query query;
 		CPPUNIT_ASSERT( query.SetPredicate("name=\"ThisShouldNotExist\"")
 						== B_OK );
-		BVolume volume(dev_for_path("/"));
+		BVolume volume(testVolumeDevice());
 		CPPUNIT_ASSERT( volume.InitCheck() == B_OK );
 		CPPUNIT_ASSERT( query.SetVolume(&volume) == B_OK );
 		CPPUNIT_ASSERT( query.Fetch() == B_OK );

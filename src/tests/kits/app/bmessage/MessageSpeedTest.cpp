@@ -22,12 +22,18 @@
 
 using namespace std;
 
+#if defined(__APPLE__)
+#define TEST_TMP_DIR "/private/tmp"
+#else
+#define TEST_TMP_DIR "/tmp"
+#endif
+
 
 #define LOG_TO_FILE
 #ifdef LOG_TO_FILE
 #define LOG(function, time)													\
 	{																		\
-		FILE *logfile = fopen("/tmp/messagespeed.log", "a");	\
+		FILE *logfile = fopen(TEST_TMP_DIR "/messagespeed.log", "a");	\
 		if (logfile != NULL) {											\
 			fprintf(logfile, "%s:\t%ld\n", function, time);				\
 			fclose(logfile);										\
@@ -159,7 +165,7 @@ TMessageSpeedTest::MessageSpeedTestFlatten##count##type()					\
 	message.Flatten(&buffer);												\
 	bigtime_t length = real_time_clock_usecs() - stamp;						\
 																			\
-	BString name = "/tmp/MessageSpeedTestFlatten";							\
+	BString name = TEST_TMP_DIR "/MessageSpeedTestFlatten";							\
 	name << count << typeName;												\
 	BEntry entry(name.String());											\
 	BFile file(&entry, B_READ_WRITE | B_CREATE_FILE);						\
@@ -202,7 +208,7 @@ TMessageSpeedTest::MessageSpeedTestFlattenIndividual##count##type()			\
 	message.Flatten(&buffer);												\
 	bigtime_t length = real_time_clock_usecs() - stamp;						\
 																			\
-	BString name = "/tmp/MessageSpeedTestFlattenIndividual";				\
+	BString name = TEST_TMP_DIR "/MessageSpeedTestFlattenIndividual";				\
 	name << count << typeName;												\
 	BEntry entry(name.String());											\
 	BFile file(&entry, B_READ_WRITE | B_CREATE_FILE);						\
@@ -231,7 +237,7 @@ MESSAGE_SPEED_TEST_FLATTEN_INDIVIDUAL(5000, String, "BString", BString value = "
 void																		\
 TMessageSpeedTest::MessageSpeedTestUnflatten##count##type()					\
 {																			\
-	BString name = "/tmp/MessageSpeedTestFlatten";							\
+	BString name = TEST_TMP_DIR "/MessageSpeedTestFlatten";							\
 	name << count << typeName;												\
 	BEntry entry(name.String());											\
 	BFile file(&entry, B_READ_ONLY);										\
@@ -273,7 +279,7 @@ MESSAGE_SPEED_TEST_UNFLATTEN(5000, String, "BString");
 void																		\
 TMessageSpeedTest::MessageSpeedTestUnflattenIndividual##count##type()		\
 {																			\
-	BString name = "/tmp/MessageSpeedTestFlattenIndividual";				\
+	BString name = TEST_TMP_DIR "/MessageSpeedTestFlattenIndividual";				\
 	name << count << typeName;												\
 	BEntry entry(name.String());											\
 	BFile file(&entry, B_READ_ONLY);										\

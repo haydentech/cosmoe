@@ -69,6 +69,8 @@ BPrivate::Storage::inherit_symlink_fd_path(int fromFD, int toFD)
 	auto it = sSymlinkFdPaths().find(fromFD);
 	if (it != sSymlinkFdPaths().end())
 		sSymlinkFdPaths()[toFD] = it->second;
+	else
+		sSymlinkFdPaths().erase(toFD);
 }
 
 

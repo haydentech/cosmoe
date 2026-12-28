@@ -70,6 +70,7 @@ srcs_libbetest = files(
   'BTestCase.cpp',
   'BTestSuite.cpp',
   'SemaphoreSyncObject.cpp',
+  'TestAssert.cpp',
   'TestApp.cpp',
   'TestListener.cpp',
   'TestShell.cpp',

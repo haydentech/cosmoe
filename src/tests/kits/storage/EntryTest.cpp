@@ -21,6 +21,12 @@ using std::set;
 
 #include "EntryTest.h"
 
+#if defined(__APPLE__)
+#define TEST_TMP_DIR "/private/tmp"
+#else
+#define TEST_TMP_DIR "/tmp"
+#endif
+
 #ifdef _WIN32
 // Windows compatibility for POSIX functions
 #include <sys/stat.h>
@@ -860,7 +866,7 @@ EntryTest::InitTest1()
 	{
 		BDirectory dir(badEntry1.cpath);
 		CPPUNIT_ASSERT( dir.InitCheck() == B_ENTRY_NOT_FOUND );
-		BEntry entry(&dir, "/tmp");
+		BEntry entry(&dir, TEST_TMP_DIR);
 		CPPUNIT_ASSERT( entry.InitCheck() == B_OK );
 	}
 	// bad args (NULL dir and path)
@@ -877,7 +883,7 @@ EntryTest::InitTest1()
 #if !TEST_R5
 	NextSubTest();
 	{
-		BEntry entry((const BDirectory*)NULL, "/tmp");
+		BEntry entry((const BDirectory*)NULL, TEST_TMP_DIR);
 		CPPUNIT_ASSERT( entry.InitCheck() == B_BAD_VALUE );
 	}
 #endif
@@ -1336,7 +1342,7 @@ EntryTest::InitTest2()
 	{
 		BDirectory dir(badEntry1.cpath);
 		CPPUNIT_ASSERT( dir.InitCheck() == B_ENTRY_NOT_FOUND );
-		CPPUNIT_ASSERT( entry.SetTo(&dir, "/tmp") == B_OK );
+		CPPUNIT_ASSERT( entry.SetTo(&dir, TEST_TMP_DIR) == B_OK );
 		CPPUNIT_ASSERT( entry.InitCheck() == B_OK );
 	}
 	// bad args (NULL dir and path)
@@ -1355,7 +1361,7 @@ EntryTest::InitTest2()
 #if !TEST_R5
 	NextSubTest();
 	{
-		CPPUNIT_ASSERT( entry.SetTo((const BDirectory*)NULL, "/tmp")
+		CPPUNIT_ASSERT( entry.SetTo((const BDirectory*)NULL, TEST_TMP_DIR)
 						== B_BAD_VALUE );
 		CPPUNIT_ASSERT( entry.InitCheck() == B_BAD_VALUE );
 		entry.Unset();
@@ -2436,7 +2442,7 @@ isHarmlessPathname(const char *path)
 {
 	bool result = false;
 	if (path) {
-		const char *harmlessDir = "/tmp/";
+		const char *harmlessDir = TEST_TMP_DIR "/";
 		result = (string(path).find(harmlessDir) == 0);
 	}
 if (!result)
@@ -2575,7 +2581,7 @@ init_entry_test()
 {
 	// root dir for testing
 	testDir.initDir(badTestEntry, "testDir");
-	string uniqueTestRoot = string("/tmp/") + testDir.name + "-"
+	string uniqueTestRoot = string(TEST_TMP_DIR "/") + testDir.name + "-"
 		+ string() + std::to_string((long long)getpid());
 	testDir.initPath(uniqueTestRoot.c_str());
 	allTestEntries.pop_back();
@@ -2754,7 +2760,7 @@ TestEntry::TestEntry()
 		 : super(&badTestEntry),
 		   name("badTestEntry"),
 		   kind(BAD_ENTRY),
-		   path("/tmp/badTestEntry"),
+		   path(TEST_TMP_DIR "/badTestEntry"),
 		   target(&badTestEntry),
 		   link(),
 		   ref(),

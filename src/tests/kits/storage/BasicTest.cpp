@@ -13,6 +13,10 @@
 #include <sys/wait.h>
 #endif
 
+#if defined(__APPLE__)
+#include <map>
+#endif
+
 #if defined(__linux__) && defined(COSMOE_HAVE_FUSE3)
 #define FUSE_USE_VERSION 31
 #include <sys/statvfs.h>
@@ -225,6 +229,10 @@ _CleanupFuseMount(TestFuseMount* mount)
 
 #endif
 
+#if defined(__APPLE__)
+static std::map<string, string> sMacMounts;
+#endif
+
 // count_available_fds
 static
 int32
@@ -330,9 +338,43 @@ BasicTest::createVolume(string imageFile, string mountPoint, int32 megs,
 	if (makeMountPoint)
 		execCommand(string("mkdir -p ") + mountPoint);
 
+#if defined(__APPLE__)
+	std::map<string, string>::iterator existing
+		= sMacMounts.find(mountPoint);
+	if (existing != sMacMounts.end()) {
+		string oldImageFile = existing->second;
+		deleteVolume(oldImageFile, mountPoint, false);
+	}
+	if (makeMountPoint)
+		execCommand(string("mkdir -p ") + mountPoint);
+	unlink(imageFile.c_str());
+
+	string createCommand = "hdiutil create -size " + std::to_string(megs)
+		+ "m -fs HFS+ -volname CosmoeTest \"" + imageFile
+		+ "\" >/dev/null 2>&1";
+	if (system(createCommand.c_str()) != 0) {
+		unlink(imageFile.c_str());
+		return;
+	}
+
+	string attachCommand = "hdiutil attach -nobrowse -mountpoint \""
+		+ mountPoint + "\" \"" + imageFile + "\" >/dev/null 2>&1";
+	if (system(attachCommand.c_str()) != 0) {
+		string detachCommand = "hdiutil detach \"" + mountPoint
+			+ "\" >/dev/null 2>&1";
+		int ignored = system(detachCommand.c_str());
+		(void)ignored;
+		unlink(imageFile.c_str());
+		return;
+	}
+
+	sMacMounts[mountPoint] = imageFile;
+	return;
+#else
 	int fd = open(imageFile.c_str(), O_CREAT | O_TRUNC | O_WRONLY, 0644);
 	if (fd >= 0)
 		close(fd);
+#endif
 
 #if defined(__linux__) && defined(COSMOE_HAVE_FUSE3)
 	deleteVolume(imageFile, mountPoint, false);
@@ -406,13 +448,36 @@ BasicTest::deleteVolume(string imageFile, string mountPoint,
 		sFuseMounts.erase(it);
 		_CleanupFuseMount(mount);
 	}
+#elif defined(__APPLE__)
+	bool detached = true;
+	std::map<string, string>::iterator it = sMacMounts.find(mountPoint);
+	if (it != sMacMounts.end()) {
+		sMacMounts.erase(it);
+		string command = "hdiutil detach \"" + mountPoint
+			+ "\" >/dev/null 2>&1";
+		if (system(command.c_str()) != 0) {
+			command = "hdiutil detach -force \"" + mountPoint
+				+ "\" >/dev/null 2>&1";
+			if (system(command.c_str()) != 0)
+				detached = false;
+		}
+	}
 #else
 	(void)mountPoint;
 #endif
 
 	unlink(imageFile.c_str());
+#ifdef __APPLE__
+	if (deleteMountPoint && detached) {
+		// The test volume may still contain files from a failed test.
+		string command = "rm -rf \"" + mountPoint + "\"";
+		int ignored = system(command.c_str());
+		(void)ignored;
+	}
+#else
 	if (deleteMountPoint)
 		rmdir(mountPoint.c_str());
+#endif
 }
 
 

@@ -17,6 +17,12 @@ using std::string;
 
 #include "DirectoryTest.h"
 
+#if defined(__APPLE__)
+#define TEST_TMP_DIR "/private/tmp"
+#else
+#define TEST_TMP_DIR "/tmp"
+#endif
+
 
 class TestMergedDirectory : public BMergedDirectory {
 public:
@@ -639,7 +645,7 @@ DirectoryTest::IsRootTest()
 	CPPUNIT_ASSERT_EQUAL(dir.IsRootDirectory(), true);
 	//
 	NextSubTest();
-	CPPUNIT_ASSERT( dir.SetTo("/tmp") == B_OK );
+	CPPUNIT_ASSERT( dir.SetTo(TEST_TMP_DIR) == B_OK );
 	CPPUNIT_ASSERT( dir.InitCheck() == B_OK );
 	CPPUNIT_ASSERT( dir.IsRootDirectory() == false );
 	//

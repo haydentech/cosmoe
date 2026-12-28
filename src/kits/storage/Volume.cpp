@@ -154,16 +154,29 @@ BVolume::SetTo(dev_t device)
 	// (dev_t)-1 is the invalid-device sentinel on all platforms. On unsigned
 	// platforms, negative status_t values become values at or above the
 	// negative error range's low endpoint.
+#ifdef __APPLE__
+	// On macOS dev_t is signed, and valid device IDs can be negative.
+	// Only (dev_t)-1 is the invalid-device sentinel.
+	status_t error = (device == (dev_t)-1) ? B_BAD_VALUE : B_OK;
+#else
 	status_t error = (device == (dev_t)-1
 		|| (std::numeric_limits<dev_t>::is_signed
 			? device < 0
 			: device >= (dev_t)B_GENERAL_ERROR_BASE))
 			? B_BAD_VALUE : B_OK;
+#endif
 
 	if (error == B_OK) {
 		fs_info info;
-		if (fs_stat_dev(device, &info) != 0)
+		if (fs_stat_dev(device, &info) != 0) {
+#ifdef __APPLE__
+			// Negative device IDs are valid on macOS, but a negative ID
+			// with no mounted file system is invalid, not just missing.
+			error = device < 0 ? B_BAD_VALUE : _VolumeErrorForErrno(errno);
+#else
 			error = _VolumeErrorForErrno(errno);
+#endif
+		}
 	}
 	// set the new value
 	if (error == B_OK)

@@ -20,6 +20,12 @@
 
 #include "NodeTest.h"
 
+#if defined(__APPLE__)
+#define TEST_TMP_DIR "/private/tmp"
+#else
+#define TEST_TMP_DIR "/tmp"
+#endif
+
 
 // == for attr_info
 static
@@ -104,7 +110,7 @@ void
 NodeTest::CreateRONodes(TestNodes& testEntries)
 {
 	const char *filename;
-	filename = "/tmp";
+	filename = TEST_TMP_DIR;
 	testEntries.add(new BNode(filename), filename);
 	filename = "/";
 	testEntries.add(new BNode(filename), filename);
@@ -1143,7 +1149,7 @@ NodeTest::EqualityTest(BNode &n1, BNode &n2, BNode &y1a, BNode &y1b, BNode &y2) 
 void
 NodeTest::EqualityTest()
 {
-	BNode n1, n2, y1a("/"), y1b("/"), y2("/tmp");
+	BNode n1, n2, y1a("/"), y1b("/"), y2(TEST_TMP_DIR);
 		
 	EqualityTest(n1, n2, y1a, y1b, y2);		
 }
@@ -1152,7 +1158,7 @@ NodeTest::EqualityTest()
 void
 NodeTest::AssignmentTest()
 {	
-	BNode n1, n2, y1a("/"), y1b("/"), y2("/tmp");
+	BNode n1, n2, y1a("/"), y1b("/"), y2(TEST_TMP_DIR);
 
 	n1 = n1;		// self n
 	y1a = y1b;		// psuedo self y
@@ -1206,48 +1212,48 @@ NodeTest::LockTest()
 }
 
 // entry names used in tests
-const char *NodeTest::existingFilename			= "/tmp/existing-file";
-const char *NodeTest::existingSuperFilename		= "/tmp";
+const char *NodeTest::existingFilename			= TEST_TMP_DIR "/existing-file";
+const char *NodeTest::existingSuperFilename		= TEST_TMP_DIR;
 const char *NodeTest::existingRelFilename		= "existing-file";
-const char *NodeTest::existingDirname			= "/tmp/existing-dir";
-const char *NodeTest::existingSuperDirname		= "/tmp";
+const char *NodeTest::existingDirname			= TEST_TMP_DIR "/existing-dir";
+const char *NodeTest::existingSuperDirname		= TEST_TMP_DIR;
 const char *NodeTest::existingRelDirname		= "existing-dir";
 const char *NodeTest::existingSubDirname
-	= "/tmp/existing-dir/existing-subdir";
+	= TEST_TMP_DIR "/existing-dir/existing-subdir";
 const char *NodeTest::existingRelSubDirname		= "existing-subdir";
-const char *NodeTest::nonExistingFilename		= "/tmp/non-existing-file";
-const char *NodeTest::nonExistingDirname		= "/tmp/non-existing-dir";
-const char *NodeTest::nonExistingSuperDirname	= "/tmp";
+const char *NodeTest::nonExistingFilename		= TEST_TMP_DIR "/non-existing-file";
+const char *NodeTest::nonExistingDirname		= TEST_TMP_DIR "/non-existing-dir";
+const char *NodeTest::nonExistingSuperDirname	= TEST_TMP_DIR;
 const char *NodeTest::nonExistingRelDirname		= "non-existing-dir";
-const char *NodeTest::testFilename1				= "/tmp/test-file1";
-const char *NodeTest::testDirname1				= "/tmp/test-dir1";
+const char *NodeTest::testFilename1				= TEST_TMP_DIR "/test-file1";
+const char *NodeTest::testDirname1				= TEST_TMP_DIR "/test-dir1";
 const char *NodeTest::tooLongEntryname			=
-	"/tmp/This is an awfully long name for an entry. It is that kind of entry "
+	TEST_TMP_DIR "/This is an awfully long name for an entry. It is that kind of entry "
 	"that just can't exist due to its long name. In fact its path name is not "
 	"too long -- a path name can contain 1024 characters -- but the name of "
 	"the entry itself is restricted to 256 characters, which this entry's "
 	"name does exceed.";
-const char *NodeTest::tooLongSuperEntryname		= "/tmp";
+const char *NodeTest::tooLongSuperEntryname		= TEST_TMP_DIR;
 const char *NodeTest::tooLongRelEntryname		=
 	"This is an awfully long name for an entry. It is that kind of entry "
 	"that just can't exist due to its long name. In fact its path name is not "
 	"too long -- a path name can contain 1024 characters -- but the name of "
 	"the entry itself is restricted to 256 characters, which this entry's "
 	"name does exceed.";
-const char *NodeTest::fileDirname				= "/tmp/test-file1/some-dir";
-const char *NodeTest::fileSuperDirname			= "/tmp";
+const char *NodeTest::fileDirname				= TEST_TMP_DIR "/test-file1/some-dir";
+const char *NodeTest::fileSuperDirname			= TEST_TMP_DIR;
 const char *NodeTest::fileRelDirname			= "test-file1/some-dir";
-const char *NodeTest::dirLinkname				= "/tmp/link-to-dir1";
-const char *NodeTest::dirSuperLinkname			= "/tmp";
+const char *NodeTest::dirLinkname				= TEST_TMP_DIR "/link-to-dir1";
+const char *NodeTest::dirSuperLinkname			= TEST_TMP_DIR;
 const char *NodeTest::dirRelLinkname			= "link-to-dir1";
-const char *NodeTest::fileLinkname				= "/tmp/link-to-file1";
-const char *NodeTest::fileSuperLinkname			= "/tmp";
+const char *NodeTest::fileLinkname				= TEST_TMP_DIR "/link-to-file1";
+const char *NodeTest::fileSuperLinkname			= TEST_TMP_DIR;
 const char *NodeTest::fileRelLinkname			= "link-to-file1";
-const char *NodeTest::relDirLinkname			= "/tmp/rel-link-to-dir1";
-const char *NodeTest::relFileLinkname			= "/tmp/rel-link-to-file1";
-const char *NodeTest::badLinkname				= "/tmp/link-to-void";
-const char *NodeTest::cyclicLinkname1			= "/tmp/cyclic-link1";
-const char *NodeTest::cyclicLinkname2			= "/tmp/cyclic-link2";
+const char *NodeTest::relDirLinkname			= TEST_TMP_DIR "/rel-link-to-dir1";
+const char *NodeTest::relFileLinkname			= TEST_TMP_DIR "/rel-link-to-file1";
+const char *NodeTest::badLinkname				= TEST_TMP_DIR "/link-to-void";
+const char *NodeTest::cyclicLinkname1			= TEST_TMP_DIR "/cyclic-link1";
+const char *NodeTest::cyclicLinkname2			= TEST_TMP_DIR "/cyclic-link2";
 
 const char *NodeTest::allFilenames[] = {
 	existingFilename,

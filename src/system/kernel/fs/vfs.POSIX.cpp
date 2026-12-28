@@ -99,6 +99,15 @@ node_lock_info_for_fd(int fd, unsigned long long& key,
 {
 	syntheticSymlinkHandle = false;
 
+	// A descriptor opened for a symlink must use the symlink's own identity,
+	// even when the descriptor refers to the link target.
+	char symlinkPath[B_PATH_NAME_LENGTH];
+	if (BPrivate::Storage::get_symlink_fd_path(fd, symlinkPath,
+		sizeof(symlinkPath)) == B_OK) {
+		syntheticSymlinkHandle = true;
+		return node_lock_key_for_path(symlinkPath, key);
+	}
+
 	struct stat st;
 	if (::fstat(fd, &st) == 0) {
 		key = (((unsigned long long)st.st_dev) << 32)
@@ -107,14 +116,7 @@ node_lock_info_for_fd(int fd, unsigned long long& key,
 		return true;
 	}
 
-	char symlinkPath[B_PATH_NAME_LENGTH];
-	if (BPrivate::Storage::get_symlink_fd_path(fd, symlinkPath,
-		sizeof(symlinkPath)) != B_OK) {
-		return false;
-	}
-
-	syntheticSymlinkHandle = true;
-	return node_lock_key_for_path(symlinkPath, key);
+	return false;
 }
 
 
@@ -295,6 +297,21 @@ _kern_open(int fd, const char *path, uint32 flags, uint32 creationFlags)
 						creationFlags);
 			}
 
+#if defined(__APPLE__) && defined(O_SYMLINK)
+			// macOS has no O_PATH. If the link target cannot be opened
+			// (dangling or cyclic link), open the symlink itself.
+			if (result < 0) {
+				int symlinkFlags = O_RDONLY | O_SYMLINK;
+#ifdef O_CLOEXEC
+				symlinkFlags |= O_CLOEXEC;
+#endif
+				if (fd >= 0)
+					result = ::openat(fd, resolvedPath, symlinkFlags);
+				else
+					result = ::open(resolvedPath, symlinkFlags);
+			}
+#endif
+
 			if (result >= 0) {
 				if (pathError == B_OK)
 					BPrivate::Storage::register_symlink_fd_path(result,
@@ -311,6 +328,9 @@ _kern_open(int fd, const char *path, uint32 flags, uint32 creationFlags)
 		result = ::open(path, flags, creationFlags);
 
 	if (result >= 0) {
+		// A raw POSIX close() cannot clear the symlink path table. Drop any
+		// stale entry for a reused descriptor before using it.
+		BPrivate::Storage::unregister_symlink_fd_path(result);
 		unsigned long long key = 0;
 		bool syntheticSymlinkHandle = false;
 		if (node_lock_info_for_fd(result, key, syntheticSymlinkHandle)) {

@@ -42,6 +42,12 @@
 #include <OS.h>
 #include <TranslatorFormats.h>
 
+#if defined(__APPLE__)
+#define TEST_TMP_DIR "/private/tmp"
+#else
+#define TEST_TMP_DIR "/tmp"
+#endif
+
 /* cppunit framework */
 #include <cppunit/Test.h>
 #include <cppunit/TestCaller.h>
@@ -983,7 +989,7 @@ TranslatorRosterTest::TranslateTest()
 
 	//temp file for generic format
 	NextSubTest();
-	BFile temp("/tmp/TranslatorRosterTest.temp",
+	BFile temp(TEST_TMP_DIR "/TranslatorRosterTest.temp",
 		B_READ_WRITE | B_CREATE_FILE | B_ERASE_FILE);
 	CPPUNIT_ASSERT(temp.InitCheck() == B_OK);
 	
