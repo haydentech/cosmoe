@@ -146,6 +146,13 @@ JobQueue::JobFailed(BJob* job)
 }
 
 
+void
+JobQueue::JobAborted(BJob* job)
+{
+	JobQueue::JobFailed(job);
+}
+
+
 BJob*
 JobQueue::Pop()
 {
