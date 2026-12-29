@@ -216,8 +216,8 @@ BFormattingConventions::BFormattingConventions(
 		fExplicitDateFormats[s] = other.fExplicitDateFormats[s];
 
 		for (int t = 0; t < B_TIME_FORMAT_STYLE_COUNT; ++t) {
-			fCachedDateTimeFormats[s][t] = other.fCachedDateFormats[s][t];
-			fExplicitDateTimeFormats[s][t] = other.fExplicitDateFormats[s][t];
+			fCachedDateTimeFormats[s][t] = other.fCachedDateTimeFormats[s][t];
+			fExplicitDateTimeFormats[s][t] = other.fExplicitDateTimeFormats[s][t];
 		}
 	}
 	for (int s = 0; s < B_TIME_FORMAT_STYLE_COUNT; ++s) {
