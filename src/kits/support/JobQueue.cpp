@@ -57,7 +57,9 @@ class JobQueue::JobPriorityQueue
 JobQueue::JobQueue()
 	:
 	fLock("job queue"),
-	fNextTicketNumber(1)
+	fNextTicketNumber(1),
+	fQueuedJobs(NULL),
+	fHaveRunnableJobSem(-1)
 {
 	fInitStatus = _Init();
 }
