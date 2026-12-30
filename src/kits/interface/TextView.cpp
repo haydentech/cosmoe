@@ -6053,6 +6053,11 @@ BTextView::_UpdateTextInputCaret()
 		return;
 
 	int32 offset = fSelStart;
+	// While inline input is active, anchor the IME candidate window at the
+	// start of the selected clause (or the preedit itself), not at the caret
+	// after the whole preedit string.
+	if (fInline != NULL && fInline->IsActive())
+		offset = fInline->Offset() + fInline->SelectionOffset();
 	if (offset < 0)
 		offset = 0;
 	else if (offset > fText->Length())
