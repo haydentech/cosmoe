@@ -14,7 +14,7 @@
 	dirents, and lseek() on the descriptor rewinds the result set.
 
 	Live queries (B_LIVE_QUERY) start with that snapshot and then report
-	changes: inotify on Linux, and kqueue directory watches on macOS.
+	changes: inotify on Linux, and kqueue watches on macOS and FreeBSD.
 */
 
 #include "query.h"
@@ -61,9 +61,12 @@
 #	include <sys/time.h>
 #	include <sys/xattr.h>
 #elif defined(__FreeBSD__)
+#	include <sys/event.h>
 #	include <sys/mount.h>
 #	include <sys/param.h>
+#	include <sys/resource.h>
 #	include <sys/stat.h>
+#	include <sys/time.h>
 #	if defined(HAVE_SYS_EXTATTR_H)
 #		include <sys/extattr.h>
 #	endif
@@ -97,11 +100,11 @@ const uint32 kWatchMask = IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO
 const size_t kMaxLiveQueryWatches = 8192;
 #endif
 
-#if defined(__APPLE__)
+#if defined(__APPLE__) || defined(__FreeBSD__)
 // kqueue watches are open directory descriptors, so they are limited by the
 // process descriptor limit. Keep well below it to leave descriptors for the
 // rest of the process.
-const size_t kMaxAppleLiveQueryWatches = 1024;
+const size_t kMaxKqueueLiveQueryWatches = 1024;
 #endif
 
 
@@ -912,6 +915,10 @@ struct LiveQuery {
 		token(0),
 		predicate(NULL),
 		device(0),
+#if defined(__APPLE__) || defined(__FreeBSD__)
+		watchError(0),
+		watchGeneration(0),
+#endif
 		stopped(false),
 		watchLimitReached(false)
 	{
@@ -935,6 +942,19 @@ struct LiveQuery {
 	std::map<std::string, int>		directoryWatches;
 	std::map<std::string, ino_t>	entries;
 	std::map<std::string, ino_t>	entryDirectories;
+#if defined(__APPLE__) || defined(__FreeBSD__)
+	struct FileWatch {
+		std::string path;
+		std::string parentPath;
+		ino_t node;
+		ino_t parentNode;
+	};
+	std::map<int, FileWatch>		fileWatches;
+	std::map<std::string, int>		fileDescriptors;
+	int								watchError;
+	uintptr_t						watchGeneration;
+	std::map<int, uintptr_t>		watchGenerations;
+#endif
 	std::atomic<bool>				stopped;
 	std::atomic<bool>				watchLimitReached;
 };
@@ -956,7 +976,7 @@ UpdateSender()
 }
 
 
-#if defined(__linux__) || defined(__APPLE__)
+#if defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__)
 
 void
 SendUpdate(const std::shared_ptr<LiveQuery>& live, uint32 opcode,
@@ -973,6 +993,12 @@ SendUpdate(const std::shared_ptr<LiveQuery>& live, uint32 opcode,
 
 void
 AddWatch(LiveQuery* live, const std::string& path, ino_t inode);
+
+#if defined(__APPLE__) || defined(__FreeBSD__)
+void
+AddFileWatch(LiveQuery* live, const std::string& path, ino_t parentNode,
+	const struct stat& stat);
+#endif
 
 
 void
@@ -1015,12 +1041,28 @@ WatchTree(const std::shared_ptr<LiveQuery>& live, const std::string& path,
 {
 	if (depth > kMaxDepth)
 		return;
+#if defined(__APPLE__) || defined(__FreeBSD__)
+	if (live->watchError != 0)
+		return;
+#endif
 
 	struct stat stat;
-	if (lstat(path.c_str(), &stat) != 0 || stat.st_dev != live->device
-			|| !S_ISDIR(stat.st_mode)) {
+	if (lstat(path.c_str(), &stat) != 0 || stat.st_dev != live->device) {
 		return;
 	}
+
+#if defined(__APPLE__) || defined(__FreeBSD__)
+	if (!S_ISDIR(stat.st_mode)) {
+		AddFileWatch(live.get(), path, directory, stat);
+		const char* leaf = strrchr(path.c_str(), '/');
+		NotifyIfMatching(live, path, leaf != NULL ? leaf + 1 : path.c_str(),
+			directory);
+		return;
+	}
+#else
+	if (!S_ISDIR(stat.st_mode))
+		return;
+#endif
 
 	AddWatch(live.get(), path, stat.st_ino);
 
@@ -1186,12 +1228,12 @@ StartLiveQuery(const std::shared_ptr<LiveQuery>& live)
 }
 
 
-#elif defined(__APPLE__)
+#elif defined(__APPLE__) || defined(__FreeBSD__)
 
 size_t
-AppleLiveQueryWatchLimit()
+KqueueLiveQueryWatchLimit()
 {
-	size_t limit = kMaxAppleLiveQueryWatches;
+	size_t limit = kMaxKqueueLiveQueryWatches;
 	struct rlimit descriptorLimit;
 	if (getrlimit(RLIMIT_NOFILE, &descriptorLimit) == 0
 			&& descriptorLimit.rlim_cur != RLIM_INFINITY) {
@@ -1212,8 +1254,9 @@ AddWatch(LiveQuery* live, const std::string& path, ino_t inode)
 		return;
 	if (live->directoryWatches.find(path) != live->directoryWatches.end())
 		return;
-	if (live->directoryWatches.size() >= AppleLiveQueryWatchLimit()) {
+	if (live->directoryWatches.size() >= KqueueLiveQueryWatchLimit()) {
 		live->watchLimitReached = true;
+		live->watchError = EMFILE;
 		return;
 	}
 
@@ -1226,20 +1269,28 @@ AddWatch(LiveQuery* live, const std::string& path, ino_t inode)
 #endif
 	int descriptor = open(path.c_str(), flags);
 	if (descriptor < 0) {
+		live->watchError = errno;
 		if (errno == EMFILE || errno == ENFILE || errno == ENOMEM)
 			live->watchLimitReached = true;
 		return;
 	}
 
 	struct kevent change;
+	uint32_t watchMask = NOTE_WRITE | NOTE_DELETE | NOTE_ATTRIB | NOTE_EXTEND;
+#ifdef NOTE_RENAME
+	watchMask |= NOTE_RENAME;
+#endif
+	if (++live->watchGeneration == 0)
+		++live->watchGeneration;
+	uintptr_t generation = live->watchGeneration;
 	EV_SET(&change, (uintptr_t)descriptor, EVFILT_VNODE,
 		EV_ADD | EV_CLEAR,
-		NOTE_WRITE | NOTE_DELETE | NOTE_RENAME | NOTE_ATTRIB | NOTE_EXTEND,
-		0, NULL);
+		watchMask, 0, reinterpret_cast<void*>(generation));
 	if (kevent(live->kqueueFD, &change, 1, NULL, 0, NULL) == -1) {
+		live->watchError = errno;
 		close(descriptor);
-		if (errno == ENOMEM || errno == ENOSPC || errno == EMFILE
-				|| errno == ENFILE) {
+		if (live->watchError == ENOMEM || live->watchError == ENOSPC
+				|| live->watchError == EMFILE || live->watchError == ENFILE) {
 			live->watchLimitReached = true;
 		}
 		return;
@@ -1248,6 +1299,93 @@ AddWatch(LiveQuery* live, const std::string& path, ino_t inode)
 	live->directoryWatches[path] = descriptor;
 	live->watchPaths[descriptor] = path;
 	live->watchInodes[descriptor] = inode;
+	live->watchGenerations[descriptor] = generation;
+}
+
+void
+RemoveFileWatch(LiveQuery* live, int descriptor)
+{
+	std::map<int, LiveQuery::FileWatch>::iterator found
+		= live->fileWatches.find(descriptor);
+	if (found == live->fileWatches.end())
+		return;
+	live->fileDescriptors.erase(found->second.path);
+	live->fileWatches.erase(found);
+	live->watchGenerations.erase(descriptor);
+	close(descriptor);
+}
+
+
+void
+AddFileWatch(LiveQuery* live, const std::string& path, ino_t parentNode,
+	const struct stat& stat)
+{
+	if (live == NULL || live->watchError != 0)
+		return;
+	std::map<std::string, int>::iterator existing
+		= live->fileDescriptors.find(path);
+	if (existing != live->fileDescriptors.end()) {
+		if (live->fileWatches[existing->second].node == stat.st_ino)
+			return;
+		RemoveFileWatch(live, existing->second);
+	}
+
+	int flags = O_CLOEXEC;
+#if defined(O_EVTONLY)
+	flags |= O_EVTONLY;
+#	if defined(O_SYMLINK)
+	if (S_ISLNK(stat.st_mode))
+		flags |= O_SYMLINK;
+	else
+		flags |= O_NOFOLLOW;
+#	else
+	flags |= O_NOFOLLOW;
+#	endif
+#elif defined(O_PATH)
+	flags |= O_PATH | O_NOFOLLOW;
+#else
+	if (!S_ISREG(stat.st_mode)) {
+		live->watchError = EOPNOTSUPP;
+		return;
+	}
+	flags |= O_RDONLY | O_NONBLOCK | O_NOFOLLOW;
+#endif
+	int descriptor = open(path.c_str(), flags);
+	if (descriptor < 0) {
+		live->watchError = errno;
+		return;
+	}
+	struct stat opened;
+	if (fstat(descriptor, &opened) != 0) {
+		live->watchError = errno;
+		close(descriptor);
+		return;
+	}
+	if (opened.st_dev != stat.st_dev || opened.st_ino != stat.st_ino) {
+		live->watchError = ENOENT;
+		close(descriptor);
+		return;
+	}
+	struct kevent change;
+	uint32_t mask = NOTE_WRITE | NOTE_EXTEND | NOTE_ATTRIB | NOTE_DELETE;
+#ifdef NOTE_RENAME
+	mask |= NOTE_RENAME;
+#endif
+	if (++live->watchGeneration == 0)
+		++live->watchGeneration;
+	uintptr_t generation = live->watchGeneration;
+	EV_SET(&change, (uintptr_t)descriptor, EVFILT_VNODE, EV_ADD | EV_CLEAR,
+		mask, 0, reinterpret_cast<void*>(generation));
+	if (kevent(live->kqueueFD, &change, 1, NULL, 0, NULL) != 0) {
+		live->watchError = errno;
+		close(descriptor);
+		return;
+	}
+	size_t slash = path.rfind('/');
+	std::string parentPath = slash == 0 ? "/" : path.substr(0, slash);
+	live->fileWatches[descriptor] = { path, parentPath, stat.st_ino, parentNode };
+	live->fileDescriptors[path] = descriptor;
+	live->watchGenerations[descriptor] = generation;
 }
 
 
@@ -1261,12 +1399,13 @@ RemoveWatch(LiveQuery* live, int descriptor)
 		live->watchPaths.erase(watch);
 	}
 	live->watchInodes.erase(descriptor);
+	live->watchGenerations.erase(descriptor);
 	close(descriptor);
 }
 
 
 void
-CloseAppleWatches(LiveQuery* live)
+CloseKqueueWatches(LiveQuery* live)
 {
 	if (live == NULL)
 		return;
@@ -1278,6 +1417,13 @@ CloseAppleWatches(LiveQuery* live)
 	live->watchPaths.clear();
 	live->directoryWatches.clear();
 	live->watchInodes.clear();
+	for (std::map<int, LiveQuery::FileWatch>::iterator it
+			= live->fileWatches.begin(); it != live->fileWatches.end(); ++it) {
+		close(it->first);
+	}
+	live->fileWatches.clear();
+	live->fileDescriptors.clear();
+	live->watchGenerations.clear();
 	if (live->kqueueFD >= 0) {
 		close(live->kqueueFD);
 		live->kqueueFD = -1;
@@ -1319,6 +1465,34 @@ RemoveEntriesUnder(const std::shared_ptr<LiveQuery>& live,
 	}
 }
 
+void
+RemoveWatchesUnder(LiveQuery* live, const std::string& directory)
+{
+	std::vector<int> descriptors;
+	for (const auto& watch : live->watchPaths) {
+		const std::string& path = watch.second;
+		if (path == directory || (path.size() > directory.size()
+				&& path.compare(0, directory.size(), directory) == 0
+				&& (directory == "/" || path[directory.size()] == '/'))) {
+			descriptors.push_back(watch.first);
+		}
+	}
+	for (int descriptor : descriptors)
+		RemoveWatch(live, descriptor);
+
+	descriptors.clear();
+	for (const auto& watch : live->fileWatches) {
+		const std::string& path = watch.second.path;
+		if (path.size() > directory.size()
+				&& path.compare(0, directory.size(), directory) == 0
+				&& (directory == "/" || path[directory.size()] == '/')) {
+			descriptors.push_back(watch.first);
+		}
+	}
+	for (int descriptor : descriptors)
+		RemoveFileWatch(live, descriptor);
+}
+
 
 /*! Re-reads one directory when kqueue reports a change in it. It does not walk
 	the rest of the volume. New subdirectories get their own watches via
@@ -1335,6 +1509,7 @@ RescanDirectory(const std::shared_ptr<LiveQuery>& live,
 	}
 
 	std::set<std::string> present;
+	std::set<std::string> presentFiles;
 	while (struct dirent* entry = readdir(dir)) {
 		if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0)
 			continue;
@@ -1348,6 +1523,13 @@ RescanDirectory(const std::shared_ptr<LiveQuery>& live,
 		if (lstat(path.c_str(), &stat) != 0 || stat.st_dev != live->device)
 			continue;
 
+		if (!S_ISDIR(stat.st_mode)) {
+			presentFiles.insert(path);
+			AddFileWatch(live.get(), path, directoryInode, stat);
+			if (live->watchError != 0)
+				break;
+		}
+
 		EntryInfo info;
 		info.path = path.c_str();
 		info.name = entry->d_name;
@@ -1358,15 +1540,19 @@ RescanDirectory(const std::shared_ptr<LiveQuery>& live,
 
 		if (S_ISDIR(stat.st_mode)
 				&& live->directoryWatches.find(path)
-					== live->directoryWatches.end()
-				&& !live->watchLimitReached
-				&& live->directoryWatches.size()
-					< AppleLiveQueryWatchLimit()) {
+					== live->directoryWatches.end()) {
 			WatchTree(live, path, directoryInode, 0);
+			if (live->watchError != 0)
+				break;
 			continue;
 		}
 
-		if (matches && live->entries.find(path) == live->entries.end()) {
+		std::map<std::string, ino_t>::iterator old = live->entries.find(path);
+		if (old != live->entries.end() && old->second != stat.st_ino) {
+			RemoveEntriesUnder(live, path);
+			old = live->entries.end();
+		}
+		if (matches && old == live->entries.end()) {
 			live->entries[path] = stat.st_ino;
 			live->entryDirectories[path] = directoryInode;
 			SendUpdate(live, B_ENTRY_CREATED, directoryInode, stat.st_ino,
@@ -1374,6 +1560,17 @@ RescanDirectory(const std::shared_ptr<LiveQuery>& live,
 		}
 	}
 	closedir(dir);
+	if (live->watchError != 0)
+		return;
+
+	std::vector<int> removedFiles;
+	for (const auto& file : live->fileWatches) {
+		if (file.second.parentPath == directory
+				&& presentFiles.find(file.second.path) == presentFiles.end())
+			removedFiles.push_back(file.first);
+	}
+	for (int descriptor : removedFiles)
+		RemoveFileWatch(live.get(), descriptor);
 
 	std::vector<std::string> removed;
 	for (std::map<std::string, ino_t>::iterator it = live->entries.begin();
@@ -1412,11 +1609,46 @@ PollThread(void* data)
 		int count = kevent(live->kqueueFD, NULL, 0, events, 32, &timeout);
 		if (live->stopped)
 			break;
-		if (count <= 0)
+		if (count < 0) {
+			if (errno == EINTR)
+				continue;
+			fprintf(stderr, "Query: kqueue failed: %s\n", strerror(errno));
+			break;
+		}
+		if (count == 0)
 			continue;
 
 		for (int i = 0; i < count; i++) {
 			int descriptor = (int)events[i].ident;
+			std::map<int, uintptr_t>::const_iterator generation
+				= live->watchGenerations.find(descriptor);
+			if (generation == live->watchGenerations.end()
+					|| generation->second
+						!= reinterpret_cast<uintptr_t>(events[i].udata)) {
+				continue;
+			}
+			std::map<int, LiveQuery::FileWatch>::iterator file
+				= live->fileWatches.find(descriptor);
+			if (file != live->fileWatches.end()) {
+				LiveQuery::FileWatch watched = file->second;
+				uint32_t flags = events[i].fflags;
+				uint32_t removed = NOTE_DELETE;
+#ifdef NOTE_RENAME
+				removed |= NOTE_RENAME;
+#endif
+				if ((events[i].flags & EV_EOF) != 0 || (flags & removed) != 0) {
+					RemoveFileWatch(live.get(), descriptor);
+					RescanDirectory(live, watched.parentPath, watched.parentNode);
+				} else if ((flags & (NOTE_WRITE | NOTE_EXTEND | NOTE_ATTRIB)) != 0) {
+					const char* name = strrchr(watched.path.c_str(), '/');
+					NotifyIfMatching(live, watched.path,
+						name != NULL ? name + 1 : watched.path.c_str(),
+						watched.parentNode);
+				}
+				if (live->watchError != 0)
+					break;
+				continue;
+			}
 			std::map<int, std::string>::iterator watch
 				= live->watchPaths.find(descriptor);
 			if (watch == live->watchPaths.end())
@@ -1425,18 +1657,40 @@ PollThread(void* data)
 			std::string directory = watch->second;
 			ino_t directoryInode = live->watchInodes[descriptor];
 			uint32_t flags = events[i].fflags;
+			uint32_t deleteFlags = NOTE_DELETE;
+#ifdef NOTE_RENAME
+			deleteFlags |= NOTE_RENAME;
+#endif
 
 			if ((events[i].flags & EV_EOF) != 0
-					|| (flags & (NOTE_DELETE | NOTE_RENAME)) != 0) {
+					|| (flags & deleteFlags) != 0) {
 				RemoveEntriesUnder(live, directory);
-				RemoveWatch(live.get(), descriptor);
+				RemoveWatchesUnder(live.get(), directory);
 			} else if ((flags & (NOTE_WRITE | NOTE_ATTRIB | NOTE_EXTEND)) != 0) {
+				if (directory != live->mountPoint) {
+					size_t slash = directory.rfind('/');
+					std::string parent = slash == 0 ? "/"
+						: directory.substr(0, slash);
+					struct stat parentStat;
+					if (lstat(parent.c_str(), &parentStat) == 0) {
+						const char* name = directory.c_str() + slash + 1;
+						NotifyIfMatching(live, directory, name,
+							parentStat.st_ino);
+					}
+				}
 				RescanDirectory(live, directory, directoryInode);
 			}
+			if (live->watchError != 0)
+				break;
+		}
+		if (live->watchError != 0) {
+			fprintf(stderr, "Query: kqueue watch failed: %s\n",
+				strerror(live->watchError));
+			break;
 		}
 	}
 
-	CloseAppleWatches(live.get());
+	CloseKqueueWatches(live.get());
 
 	std::lock_guard<std::mutex> guard(QueryLock());
 	std::map<int, std::shared_ptr<LiveQuery> >::iterator found
@@ -1454,11 +1708,15 @@ StartLiveQuery(const std::shared_ptr<LiveQuery>& live)
 	pthread_t thread;
 	std::shared_ptr<LiveQuery>* holder
 		= new(std::nothrow) std::shared_ptr<LiveQuery>(live);
-	if (holder == NULL)
+	if (holder == NULL) {
+		errno = ENOMEM;
 		return false;
+	}
 
-	if (pthread_create(&thread, NULL, PollThread, holder) != 0) {
+	int result = pthread_create(&thread, NULL, PollThread, holder);
+	if (result != 0) {
 		delete holder;
+		errno = result;
 		return false;
 	}
 
@@ -1467,7 +1725,7 @@ StartLiveQuery(const std::shared_ptr<LiveQuery>& live)
 }
 
 
-#else	// !__linux__ && !__APPLE__
+#else	// !__linux__ && !__APPLE__ && !__FreeBSD__
 
 void
 AddWatch(LiveQuery* live, const std::string& path, ino_t inode)
@@ -1562,6 +1820,10 @@ ScanDirectory(const std::string& directory, dev_t device, const Node& predicate,
 		AddWatch(live, directory, directoryInode);
 
 	bool success = true;
+#if defined(__APPLE__) || defined(__FreeBSD__)
+	if (live != NULL && live->watchError != 0)
+		success = false;
+#endif
 	while (success) {
 		struct dirent* entry = readdir(dir);
 		if (entry == NULL)
@@ -1580,6 +1842,16 @@ ScanDirectory(const std::string& directory, dev_t device, const Node& predicate,
 			continue;
 		if (stat.st_dev != device)
 			continue;
+
+#if defined(__APPLE__) || defined(__FreeBSD__)
+		if (live != NULL && !S_ISDIR(stat.st_mode)) {
+			AddFileWatch(live, path, directoryInode, stat);
+			if (live->watchError != 0) {
+				success = false;
+				break;
+			}
+		}
+#endif
 
 		EntryInfo info;
 		info.path = path.c_str();
@@ -1654,10 +1926,18 @@ open_query(dev_t device, const char* predicate, size_t length, uint32 flags,
 	unlink(templatePath);
 
 	std::shared_ptr<LiveQuery> live;
-#if defined(__linux__) || defined(__APPLE__)
+#if defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__)
 	bool watch = (flags & B_LIVE_QUERY) != 0 && port >= 0;
 	if (watch) {
 		live.reset(new(std::nothrow) LiveQuery);
+#if defined(__APPLE__) || defined(__FreeBSD__)
+		if (live == NULL) {
+			close(fd);
+			delete root;
+			errno = ENOMEM;
+			return -1;
+		}
+#endif
 		if (live != NULL) {
 			live->fd = fd;
 			live->port = port;
@@ -1668,37 +1948,57 @@ open_query(dev_t device, const char* predicate, size_t length, uint32 flags,
 			live->inotifyFD = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
 			if (live->inotifyFD < 0)
 				live.reset();
-#elif defined(__APPLE__)
+#elif defined(__APPLE__) || defined(__FreeBSD__)
 			live->kqueueFD = kqueue();
-			if (live->kqueueFD < 0)
-				live.reset();
-			else
-				fcntl(live->kqueueFD, F_SETFD, FD_CLOEXEC);
+			if (live->kqueueFD < 0) {
+				int error = errno;
+				close(fd);
+				delete root;
+				errno = error;
+				return -1;
+			}
+			fcntl(live->kqueueFD, F_SETFD, FD_CLOEXEC);
 #endif
 		}
 	}
 #endif
 
 	bool success = ScanDirectory(mountPoint, device, *root, fd, 0, live.get());
-#if defined(__linux__) || defined(__APPLE__)
+#if defined(__APPLE__) || defined(__FreeBSD__)
+	if (live != NULL && live->watchError != 0) {
+		int error = live->watchError;
+		CloseKqueueWatches(live.get());
+		close(fd);
+		delete root;
+		errno = error;
+		return -1;
+	}
+#endif
+#if defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__)
 	if (live != NULL) {
 		live->predicate = root;
 		if (!StartLiveQuery(live)) {
 #if defined(__linux__)
 			close(live->inotifyFD);
-#elif defined(__APPLE__)
-			CloseAppleWatches(live.get());
+#elif defined(__APPLE__) || defined(__FreeBSD__)
+			int error = errno;
+			CloseKqueueWatches(live.get());
 #endif
 			live->predicate = NULL;
 			live.reset();
 			delete root;
+#if defined(__APPLE__) || defined(__FreeBSD__)
+			close(fd);
+			errno = error;
+			return -1;
+#endif
 		}
 	} else
 #endif
 		delete root;
 
 	if (!success || lseek(fd, 0, SEEK_SET) == (off_t)-1) {
-#if defined(__linux__) || defined(__APPLE__)
+#if defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__)
 		if (live != NULL)
 			live->stopped = true;
 #endif
@@ -1710,7 +2010,7 @@ open_query(dev_t device, const char* predicate, size_t length, uint32 flags,
 	{
 		std::lock_guard<std::mutex> guard(QueryLock());
 		QueryFDs().insert(fd);
-#if defined(__linux__) || defined(__APPLE__)
+#if defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__)
 		if (live != NULL)
 			LiveQueries()[fd] = live;
 #endif
@@ -1798,7 +2098,7 @@ close_query(int fd)
 		// Wakes the watcher thread's poll(); it exits on its own.
 		close(live->inotifyFD);
 		live->inotifyFD = -1;
-#elif defined(__APPLE__)
+#elif defined(__APPLE__) || defined(__FreeBSD__)
 		// The watcher thread closes its kqueue and directory descriptors
 		// after its short kevent timeout expires.
 #endif

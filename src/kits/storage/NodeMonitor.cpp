@@ -27,12 +27,18 @@
 #include <libgen.h>
 #include <limits.h>
 #include <pthread.h>
+#include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 #ifdef __linux__
 #	include <sys/inotify.h>
+#elif defined(__APPLE__) || defined(__FreeBSD__)
+#	include <fcntl.h>
+#	include <sys/event.h>
+#	include <sys/resource.h>
+#	include <sys/time.h>
 #endif
 
 // TODO: Tests!
@@ -929,6 +935,772 @@ refresh_inotify_watch(node_monitor_watch& watch)
 
 #endif	// __linux__
 
+#if defined(__APPLE__) || defined(__FreeBSD__)
+
+struct kqueue_node_monitor_watch {
+	kqueue_node_monitor_watch()
+		:
+		fd(-1),
+		parentFD(-1),
+		device(0),
+		node(0),
+		parentNode(0),
+		isDirectory(false)
+	{
+	}
+
+	int fd;
+	int parentFD;
+	std::string path;
+	std::string parentPath;
+	std::string name;
+	dev_t device;
+	ino_t node;
+	ino_t parentNode;
+	bool isDirectory;
+	std::vector<node_monitor_target> targets;
+
+	struct child_state {
+		dev_t device;
+		ino_t node;
+		bool isDirectory;
+		off_t size;
+		time_t mtime;
+		time_t ctime;
+		mode_t mode;
+		uid_t uid;
+		gid_t gid;
+	};
+
+	std::unordered_map<std::string, child_state> children;
+
+	struct child_watch {
+		int fd;
+		dev_t device;
+		ino_t node;
+	};
+	std::unordered_map<std::string, child_watch> childWatches;
+};
+
+struct kqueue_watch_descriptor {
+	kqueue_node_monitor_watch* watch;
+	bool isParent;
+	std::string childName;
+	uintptr_t generation;
+};
+
+struct kqueue_notification {
+	node_monitor_target target;
+	BMessage message;
+};
+
+static pthread_mutex_t sKqueueNodeMonitorLock = PTHREAD_MUTEX_INITIALIZER;
+static int sKqueueFD = -1;
+static pthread_t sKqueueNodeMonitorThread;
+static bool sKqueueNodeMonitorThreadStarted = false;
+static bool sKqueueNodeMonitorStopped = false;
+static uintptr_t sKqueueWatchGeneration = 0;
+static std::unordered_map<std::string, kqueue_node_monitor_watch*>
+	sKqueueNodeMonitorWatchesByPath;
+static std::unordered_map<int, kqueue_watch_descriptor>
+	sKqueueNodeMonitorWatchesByFD;
+
+
+static status_t
+kqueue_to_status(int error)
+{
+	switch (error) {
+		case 0:
+			return B_OK;
+		case ENOENT:
+			return B_ENTRY_NOT_FOUND;
+		case ENOTDIR:
+			return B_NOT_A_DIRECTORY;
+		case ENOMEM:
+			return B_NO_MEMORY;
+		case EACCES:
+		case EPERM:
+			return B_PERMISSION_DENIED;
+		case ENAMETOOLONG:
+			return B_NAME_TOO_LONG;
+		case EINVAL:
+			return B_BAD_VALUE;
+		default:
+			return B_FROM_POSIX_ERROR(error);
+	}
+}
+
+
+static status_t
+send_kqueue_node_monitor_message(const node_monitor_target& target,
+	BMessage& message)
+{
+	port_info info;
+	status_t status = get_port_info(target.port, &info);
+	if (status != B_OK)
+		return status;
+
+	BMessenger messenger;
+	BMessenger::Private(messenger).SetTo(info.team, target.port,
+		target.handlerToken);
+	return messenger.SendMessage(&message);
+}
+
+
+static bool
+kqueue_target_matches(const node_monitor_target& target, port_id port,
+	int32 handlerToken)
+{
+	return target.port == port && target.handlerToken == handlerToken;
+}
+
+
+static bool
+kqueue_watch_needs_name_monitor(const kqueue_node_monitor_watch& watch)
+{
+	for (const node_monitor_target& target : watch.targets) {
+		if ((target.flags & B_WATCH_NAME) != 0)
+			return true;
+	}
+	return false;
+}
+
+static bool
+kqueue_watch_needs_children(const kqueue_node_monitor_watch& watch)
+{
+	for (const node_monitor_target& target : watch.targets) {
+		if ((target.flags & B_WATCH_CHILDREN) != 0)
+			return true;
+	}
+	return false;
+}
+
+
+static status_t
+kqueue_register_descriptor(kqueue_node_monitor_watch& watch, int fd,
+	bool isParent, const std::string& childName)
+{
+	uint32_t mask = NOTE_WRITE | NOTE_DELETE | NOTE_ATTRIB | NOTE_EXTEND;
+#ifdef NOTE_RENAME
+	mask |= NOTE_RENAME;
+#endif
+	if (++sKqueueWatchGeneration == 0)
+		++sKqueueWatchGeneration;
+	uintptr_t generation = sKqueueWatchGeneration;
+	struct kevent change;
+	EV_SET(&change, (uintptr_t)fd, EVFILT_VNODE, EV_ADD | EV_CLEAR, mask, 0,
+		reinterpret_cast<void*>(generation));
+	if (kevent(sKqueueFD, &change, 1, NULL, 0, NULL) != 0)
+		return kqueue_to_status(errno);
+	sKqueueNodeMonitorWatchesByFD[fd]
+		= { &watch, isParent, childName, generation };
+	return B_OK;
+}
+
+
+static void
+kqueue_split_path(const char* path, std::string& parent, std::string& name)
+{
+	char parentBuffer[PATH_MAX];
+	char nameBuffer[PATH_MAX];
+	strlcpy(parentBuffer, path, sizeof(parentBuffer));
+	strlcpy(nameBuffer, path, sizeof(nameBuffer));
+	parent = dirname(parentBuffer);
+	name = basename(nameBuffer);
+}
+
+
+static void
+kqueue_send_self_removed(kqueue_node_monitor_watch& watch,
+	std::vector<kqueue_notification>& notifications)
+{
+	for (const node_monitor_target& target : watch.targets) {
+		if ((target.flags & B_WATCH_NAME) == 0)
+			continue;
+
+		BMessage message(B_NODE_MONITOR);
+		message.AddInt32("opcode", B_ENTRY_REMOVED);
+		message.AddDevice("device", watch.device);
+		message.AddInode("directory", watch.parentNode);
+		message.AddInode("node", watch.node);
+		message.AddString("name", watch.path.c_str());
+		notifications.push_back({ target, message });
+	}
+}
+
+
+static void
+kqueue_send_stat_changed(kqueue_node_monitor_watch& watch, uint32 fields,
+	std::vector<kqueue_notification>& notifications)
+{
+	for (const node_monitor_target& target : watch.targets) {
+		if ((target.flags & (B_WATCH_STAT | B_WATCH_INTERIM_STAT)) == 0)
+			continue;
+
+		BMessage message(B_NODE_MONITOR);
+		message.AddInt32("opcode", B_STAT_CHANGED);
+		message.AddDevice("device", watch.device);
+		message.AddInode("node", watch.node);
+		message.AddInt32("fields", (int32)fields);
+		notifications.push_back({ target, message });
+	}
+}
+
+
+static void
+kqueue_send_attr_changed(kqueue_node_monitor_watch& watch,
+	std::vector<kqueue_notification>& notifications)
+{
+	for (const node_monitor_target& target : watch.targets) {
+		if ((target.flags & B_WATCH_ATTR) == 0)
+			continue;
+
+		BMessage message(B_NODE_MONITOR);
+		message.AddInt32("opcode", B_ATTR_CHANGED);
+		message.AddDevice("device", watch.device);
+		message.AddInode("node", watch.node);
+		notifications.push_back({ target, message });
+	}
+}
+
+
+static kqueue_node_monitor_watch::child_state
+kqueue_stat_child(const std::string& parent, const char* name)
+{
+	kqueue_node_monitor_watch::child_state child = {};
+	std::string path = parent;
+	if (!path.empty() && path.back() != '/')
+		path += '/';
+	path += name;
+
+	struct stat st;
+	if (lstat(path.c_str(), &st) != 0)
+		return child;
+
+	child.device = st.st_dev;
+	child.node = st.st_ino;
+	child.isDirectory = S_ISDIR(st.st_mode);
+	child.size = st.st_size;
+	child.mtime = st.st_mtime;
+	child.ctime = st.st_ctime;
+	child.mode = st.st_mode;
+	child.uid = st.st_uid;
+	child.gid = st.st_gid;
+	return child;
+}
+
+
+static void
+kqueue_rescan_directory(kqueue_node_monitor_watch& watch,
+	std::vector<kqueue_notification>& notifications)
+{
+	if (!watch.isDirectory)
+		return;
+
+	DIR* dir = opendir(watch.path.c_str());
+	if (dir == NULL)
+		return;
+
+	std::unordered_map<std::string, kqueue_node_monitor_watch::child_state>
+		present;
+
+	while (struct dirent* entry = readdir(dir)) {
+		if (strcmp(entry->d_name, ".") == 0
+			|| strcmp(entry->d_name, "..") == 0) {
+			continue;
+		}
+
+		kqueue_node_monitor_watch::child_state child
+			= kqueue_stat_child(watch.path, entry->d_name);
+		if (child.node == 0)
+			continue;
+		present[entry->d_name] = child;
+
+		auto old = watch.children.find(entry->d_name);
+		if (old == watch.children.end() || old->second.device != child.device
+				|| old->second.node != child.node) {
+			if (old != watch.children.end()) {
+				for (const node_monitor_target& target : watch.targets) {
+					if ((target.flags & (B_WATCH_DIRECTORY | B_WATCH_CHILDREN))
+							== 0)
+						continue;
+					BMessage message(B_NODE_MONITOR);
+					message.AddInt32("opcode", B_ENTRY_REMOVED);
+					message.AddDevice("device", old->second.device);
+					message.AddInode("directory", watch.node);
+					message.AddInode("node", old->second.node);
+					std::string path = watch.path;
+					if (!path.empty() && path.back() != '/')
+						path += '/';
+					path += entry->d_name;
+					message.AddString("name", path.c_str());
+					notifications.push_back({ target, message });
+				}
+			}
+			for (const node_monitor_target& target : watch.targets) {
+				if ((target.flags & (B_WATCH_DIRECTORY | B_WATCH_CHILDREN))
+						== 0) {
+					continue;
+				}
+
+				BMessage message(B_NODE_MONITOR);
+				message.AddInt32("opcode", B_ENTRY_CREATED);
+				message.AddDevice("device", child.device);
+				message.AddInode("directory", watch.node);
+				message.AddInode("node", child.node);
+				std::string path = watch.path;
+				if (!path.empty() && path.back() != '/')
+					path += '/';
+				path += entry->d_name;
+				message.AddString("name", path.c_str());
+				notifications.push_back({ target, message });
+			}
+			continue;
+		}
+
+		if ((old->second.mode != child.mode || old->second.uid != child.uid
+				|| old->second.gid != child.gid
+				|| old->second.ctime != child.ctime)) {
+			for (const node_monitor_target& target : watch.targets) {
+				if ((target.flags & B_WATCH_CHILDREN) == 0)
+					continue;
+				if ((target.flags & B_WATCH_ATTR) != 0) {
+					BMessage message(B_NODE_MONITOR);
+					message.AddInt32("opcode", B_ATTR_CHANGED);
+					message.AddDevice("device", child.device);
+					message.AddInode("node", child.node);
+					notifications.push_back({ target, message });
+				}
+				if ((target.flags & (B_WATCH_STAT | B_WATCH_INTERIM_STAT))
+						!= 0) {
+					BMessage message(B_NODE_MONITOR);
+					message.AddInt32("opcode", B_STAT_CHANGED);
+					message.AddDevice("device", child.device);
+					message.AddInode("node", child.node);
+					message.AddInt32("fields",
+						(int32)(B_STAT_MODE | B_STAT_UID | B_STAT_GID
+							| B_STAT_CHANGE_TIME));
+					notifications.push_back({ target, message });
+				}
+			}
+		}
+
+		if (old->second.size != child.size
+				|| old->second.mtime != child.mtime) {
+			for (const node_monitor_target& target : watch.targets) {
+				if ((target.flags & B_WATCH_CHILDREN) == 0
+						|| (target.flags & (B_WATCH_STAT | B_WATCH_INTERIM_STAT))
+							== 0)
+					continue;
+
+				BMessage message(B_NODE_MONITOR);
+				message.AddInt32("opcode", B_STAT_CHANGED);
+				message.AddDevice("device", child.device);
+				message.AddInode("node", child.node);
+				message.AddInt32("fields",
+					(int32)(B_STAT_SIZE | B_STAT_MODIFICATION_TIME));
+				notifications.push_back({ target, message });
+			}
+		}
+	}
+	closedir(dir);
+
+	for (const auto& old : watch.children) {
+		if (present.find(old.first) != present.end())
+			continue;
+
+		for (const node_monitor_target& target : watch.targets) {
+			if ((target.flags & (B_WATCH_DIRECTORY | B_WATCH_CHILDREN))
+					== 0) {
+				continue;
+			}
+
+			BMessage message(B_NODE_MONITOR);
+			message.AddInt32("opcode", B_ENTRY_REMOVED);
+			message.AddDevice("device", old.second.device);
+			message.AddInode("directory", watch.node);
+			message.AddInode("node", old.second.node);
+			std::string path = watch.path;
+			if (!path.empty() && path.back() != '/')
+				path += '/';
+			path += old.first;
+			message.AddString("name", path.c_str());
+			notifications.push_back({ target, message });
+		}
+	}
+
+	watch.children.swap(present);
+}
+
+
+static void
+kqueue_refresh_directory_children(kqueue_node_monitor_watch& watch)
+{
+	watch.children.clear();
+	if (!watch.isDirectory)
+		return;
+
+	DIR* dir = opendir(watch.path.c_str());
+	if (dir == NULL)
+		return;
+
+	while (struct dirent* entry = readdir(dir)) {
+		if (strcmp(entry->d_name, ".") == 0
+			|| strcmp(entry->d_name, "..") == 0) {
+			continue;
+		}
+		kqueue_node_monitor_watch::child_state child
+			= kqueue_stat_child(watch.path, entry->d_name);
+		if (child.node != 0)
+			watch.children[entry->d_name] = child;
+	}
+	closedir(dir);
+}
+
+static status_t
+kqueue_sync_child_watches(kqueue_node_monitor_watch& watch)
+{
+	bool enabled = watch.isDirectory && kqueue_watch_needs_children(watch);
+	for (auto it = watch.childWatches.begin(); it != watch.childWatches.end();) {
+		auto child = watch.children.find(it->first);
+		if (!enabled || child == watch.children.end()
+				|| child->second.device != it->second.device
+				|| child->second.node != it->second.node) {
+			sKqueueNodeMonitorWatchesByFD.erase(it->second.fd);
+			close(it->second.fd);
+			it = watch.childWatches.erase(it);
+		} else
+			++it;
+	}
+
+	if (!enabled)
+		return B_OK;
+
+	for (const auto& entry : watch.children) {
+		if (watch.childWatches.find(entry.first) != watch.childWatches.end())
+			continue;
+		std::string path = watch.path;
+		if (!path.empty() && path.back() != '/')
+			path += '/';
+		path += entry.first;
+
+		int flags = O_CLOEXEC;
+#if defined(O_EVTONLY)
+		flags |= O_EVTONLY;
+#	if defined(O_SYMLINK)
+		if (S_ISLNK(entry.second.mode))
+			flags |= O_SYMLINK;
+		else
+			flags |= O_NOFOLLOW;
+#	else
+		flags |= O_NOFOLLOW;
+#	endif
+#elif defined(O_PATH)
+		flags |= O_PATH | O_NOFOLLOW;
+#else
+		if (!S_ISREG(entry.second.mode) && !S_ISDIR(entry.second.mode))
+			return B_NOT_SUPPORTED;
+		flags |= O_RDONLY | O_NONBLOCK | O_NOFOLLOW;
+#endif
+		int fd = open(path.c_str(), flags);
+		if (fd < 0)
+			return kqueue_to_status(errno);
+		struct stat st;
+		if (fstat(fd, &st) != 0) {
+			status_t error = kqueue_to_status(errno);
+			close(fd);
+			return error;
+		}
+		if (st.st_dev != entry.second.device || st.st_ino != entry.second.node) {
+			close(fd);
+			return B_ENTRY_NOT_FOUND;
+		}
+		status_t error = kqueue_register_descriptor(watch, fd, false, entry.first);
+		if (error != B_OK) {
+			close(fd);
+			return error;
+		}
+		watch.childWatches[entry.first] = { fd, st.st_dev, st.st_ino };
+	}
+	return B_OK;
+}
+
+
+static bool
+kqueue_rescan_parent(kqueue_node_monitor_watch& watch,
+	std::vector<kqueue_notification>& notifications)
+{
+	std::string oldPath = watch.path;
+	struct stat st;
+	if (lstat(oldPath.c_str(), &st) == 0
+		&& st.st_dev == watch.device && st.st_ino == watch.node) {
+		return true;
+	}
+
+	DIR* dir = opendir(watch.parentPath.c_str());
+	if (dir != NULL) {
+		while (struct dirent* entry = readdir(dir)) {
+			if (strcmp(entry->d_name, ".") == 0
+				|| strcmp(entry->d_name, "..") == 0) {
+				continue;
+			}
+
+			std::string newPath = watch.parentPath;
+			if (!newPath.empty() && newPath.back() != '/')
+				newPath += '/';
+			newPath += entry->d_name;
+			if (lstat(newPath.c_str(), &st) == 0
+				&& st.st_dev == watch.device && st.st_ino == watch.node) {
+				std::string newName = entry->d_name;
+				for (const node_monitor_target& target : watch.targets) {
+					if ((target.flags & B_WATCH_NAME) == 0)
+						continue;
+					BMessage message(B_NODE_MONITOR);
+					message.AddInt32("opcode", B_ENTRY_MOVED);
+					message.AddDevice("device", watch.device);
+					message.AddInode("from directory", watch.parentNode);
+					message.AddInode("to directory", watch.parentNode);
+					message.AddDevice("node device", watch.device);
+					message.AddInode("node", watch.node);
+					message.AddString("from name", oldPath.c_str());
+					message.AddString("name", newPath.c_str());
+					notifications.push_back({ target, message });
+				}
+				watch.path = newPath;
+				watch.name = newName;
+				watch.isDirectory = S_ISDIR(st.st_mode);
+				sKqueueNodeMonitorWatchesByPath.erase(oldPath);
+				sKqueueNodeMonitorWatchesByPath[newPath] = &watch;
+				closedir(dir);
+				return true;
+			}
+		}
+		closedir(dir);
+	}
+
+	kqueue_send_self_removed(watch, notifications);
+	return false;
+}
+
+
+static void
+kqueue_close_watch(kqueue_node_monitor_watch& watch)
+{
+	for (const auto& child : watch.childWatches) {
+		sKqueueNodeMonitorWatchesByFD.erase(child.second.fd);
+		close(child.second.fd);
+	}
+	watch.childWatches.clear();
+	if (watch.fd >= 0) {
+		sKqueueNodeMonitorWatchesByFD.erase(watch.fd);
+		close(watch.fd);
+		watch.fd = -1;
+	}
+	if (watch.parentFD >= 0) {
+		sKqueueNodeMonitorWatchesByFD.erase(watch.parentFD);
+		close(watch.parentFD);
+		watch.parentFD = -1;
+	}
+}
+
+
+static void*
+kqueue_node_monitor_thread(void*)
+{
+	while (!sKqueueNodeMonitorStopped) {
+		struct kevent events[32];
+		struct timespec timeout = { 0, 250 * 1000 * 1000 };
+		int count = kevent(sKqueueFD, NULL, 0, events, 32, &timeout);
+		if (count < 0) {
+			if (errno == EINTR)
+				continue;
+			fprintf(stderr, "NodeMonitor: kqueue failed: %s\n", strerror(errno));
+			pthread_mutex_lock(&sKqueueNodeMonitorLock);
+			for (auto& entry : sKqueueNodeMonitorWatchesByPath) {
+				kqueue_close_watch(*entry.second);
+				delete entry.second;
+			}
+			sKqueueNodeMonitorWatchesByPath.clear();
+			close(sKqueueFD);
+			sKqueueFD = -1;
+			sKqueueNodeMonitorThreadStarted = false;
+			pthread_mutex_unlock(&sKqueueNodeMonitorLock);
+			return NULL;
+		}
+		if (count == 0)
+			continue;
+
+		std::vector<kqueue_notification> notifications;
+		pthread_mutex_lock(&sKqueueNodeMonitorLock);
+		for (int i = 0; i < count; i++) {
+			int fd = (int)events[i].ident;
+			auto found = sKqueueNodeMonitorWatchesByFD.find(fd);
+			if (found == sKqueueNodeMonitorWatchesByFD.end()
+					|| found->second.generation
+						!= reinterpret_cast<uintptr_t>(events[i].udata))
+				continue;
+
+			kqueue_node_monitor_watch& watch = *found->second.watch;
+			uint32_t flags = events[i].fflags;
+			uint32_t deleteFlags = NOTE_DELETE;
+#ifdef NOTE_RENAME
+			deleteFlags |= NOTE_RENAME;
+#endif
+
+			if (!found->second.childName.empty()) {
+				std::string name = found->second.childName;
+				auto child = watch.children.find(name);
+				if (child == watch.children.end())
+					continue;
+				if ((events[i].flags & EV_EOF) != 0
+						|| (flags & deleteFlags) != 0) {
+					kqueue_rescan_directory(watch, notifications);
+					status_t error = kqueue_sync_child_watches(watch);
+					if (error != B_OK) {
+						fprintf(stderr, "NodeMonitor: child watch failed for %s: %ld\n",
+							watch.path.c_str(), (long)error);
+						kqueue_close_watch(watch);
+						sKqueueNodeMonitorWatchesByPath.erase(watch.path);
+						delete &watch;
+					}
+					continue;
+				}
+				for (const node_monitor_target& target : watch.targets) {
+					if ((target.flags & B_WATCH_CHILDREN) == 0)
+						continue;
+					if ((flags & NOTE_ATTRIB) != 0
+							&& (target.flags & B_WATCH_ATTR) != 0) {
+						BMessage message(B_NODE_MONITOR);
+						message.AddInt32("opcode", B_ATTR_CHANGED);
+						message.AddDevice("device", child->second.device);
+						message.AddInode("node", child->second.node);
+						notifications.push_back({ target, message });
+					}
+					if ((target.flags & (B_WATCH_STAT | B_WATCH_INTERIM_STAT))
+							!= 0) {
+						uint32 fields = 0;
+						if ((flags & NOTE_ATTRIB) != 0)
+							fields |= B_STAT_MODE | B_STAT_UID | B_STAT_GID
+								| B_STAT_CHANGE_TIME;
+						if ((flags & (NOTE_WRITE | NOTE_EXTEND)) != 0)
+							fields |= B_STAT_SIZE | B_STAT_MODIFICATION_TIME;
+						if (fields != 0) {
+							BMessage message(B_NODE_MONITOR);
+							message.AddInt32("opcode", B_STAT_CHANGED);
+							message.AddDevice("device", child->second.device);
+							message.AddInode("node", child->second.node);
+							message.AddInt32("fields", (int32)fields);
+							notifications.push_back({ target, message });
+						}
+					}
+				}
+				kqueue_node_monitor_watch::child_state updated
+					= kqueue_stat_child(watch.path, name.c_str());
+				if (updated.device == child->second.device
+						&& updated.node == child->second.node)
+					child->second = updated;
+				continue;
+			}
+
+			if (found->second.isParent) {
+				if (!kqueue_rescan_parent(watch, notifications)) {
+					kqueue_close_watch(watch);
+					sKqueueNodeMonitorWatchesByPath.erase(watch.path);
+					delete &watch;
+				}
+				continue;
+			}
+
+			if ((events[i].flags & EV_EOF) != 0
+				|| (flags & deleteFlags) != 0) {
+				if (!kqueue_rescan_parent(watch, notifications)) {
+					kqueue_close_watch(watch);
+					sKqueueNodeMonitorWatchesByPath.erase(watch.path);
+					delete &watch;
+				}
+				continue;
+			}
+
+			if (watch.isDirectory
+				&& (flags & (NOTE_WRITE | NOTE_EXTEND)) != 0) {
+				kqueue_rescan_directory(watch, notifications);
+				status_t error = kqueue_sync_child_watches(watch);
+				if (error != B_OK) {
+					fprintf(stderr, "NodeMonitor: child watch failed for %s: %ld\n",
+						watch.path.c_str(), (long)error);
+					kqueue_close_watch(watch);
+					sKqueueNodeMonitorWatchesByPath.erase(watch.path);
+					delete &watch;
+					continue;
+				}
+			}
+
+			if ((flags & NOTE_ATTRIB) != 0) {
+				kqueue_send_attr_changed(watch, notifications);
+				kqueue_send_stat_changed(watch,
+					B_STAT_MODE | B_STAT_UID | B_STAT_GID
+						| B_STAT_CHANGE_TIME, notifications);
+			}
+
+			if ((flags & (NOTE_WRITE | NOTE_EXTEND)) != 0
+				&& !watch.isDirectory) {
+				kqueue_send_stat_changed(watch,
+					B_STAT_SIZE | B_STAT_MODIFICATION_TIME, notifications);
+			}
+		}
+		pthread_mutex_unlock(&sKqueueNodeMonitorLock);
+		for (kqueue_notification& notification : notifications)
+			send_kqueue_node_monitor_message(notification.target,
+				notification.message);
+	}
+	return NULL;
+}
+
+
+static status_t
+ensure_kqueue_node_monitor_thread()
+{
+	if (sKqueueFD >= 0 && sKqueueNodeMonitorThreadStarted)
+		return B_OK;
+
+	sKqueueFD = kqueue();
+	if (sKqueueFD < 0)
+		return kqueue_to_status(errno);
+	fcntl(sKqueueFD, F_SETFD, FD_CLOEXEC);
+	sKqueueNodeMonitorStopped = false;
+
+	int result = pthread_create(&sKqueueNodeMonitorThread, NULL,
+		kqueue_node_monitor_thread, NULL);
+	if (result != 0) {
+		close(sKqueueFD);
+		sKqueueFD = -1;
+		return kqueue_to_status(result);
+	}
+	pthread_detach(sKqueueNodeMonitorThread);
+	sKqueueNodeMonitorThreadStarted = true;
+	return B_OK;
+}
+
+
+static status_t
+kqueue_add_watch(kqueue_node_monitor_watch& watch)
+{
+	watch.fd = open(watch.path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK);
+	if (watch.fd < 0)
+		return kqueue_to_status(errno);
+
+	status_t error = kqueue_register_descriptor(watch, watch.fd, false, "");
+	if (error != B_OK) {
+		close(watch.fd);
+		watch.fd = -1;
+		return error;
+	}
+
+	kqueue_refresh_directory_children(watch);
+	return B_OK;
+}
+
+#endif	// __APPLE__ || __FreeBSD__
 
 }	// namespace
 
@@ -939,7 +1711,118 @@ _kstart_watching_path_(const char* path, ino_t node, uint32 flags, port_id port,
 {
 	(void)node;
 
-#ifndef __linux__
+#if defined(__APPLE__) || defined(__FreeBSD__)
+	if (path == NULL || path[0] == '\0' || port < 0)
+		return B_BAD_VALUE;
+	if (flags == 0 || (flags & B_WATCH_MOUNT) != 0)
+		return B_NOT_SUPPORTED;
+
+	char realPath[PATH_MAX];
+	if (realpath(path, realPath) == NULL)
+		return kqueue_to_status(errno);
+
+	struct stat st;
+	if (lstat(realPath, &st) != 0)
+		return kqueue_to_status(errno);
+
+	std::string parentPath;
+	std::string name;
+	kqueue_split_path(realPath, parentPath, name);
+
+	struct stat parentStat;
+	ino_t parentNode = 0;
+	if (lstat(parentPath.c_str(), &parentStat) == 0)
+		parentNode = parentStat.st_ino;
+
+	pthread_mutex_lock(&sKqueueNodeMonitorLock);
+	status_t error = ensure_kqueue_node_monitor_thread();
+	if (error != B_OK) {
+		pthread_mutex_unlock(&sKqueueNodeMonitorLock);
+		return error;
+	}
+
+	kqueue_node_monitor_watch* watch = NULL;
+	auto it = sKqueueNodeMonitorWatchesByPath.find(realPath);
+	if (it != sKqueueNodeMonitorWatchesByPath.end()) {
+		watch = it->second;
+	} else {
+		watch = new(std::nothrow) kqueue_node_monitor_watch;
+		if (watch == NULL) {
+			pthread_mutex_unlock(&sKqueueNodeMonitorLock);
+			return B_NO_MEMORY;
+		}
+
+		watch->path = realPath;
+		watch->parentPath = parentPath;
+		watch->name = name;
+		watch->device = st.st_dev;
+		watch->node = st.st_ino;
+		watch->parentNode = parentNode;
+		watch->isDirectory = S_ISDIR(st.st_mode);
+		sKqueueNodeMonitorWatchesByPath[realPath] = watch;
+
+		error = kqueue_add_watch(*watch);
+		if (error != B_OK) {
+			kqueue_close_watch(*watch);
+			sKqueueNodeMonitorWatchesByPath.erase(realPath);
+			delete watch;
+			pthread_mutex_unlock(&sKqueueNodeMonitorLock);
+			return error;
+		}
+	}
+
+	auto targetIt = std::find_if(watch->targets.begin(), watch->targets.end(),
+		[port, handlerToken](const node_monitor_target& target) {
+			return kqueue_target_matches(target, port, handlerToken);
+		});
+	bool addedTarget = targetIt == watch->targets.end();
+	uint32 previousFlags = addedTarget ? 0 : targetIt->flags;
+	if (addedTarget)
+		watch->targets.push_back({ port, handlerToken, flags });
+	else
+		targetIt->flags |= flags;
+
+	if (kqueue_watch_needs_name_monitor(*watch) && watch->parentFD < 0) {
+		watch->parentFD = open(watch->parentPath.c_str(),
+			O_RDONLY | O_CLOEXEC);
+		if (watch->parentFD >= 0) {
+			error = kqueue_register_descriptor(*watch, watch->parentFD,
+				true, "");
+			if (error != B_OK) {
+				close(watch->parentFD);
+				watch->parentFD = -1;
+			}
+		} else {
+			error = kqueue_to_status(errno);
+		}
+	}
+
+	if (error == B_OK)
+		error = kqueue_sync_child_watches(*watch);
+
+	if (error != B_OK) {
+		if (addedTarget)
+			watch->targets.pop_back();
+		else
+			targetIt->flags = previousFlags;
+		if (watch->targets.empty()) {
+			kqueue_close_watch(*watch);
+			sKqueueNodeMonitorWatchesByPath.erase(watch->path);
+			delete watch;
+		} else {
+			kqueue_sync_child_watches(*watch);
+			if (!kqueue_watch_needs_name_monitor(*watch)
+					&& watch->parentFD >= 0) {
+				sKqueueNodeMonitorWatchesByFD.erase(watch->parentFD);
+				close(watch->parentFD);
+				watch->parentFD = -1;
+			}
+		}
+	}
+
+	pthread_mutex_unlock(&sKqueueNodeMonitorLock);
+	return error;
+#elif !defined(__linux__)
 	(void)path;
 	(void)flags;
 	(void)port;
@@ -1046,12 +1929,45 @@ _kstart_watching_path_(const char* path, ino_t node, uint32 flags, port_id port,
 extern "C" status_t
 _kstop_watching_path_(const char* path, port_id port, int32 handlerToken)
 {
-#ifndef __linux__
-	(void)path;
-	(void)port;
-	(void)handlerToken;
-	return B_NOT_SUPPORTED;
-#else
+#if defined(__APPLE__) || defined(__FreeBSD__)
+	if (path == NULL || path[0] == '\0' || port < 0)
+		return B_BAD_VALUE;
+
+	char realPath[PATH_MAX];
+	if (realpath(path, realPath) == NULL)
+		strlcpy(realPath, path, sizeof(realPath));
+
+	pthread_mutex_lock(&sKqueueNodeMonitorLock);
+	auto it = sKqueueNodeMonitorWatchesByPath.find(realPath);
+	if (it == sKqueueNodeMonitorWatchesByPath.end()) {
+		pthread_mutex_unlock(&sKqueueNodeMonitorLock);
+		return B_NAME_NOT_FOUND;
+	}
+
+	kqueue_node_monitor_watch* watch = it->second;
+	watch->targets.erase(std::remove_if(watch->targets.begin(),
+		watch->targets.end(),
+		[port, handlerToken](const node_monitor_target& target) {
+			return kqueue_target_matches(target, port, handlerToken);
+		}), watch->targets.end());
+
+	if (watch->targets.empty()) {
+		kqueue_close_watch(*watch);
+		sKqueueNodeMonitorWatchesByPath.erase(it);
+		delete watch;
+	} else {
+		kqueue_sync_child_watches(*watch);
+		if (!kqueue_watch_needs_name_monitor(*watch)
+				&& watch->parentFD >= 0) {
+			sKqueueNodeMonitorWatchesByFD.erase(watch->parentFD);
+			close(watch->parentFD);
+			watch->parentFD = -1;
+		}
+	}
+
+	pthread_mutex_unlock(&sKqueueNodeMonitorLock);
+	return B_OK;
+#elif defined(__linux__)
 	if (path == NULL || path[0] == '\0' || port < 0)
 		return B_BAD_VALUE;
 
@@ -1089,6 +2005,13 @@ _kstop_watching_path_(const char* path, port_id port, int32 handlerToken)
 
 	pthread_mutex_unlock(&sNodeMonitorLock);
 	return B_OK;
+#else
+#ifndef __linux__
+	(void)path;
+	(void)port;
+	(void)handlerToken;
+	return B_NOT_SUPPORTED;
+#endif
 #endif
 }
 
@@ -1096,11 +2019,38 @@ _kstop_watching_path_(const char* path, port_id port, int32 handlerToken)
 extern "C" status_t
 _kstop_notifying_(port_id port, int32 handlerToken)
 {
-#ifndef __linux__
-	(void)port;
-	(void)handlerToken;
-	return B_NOT_SUPPORTED;
-#else
+#if defined(__APPLE__) || defined(__FreeBSD__)
+	if (port < 0)
+		return B_BAD_VALUE;
+
+	pthread_mutex_lock(&sKqueueNodeMonitorLock);
+	for (auto it = sKqueueNodeMonitorWatchesByPath.begin();
+			it != sKqueueNodeMonitorWatchesByPath.end();) {
+		kqueue_node_monitor_watch* watch = it->second;
+		watch->targets.erase(std::remove_if(watch->targets.begin(),
+			watch->targets.end(),
+			[port, handlerToken](const node_monitor_target& target) {
+				return kqueue_target_matches(target, port, handlerToken);
+			}), watch->targets.end());
+
+		if (watch->targets.empty()) {
+			kqueue_close_watch(*watch);
+			it = sKqueueNodeMonitorWatchesByPath.erase(it);
+			delete watch;
+		} else {
+			kqueue_sync_child_watches(*watch);
+			if (!kqueue_watch_needs_name_monitor(*watch)
+					&& watch->parentFD >= 0) {
+				sKqueueNodeMonitorWatchesByFD.erase(watch->parentFD);
+				close(watch->parentFD);
+				watch->parentFD = -1;
+			}
+			++it;
+		}
+	}
+	pthread_mutex_unlock(&sKqueueNodeMonitorLock);
+	return B_OK;
+#elif defined(__linux__)
 	if (port < 0)
 		return B_BAD_VALUE;
 
@@ -1132,6 +2082,12 @@ _kstop_notifying_(port_id port, int32 handlerToken)
 
 	pthread_mutex_unlock(&sNodeMonitorLock);
 	return B_OK;
+#else
+#ifndef __linux__
+	(void)port;
+	(void)handlerToken;
+	return B_NOT_SUPPORTED;
+#endif
 #endif
 }
 
