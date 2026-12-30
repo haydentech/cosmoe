@@ -344,12 +344,15 @@ void NetworkUrlTest::TestAuthorityWithoutCredentialsSeparatorNoPassword()
 void NetworkUrlTest::TestAuthorityBadPort()
 {
 	BUrl url("anything://host:aaa", true);
-	CPPUNIT_ASSERT(url.IsValid());
+	CPPUNIT_ASSERT(!url.IsValid());
 	CPPUNIT_ASSERT(!url.HasUserName());
 	CPPUNIT_ASSERT(!url.HasPassword());
 	CPPUNIT_ASSERT(url.HasHost());
 	CPPUNIT_ASSERT(url.Host() == "host");
-	CPPUNIT_ASSERT(!url.HasPort());
+	CPPUNIT_ASSERT(url.HasPort());
+	CPPUNIT_ASSERT(url.Port() < 0);
+	CPPUNIT_ASSERT(!BUrl("anything://host:123abc", true).IsValid());
+	CPPUNIT_ASSERT(!BUrl("anything://host:0", true).IsValid());
 }
 
 

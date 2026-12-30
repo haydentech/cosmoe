@@ -5,6 +5,9 @@
 #include <stdio.h>
 #include <string>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <sys/xattr.h>
+#endif
 #ifdef _WIN32
 #include <process.h>
 #endif
@@ -1558,6 +1561,42 @@ QueryTest::LiveTest()
 		AddLiveEntries(entries, entryCount, queryEntries, queryEntryCount);
 		RemoveLiveEntries(entries, entryCount, queryEntries, queryEntryCount);
 	}
+#if defined(__APPLE__)
+	// Existing files and directories must enter and leave an attribute query.
+	NextSubTest();
+	{
+		QueryTestEntry* entries[] = { &file11, &subdir11 };
+		for (QueryTestEntry* testEntry : entries) {
+			CPPUNIT_ASSERT( setxattr(testEntry->cpath, "user.cosmoe_query_test",
+				"no", 2, 0, 0) == 0 );
+			Query query;
+			CPPUNIT_ASSERT( query.SetPredicate("cosmoe_query_test==\"yes\"")
+				== B_OK );
+			BVolume volume(dev_for_path(testMountPoint.c_str()));
+			CPPUNIT_ASSERT( query.SetVolume(&volume) == B_OK );
+			CPPUNIT_ASSERT( query.SetTarget(target) == B_OK );
+			CPPUNIT_ASSERT( query.Fetch() == B_OK );
+			BEntry entry;
+			CPPUNIT_ASSERT( query.GetNextEntry(&entry) == B_ENTRY_NOT_FOUND );
+
+			BNode node(testEntry->cpath);
+			node_ref nodeRef;
+			entry_ref entryRef;
+			CPPUNIT_ASSERT( node.GetNodeRef(&nodeRef) == B_OK );
+			CPPUNIT_ASSERT( get_ref_for_path(testEntry->cpath, &entryRef) == B_OK );
+			testEntry->node = nodeRef.node;
+			testEntry->directory = entryRef.directory;
+			testEntry->name = testEntry->path;
+			QueryTestEntry* expected[] = { testEntry };
+			CPPUNIT_ASSERT( setxattr(testEntry->cpath, "user.cosmoe_query_test",
+				"yes", 3, 0, 0) == 0 );
+			CheckUpdateMessages(B_ENTRY_CREATED, expected, 1);
+			CPPUNIT_ASSERT( setxattr(testEntry->cpath, "user.cosmoe_query_test",
+				"no", 2, 0, 0) == 0 );
+			CheckUpdateMessages(B_ENTRY_REMOVED, expected, 1);
+		}
+	}
+#endif
 }
 
 
