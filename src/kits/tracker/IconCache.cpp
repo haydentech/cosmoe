@@ -1527,7 +1527,11 @@ SharedIconCache::AddItem(const char* fileType, const char* appSignature)
 	if (appSignature == NULL)
 		appSignature = "";
 
-	SharedCacheEntry* entry = new SharedCacheEntry(fileType, appSignature);
+	SharedCacheEntry* entry = FindItem(fileType, appSignature);
+	if (entry != NULL)
+		return entry;
+
+	entry = new SharedCacheEntry(fileType, appSignature);
 	if (fHashTable.Insert(entry) == B_OK)
 		return entry;
 
@@ -1802,7 +1806,11 @@ NodeIconCache::FindItem(const node_ref* node) const
 NodeCacheEntry*
 NodeIconCache::AddItem(const node_ref* node, bool permanent)
 {
-	NodeCacheEntry* entry = new NodeCacheEntry(node, permanent);
+	NodeCacheEntry* entry = FindItem(node);
+	if (entry != NULL)
+		return entry;
+
+	entry = new NodeCacheEntry(node, permanent);
 	if (fHashTable.Insert(entry) == B_OK)
 		return entry;
 
