@@ -536,7 +536,10 @@ ShowImageView::SetHideIdlingCursor(bool hide)
 void
 ShowImageView::SetNoBackground(bool noBackground)
 {
-	fNoBackground = noBackground;
+	if (fNoBackground != noBackground) {
+		fNoBackground = noBackground;
+		Invalidate();
+	}
 }
 
 
@@ -573,6 +576,21 @@ ShowImageView::AttachedToWindow()
 {
 	FitToBounds();
 	FixupScrollBars();
+}
+
+
+void
+ShowImageView::ScrollTo(BPoint where)
+{
+	if (where != Bounds().LeftTop()) {
+		// force a full background region redraw on scroll
+		BRegion background(Bounds());
+		if (fBitmap != NULL)
+			background.Exclude(_AlignBitmap());
+		Invalidate(&background);
+	}
+
+	BView::ScrollTo(where);
 }
 
 
@@ -647,6 +665,9 @@ ShowImageView::_DrawBackground(BRect border)
 	PushState();
 
 	BRect bounds(Bounds());
+	SetOrigin(bounds.LeftTop());
+	border.OffsetBy(-bounds.LeftTop());
+	bounds.OffsetTo(B_ORIGIN);
 
 	if (border.IsValid()) {
 		BRegion clip(bounds);
