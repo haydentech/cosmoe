@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
+#include <atomic>
 
 // System Includes -------------------------------------------------------------
 #include <OS.h>
@@ -70,7 +71,7 @@ int main()
 
 
 sem_id test_s1, test_s2, test_s3, test_s4;
-int thread_count = 0;
+std::atomic<int> thread_count(0);
 
 void sem_test()
 {
@@ -213,37 +214,40 @@ void sem_thread_test()
 	release_sem_etc(test_s4, 4, 0);
 	
 	/* Using wait_for_thread might seem ideal here, but if the test fails */
-	/* it would never return thus hanging the app, so I use a poorman's   */
-	/* sychronization method instead.                                     */
-	usleep(1000000);
+	/* it would never return thus hanging the app, so poll with a timeout */
+	/* instead.                                                           */
+	bigtime_t deadline = system_time() + 5000000;
+	while (thread_count.load() < 4 && system_time() < deadline)
+		usleep(10000);
 	
+	int returned = thread_count.load();
 	dprintf("testsem (%s): %d thread(s) returned\n",
-			ResultString(thread_count == 4), thread_count);
+			ResultString(returned == 4), returned);
 }
 
 static int32 sem_test_thread_one(void *arg)
 {
 	acquire_sem(test_s4);
-	thread_count++;
+	thread_count.fetch_add(1);
 	return 0;
 }
 
 static int32 sem_test_thread_two(void *arg)
 {
 	acquire_sem(test_s4);
-	thread_count++;
+	thread_count.fetch_add(1);
 	return 0;
 }
 static int32 sem_test_thread_three(void *arg)
 {
 	acquire_sem(test_s4);
-	thread_count++;
+	thread_count.fetch_add(1);
 	return 0;
 }
 static int32 sem_test_thread_four(void *arg)
 {
 	acquire_sem(test_s4);
-	thread_count++;
+	thread_count.fetch_add(1);
 	return 0;
 }
 
