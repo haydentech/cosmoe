@@ -723,11 +723,22 @@ static inline double _DisplayScaleFactor(int32 scalePercent);
 static inline int32 _RefreshWindowDisplayScale(BWindow* window);
 
 
+struct HandlerTokenLocker {
+	HandlerTokenLocker() { pthread_mutex_lock(gDefaultTokens.GetLock()); }
+	~HandlerTokenLocker() { pthread_mutex_unlock(gDefaultTokens.GetLock()); }
+};
+
+
 void
 view_redraw_handler(struct widget *widget, void *data)
 {
 	if (data == NULL)
 		return;
+
+	// Hold the token space lock while using the window pointer. The window
+	// destructor removes its token under the same lock before it frees any
+	// window state, so a redraw callback cannot race with destruction.
+	HandlerTokenLocker tokenLock;
 
 	intptr_t token = (intptr_t)data;
 	BHandler* handler = NULL;
@@ -768,7 +779,17 @@ view_redraw_handler(struct widget *widget, void *data)
 		// thread clears it while recreating the surface during a resize, and
 		// a check outside the lock can observe that transient NULL, skip the
 		// blit below and present a fully transparent Wayland buffer.
-		pthread_mutex_lock(&window->fBackingSurfaceLock);
+		// Do not wait for the window thread here. This display thread is also
+		// the only reader of the backend port. If the window thread holds the
+		// lock while drawing and blocks writing to that port, waiting here
+		// deadlocks both threads. Skip this copy and try again next loop.
+		if (pthread_mutex_trylock(&window->fBackingSurfaceLock) != 0) {
+			if (be_app != NULL && be_app->Display() != NULL) {
+				cosmoe_display_trigger_redraw(be_app->Display(), NULL,
+					(cosmoe_widget_t)widget, NULL);
+			}
+			return;
+		}
 		if (window->fBackingSurface != NULL) {
 			// On the other backends a skipped copy leaves the previous frame
 			// on screen, but on Wayland it would leave a transparent buffer.
@@ -2277,6 +2298,14 @@ BWindow::BWindow(BRect frame, int32 bitmapToken)
 
 BWindow::~BWindow()
 {
+	// Remove the handler token before tearing down the window. Callbacks on
+	// the display thread look up the token under this lock, so after this
+	// point no new callback can obtain this window pointer. Any callback
+	// already in progress finishes before the lock is released.
+	pthread_mutex_lock(gDefaultTokens.GetLock());
+	gDefaultTokens.RemoveToken(_get_object_token_(this));
+	pthread_mutex_unlock(gDefaultTokens.GetLock());
+
 	{
 		std::lock_guard<std::mutex> lock(sModalLock);
 		sModalSubsets.erase(this);
