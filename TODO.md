@@ -75,8 +75,8 @@
 - Opening a menu can occasionally cause a crash, though haven't seen this in a while (Wayland)
 
 - If you open an Open File Panel a second time after having opened a file the first time, it locks up the window (and the app)
-	- Save panel doesn't do that though
-	- If you cancel, you can open as many Open panels as you want, it's only when you really open a file that it happens
+  - Save panel doesn't do that though
+  - If you cancel, you can open as many Open panels as you want, it's only when you really open a file that it happens
 
 - "Get Info" on a file can sometimes hang Tracker
 
@@ -99,6 +99,19 @@
 - listres conflicts with the x11-utils utility of the same name
   - This causes an install conflict when installing the Cosmoe deb's
 
+- On macOS and FreeBSD, node monitors and live queries use kqueue watches.
+Watching children or live-query files consumes a file descriptor per entry,
+in addition to directory watches. Installation fails if a required watch cannot
+be registered; later registration failures are logged and stop the affected
+monitor or live query. Older FreeBSD releases without `O_PATH` may not support
+watching some node types.
+
+- Extended-attribute notifications depend on filesystem vnode events. FreeBSD
+UFS does not appear to emit them for extended-attribute writes, so attribute
+watches and attribute-based live queries may miss changes there. The kqueue
+backend does not poll for them. Individually watched node renames are tracked
+only within the original directory.
+
 
 ## Cosmoe porting notes
 
@@ -113,8 +126,6 @@ Cosmoe is designed to be as compatible as possible with Haiku/Be code, but there
   - Many apps assume there will be just the leaf name in there, as would be expected on Haiku, so additional code is required if you need to extract just the leaf name.
 
 - On Haiku, a device is invalid if < 0; on Cosmoe, a device is invalid if == -1
-
-- `BRecentFilesList` / `BRecentFolderList` / `BRecentAppList` are per-app per-launch lists, not system-wide and remembered
 
 - Cosmoe combines several libraries into libbe.so that are separate on Haiku.  If you use makefile-engine, this is handled for you.  If not, you need to remove these libraries from your link command:
   - shared translation network agg columnlistview media
@@ -137,16 +148,18 @@ Cosmoe is designed to be as compatible as possible with Haiku/Be code, but there
 - `BWindowStack` only tracks windows within one process; backend attachment and cross-process stacking are not implemented
 
 - Apps that need runtime lookup of their own Class::Instantiate(BMessage*) symbols need the following linker flags in their Makefile. Apps using only the built-in archivable classes do not need it.
-	ifeq ($(shell uname -s),Linux)
-	LINKER_FLAGS += -Wl,--export-dynamic
-	endif
-	ifeq ($(shell uname -s),Darwin)
-	LINKER_FLAGS += -Wl,-export_dynamic
-	endif
-	# Windows support for runtime lookup is uncertain at this point
-	# May rely on --export-all-symbols and/or explicit exports via .def file or __declspec(dllexport)
-	# meson-based builds should use "export_dynamic: true" in the executable definition, which handles all platforms
 
+```makefile
+ifeq ($(shell uname -s),Linux)
+LINKER_FLAGS += -Wl,--export-dynamic
+endif
+ifeq ($(shell uname -s),Darwin)
+LINKER_FLAGS += -Wl,-export_dynamic
+endif
+# Windows support for runtime lookup is uncertain at this point
+# May rely on --export-all-symbols and/or explicit exports via .def file or __declspec(dllexport)
+# meson-based builds should use "export_dynamic: true" in the executable definition, which handles all platforms
+```
 
 ## Unit tests issues for drawing
 

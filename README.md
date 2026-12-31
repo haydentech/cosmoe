@@ -98,7 +98,7 @@ brew install meson ninja pkg-config cairo pango libpng jpeg-turbo webp icu4c fre
 Under FreeBSD 14.4, prerequisites can be installed with:
 
 ```sh
-sudo pkg install gcc labwc bzip2 libxkbcommon icu cairo pango pkgconf gmake meson \
+sudo pkg install gcc bison labwc bzip2 libxkbcommon icu cairo pango pkgconf gmake meson \
 	ninja git png jpeg-turbo tiff libraw freetype2 fontconfig glib libepoll-shim \
 	wayland pixman xorgproto libX11 libXext libXrender libXfixes libXcursor libxcb \
 	libzip fusefs-libs3 expat webp
