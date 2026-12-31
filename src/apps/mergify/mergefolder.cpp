@@ -2204,6 +2204,7 @@ MergeFolderView::_HandleFolderSelection(BMessage* message, bool leftSide)
 
 	int32 side = leftSide ? 0 : 1;
 	fFolderFields[side]->SetText(path.Path());
+	_LoadComparison();
 }
 
 

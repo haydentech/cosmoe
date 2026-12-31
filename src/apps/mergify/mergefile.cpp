@@ -23,12 +23,14 @@
 
 #include <Entry.h>
 #include <Alert.h>
+#include <Bitmap.h>
 #include <Catalog.h>
 #include <File.h>
 #include <FilePanel.h>
 #include <Font.h>
 #include <GroupLayout.h>
 #include <GroupView.h>
+#include <IconUtils.h>
 #include <LayoutBuilder.h>
 #include <Message.h>
 #include <MessageFilter.h>
@@ -880,6 +882,155 @@ LoadFileContents(const char* path, BString* contents)
 } // namespace
 
 
+class EmptyPaneOverlayView : public BView {
+public:
+	EmptyPaneOverlayView(BTextView* textView)
+		:
+		BView("empty_pane_overlay", B_WILL_DRAW),
+		fTextView(textView),
+		fInfoIcon(NULL)
+	{
+		rgb_color background = ui_color(B_PANEL_BACKGROUND_COLOR);
+		SetViewColor(background);
+		SetLowColor(background);
+		SetResizingMode(B_FOLLOW_NONE);
+	}
+
+	~EmptyPaneOverlayView() override
+	{
+		delete fInfoIcon;
+	}
+
+	// This view never takes focus; clicks go to the text view below it.
+	void MakeFocus(bool focus = true) override
+	{
+	}
+
+	void MouseDown(BPoint where) override
+	{
+		if (fTextView != NULL)
+			fTextView->MouseDown(ConvertToParent(where));
+	}
+
+	void MouseUp(BPoint where) override
+	{
+		if (fTextView != NULL)
+			fTextView->MouseUp(ConvertToParent(where));
+	}
+
+	void MouseMoved(BPoint where, uint32 code,
+		const BMessage* dragMessage) override
+	{
+		if (fTextView != NULL && dragMessage == NULL)
+			fTextView->MouseMoved(ConvertToParent(where), code, NULL);
+	}
+
+	void Draw(BRect updateRect) override
+	{
+		BRect viewport = Bounds();
+		float margin = 12.0f;
+		float padding = 12.0f;
+		float iconSize = 32.0f;
+		float gap = 12.0f;
+
+		BRect box(viewport.left + margin, viewport.top + margin,
+			viewport.right - margin, viewport.bottom - margin);
+		if (box.Width() < iconSize + gap + 32.0f || box.Height() <= 0.0f)
+			return;
+
+		BFont font(be_plain_font);
+		font_height metrics;
+		font.GetHeight(&metrics);
+		float lineHeight = ceilf(metrics.ascent + metrics.descent
+			+ metrics.leading);
+		float textWidth = box.Width() - 2.0f * padding - iconSize - gap;
+
+		BString text(B_TRANSLATE("No file is loaded in this pane. "
+			"Choose a file with the field and button above, or type or "
+			"paste text here."));
+		std::vector<BString> lines;
+		BString current;
+		int32 position = 0;
+		while (position < text.Length()) {
+			while (position < text.Length() && text[position] == ' ')
+				position++;
+			int32 start = position;
+			while (position < text.Length() && text[position] != ' ')
+				position++;
+			if (start == position)
+				break;
+
+			BString word(text.String() + start, position - start);
+			BString candidate(current);
+			if (candidate.Length() > 0)
+				candidate << " ";
+			candidate << word;
+			if (current.Length() > 0
+				&& font.StringWidth(candidate.String()) > textWidth) {
+				lines.push_back(current);
+				current = word;
+			} else {
+				current = candidate;
+			}
+		}
+		if (current.Length() > 0)
+			lines.push_back(current);
+
+		float rowsHeight = std::max(iconSize,
+			lineHeight * (float)lines.size());
+		box.bottom = box.top + 2.0f * padding + rowsHeight - 1.0f;
+
+		rgb_color panelColor = ui_color(B_PANEL_BACKGROUND_COLOR);
+		rgb_color textColor = ui_color(B_PANEL_TEXT_COLOR);
+		SetDrawingMode(B_OP_COPY);
+		SetHighColor(tint_color(panelColor, B_LIGHTEN_1_TINT));
+		FillRoundRect(box, 6.0f, 6.0f);
+		SetHighColor(tint_color(panelColor, B_DARKEN_2_TINT));
+		StrokeRoundRect(box, 6.0f, 6.0f);
+
+		float iconX = box.left + padding;
+		float iconY = box.top + padding;
+		if (fInfoIcon == NULL) {
+			fInfoIcon = new(std::nothrow) BBitmap(
+				BRect(0, 0, (int32)iconSize - 1, (int32)iconSize - 1),
+				B_RGBA32);
+			if (fInfoIcon == NULL
+				|| BIconUtils::GetSystemIcon("dialog-information",
+					fInfoIcon) != B_OK) {
+				delete fInfoIcon;
+				fInfoIcon = NULL;
+			}
+		}
+		if (fInfoIcon != NULL) {
+			SetDrawingMode(B_OP_OVER);
+			DrawBitmap(fInfoIcon, fInfoIcon->Bounds(),
+				BRect(iconX, iconY, iconX + iconSize - 1.0f,
+					iconY + iconSize - 1.0f),
+				B_FILTER_BITMAP_BILINEAR);
+		}
+
+		BFont oldFont;
+		GetFont(&oldFont);
+		SetFont(&font);
+		SetHighColor(textColor);
+		SetDrawingMode(B_OP_OVER);
+		float textX = iconX + iconSize + gap;
+		float baseline = box.top + padding + metrics.ascent + 1.0f;
+		for (const BString& line : lines) {
+			MovePenTo(textX, floorf(baseline));
+			DrawString(line.String());
+			baseline += lineHeight;
+		}
+		SetDrawingMode(B_OP_COPY);
+		SetFont(&oldFont);
+	}
+
+private:
+	BTextView*			fTextView;
+	BBitmap*				fInfoIcon;
+};
+
+
 class DifferenceTextView : public BTextView {
 public:
 	DifferenceTextView(const char* name, MergeFileView* owner)
@@ -889,6 +1040,7 @@ public:
 			B_WILL_DRAW | B_PULSE_NEEDED | B_SCROLL_VIEW_AWARE),
 		fOwner(owner),
 		fOther(NULL),
+		fEmptyOverlay(NULL),
 		fShowWhitespace(false),
 		fShowLineNumbers(false),
 		fLineNumberWidth(0.0f),
@@ -904,6 +1056,10 @@ public:
 		MakeSelectable(true);
 		SetDoesUndo(true);
 		SetWordWrap(false);
+
+		fEmptyOverlay = new EmptyPaneOverlayView(this);
+		AddChild(fEmptyOverlay);
+		fEmptyOverlay->Hide();
 	}
 
 	void SetOther(DifferenceTextView* other)
@@ -911,9 +1067,18 @@ public:
 		fOther = other;
 	}
 
+	void AttachedToWindow() override
+	{
+		BTextView::AttachedToWindow();
+		_UpdateEmptyBackground();
+		_UpdateEmptyOverlay();
+	}
+
 	void FrameResized(float width, float height) override
 	{
 		BTextView::FrameResized(width, height);
+		_UpdateEmptyOverlay();
+		Invalidate();
 		if (fOwner != NULL)
 			fOwner->_InvalidateLinks();
 	}
@@ -929,6 +1094,9 @@ public:
 		fModified = false;
 		fSuppressChanges = false;
 		_UpdateLineNumberWidth();
+		_UpdateEmptyBackground();
+		_UpdateEmptyOverlay();
+		Invalidate();
 	}
 
 	bool IsModified() const { return fModified; }
@@ -1078,6 +1246,8 @@ public:
 	void ScrollTo(BPoint where) override
 	{
 		BTextView::ScrollTo(where);
+		if (TextLength() == 0)
+			_UpdateEmptyOverlay();
 		if (fOwner != NULL)
 			fOwner->_InvalidateLinks();
 
@@ -1209,10 +1379,16 @@ protected:
 	void InsertText(const char* text, int32 length, int32 offset,
 		const text_run_array* runs) override
 	{
+		bool wasEmpty = TextLength() == 0;
 		if (!fApplyingMerge)
 			fHasMergeUndo = false;
 		BTextView::InsertText(text, length, offset, runs);
 		_UpdateLineNumberWidth();
+		if (wasEmpty != (TextLength() == 0)) {
+			_UpdateEmptyBackground();
+			_UpdateEmptyOverlay();
+			Invalidate();
+		}
 		if (!fSuppressChanges && fOwner != NULL) {
 			_UpdateModified();
 			fOwner->_RequestDiffUpdate();
@@ -1221,10 +1397,16 @@ protected:
 
 	void DeleteText(int32 fromOffset, int32 toOffset) override
 	{
+		bool wasEmpty = TextLength() == 0;
 		if (!fApplyingMerge)
 			fHasMergeUndo = false;
 		BTextView::DeleteText(fromOffset, toOffset);
 		_UpdateLineNumberWidth();
+		if (wasEmpty != (TextLength() == 0)) {
+			_UpdateEmptyBackground();
+			_UpdateEmptyOverlay();
+			Invalidate();
+		}
 		if (!fSuppressChanges && fOwner != NULL) {
 			_UpdateModified();
 			fOwner->_RequestDiffUpdate();
@@ -1232,9 +1414,44 @@ protected:
 	}
 
 private:
+	// Show the overlay above the text view only while the pane has no text,
+	// and keep it the same size as the visible part of the text view.
+	void _UpdateEmptyOverlay()
+	{
+		if (fEmptyOverlay == NULL)
+			return;
+		if (TextLength() != 0) {
+			if (!fEmptyOverlay->IsHidden())
+				fEmptyOverlay->Hide();
+			return;
+		}
+
+		BRect bounds = Bounds();
+		fEmptyOverlay->MoveTo(bounds.LeftTop());
+		fEmptyOverlay->ResizeTo(bounds.Width(), bounds.Height());
+		if (fEmptyOverlay->IsHidden())
+			fEmptyOverlay->Show();
+	}
+
+	// The empty pane paints the overlay background itself, so the pane's
+	// background pass and the overlay never paint different colors over each
+	// other during a resize.
+	void _UpdateEmptyBackground()
+	{
+		if (TextLength() == 0) {
+			rgb_color background = ui_color(B_PANEL_BACKGROUND_COLOR);
+			SetViewColor(background);
+			SetLowColor(background);
+		} else {
+			SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
+			SetLowUIColor(B_DOCUMENT_BACKGROUND_COLOR);
+		}
+	}
+
 	void _DrawLineBackgrounds(const std::vector<LineRange>& ranges,
 		rgb_color color, BRect updateRect)
 	{
+		rgb_color previousViewColor = ViewColor();
 		for (const LineRange& range : ranges) {
 			int32 firstLine = std::max(0, range.start);
 			int32 endLine = std::min(CountLines(), range.end);
@@ -1253,7 +1470,8 @@ private:
 				ConstrainClippingRegion(&clip);
 				SetViewColor(color);
 				BTextView::Draw(drawFrame);
-				SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
+				SetViewColor(previousViewColor);
+				SetLowColor(previousViewColor);
 				ConstrainClippingRegion(NULL);
 			}
 		}
@@ -1545,6 +1763,7 @@ private:
 
 	MergeFileView* fOwner;
 	DifferenceTextView* fOther;
+	EmptyPaneOverlayView* fEmptyOverlay;
 	bool fShowWhitespace;
 	bool fShowLineNumbers;
 	float fLineNumberWidth;
