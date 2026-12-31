@@ -101,13 +101,13 @@ jobs:
         run: |
           make deb
 
-      # Both releases produce identically named packages, so tag each filename
-      # with its Ubuntu release to keep the release assets distinct.
-      - name: Tag packages with the Ubuntu release
+      # Record the codename so the repository job knows which APT suite to use.
+      # Both releases produce identically named packages, so the file names stay
+      # unchanged here. They are tagged with the Ubuntu release only in the
+      # release job, where all packages share one release.
+      - name: Record Ubuntu codename
         run: |
-          for package in debian/packages/*.deb; do
-            mv -- "$package" "${package%.deb}.$UBUNTU_RELEASE.deb"
-          done
+          lsb_release -cs > debian/packages/codename.txt
 
       - name: Show generated packages
         run: |
@@ -118,7 +118,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: deb-packages-${{ matrix.ubuntu }}
-          path: debian/packages/*.deb
+          path: |
+            debian/packages/*.deb
+            debian/packages/codename.txt
 
 
   package-rpm:
@@ -193,7 +195,17 @@ jobs:
         with:
           pattern: deb-packages-*
           path: debian/packages
-          merge-multiple: true
+
+      # Both Ubuntu releases produce identically named packages, so tag each
+      # filename with its Ubuntu release to keep the release assets distinct.
+      - name: Tag Debian packages with the Ubuntu release
+        run: |
+          for dir in debian/packages/deb-packages-*; do
+            release="${dir#deb-packages-}"
+            for package in "$dir"/*.deb; do
+              mv -- "$package" "${package%.deb}.$release.deb"
+            done
+          done
 
       - name: Download RPM packages
         uses: actions/download-artifact@v5
@@ -224,3 +236,143 @@ jobs:
               --title "$TAG" \
               --generate-notes
           fi
+
+
+  publish-repo:
+    name: Publish Package Repositories
+    needs: [release]
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+
+    concurrency:
+      group: package-repositories
+      cancel-in-progress: false
+
+    steps:
+      - name: Install repository tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y reprepro createrepo-c gnupg
+
+      # Pages must be set to deploy from the gh-pages branch (root folder).
+      # The branch keeps older packages, so upgrades and rollbacks keep working.
+      - name: Prepare Pages branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          if git ls-remote --exit-code --heads "$remote" gh-pages >/dev/null 2>&1; then
+            git clone --depth 1 --branch gh-pages "$remote" pages
+          else
+            mkdir pages
+            git -C pages init -b gh-pages
+            git -C pages remote add origin "$remote"
+          fi
+          git -C pages config user.name "github-actions[bot]"
+          git -C pages config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          touch pages/.nojekyll
+
+      - name: Download Debian packages
+        uses: actions/download-artifact@v5
+        with:
+          pattern: deb-packages-*
+          path: incoming/deb
+
+      - name: Download RPM packages
+        uses: actions/download-artifact@v5
+        with:
+          name: rpm-packages
+          path: incoming/rpm
+
+      # REPO_GPG_PRIVATE_KEY is a base64-encoded, passphrase-less key that
+      # signs the APT and DNF metadata. The public key is published on Pages.
+      - name: Import signing key
+        env:
+          REPO_GPG_PRIVATE_KEY: ${{ secrets.REPO_GPG_PRIVATE_KEY }}
+        run: |
+          if [ -z "$REPO_GPG_PRIVATE_KEY" ]; then
+            echo "Secret REPO_GPG_PRIVATE_KEY is not set." >&2
+            exit 1
+          fi
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          mkdir -p "$GNUPGHOME"
+          chmod 700 "$GNUPGHOME"
+          printf '%s' "$REPO_GPG_PRIVATE_KEY" | base64 --decode | gpg --batch --import
+          key_id=$(gpg --batch --list-secret-keys --with-colons \
+            | awk -F: '$1 == "fpr" { print $10; exit }')
+          if [ -z "$key_id" ]; then
+            echo "The signing key has no secret key." >&2
+            exit 1
+          fi
+          echo "GNUPGHOME=$GNUPGHOME" >> "$GITHUB_ENV"
+          echo "REPO_GPG_KEY_ID=$key_id" >> "$GITHUB_ENV"
+          mkdir -p pages/apt pages/rpm
+          gpg --batch --armor --export "$key_id" > pages/apt/cosmoe.gpg
+          gpg --batch --armor --export "$key_id" > pages/rpm/key.asc
+
+      - name: Build APT repositories
+        run: |
+          mkdir -p pages/apt/conf pages/apt/pool pages/apt/dists
+          : > pages/apt/conf/distributions
+          for artifact in incoming/deb/deb-packages-*; do
+            suite=$(cat "$artifact/codename.txt")
+            if [ -z "$suite" ]; then
+              echo "Missing Ubuntu codename for $artifact" >&2
+              exit 1
+            fi
+            cat >> pages/apt/conf/distributions <<EOF
+
+          Origin: Cosmoe
+          Label: Cosmoe
+          Suite: ${suite}
+          Codename: ${suite}
+          Architectures: amd64
+          Components: main
+          Description: Cosmoe packages for Ubuntu ${suite}
+          SignWith: ${REPO_GPG_KEY_ID}
+          EOF
+            for deb in "$artifact"/*.deb; do
+              pkg=$(dpkg-deb -f "$deb" Package)
+              ver=$(dpkg-deb -f "$deb" Version)
+              reprepro -b pages/apt remove "$suite" "$pkg" "$ver" >/dev/null 2>&1 || true
+              reprepro -b pages/apt include "$suite" "$deb"
+            done
+          done
+
+      - name: Build DNF repositories
+        run: |
+          mapfile -d '' RPMS < <(find incoming/rpm -type f -name '*.rpm' \
+            -not -name '*-debuginfo-*.rpm' -not -name '*-debugsource-*.rpm' \
+            -not -name '*.src.rpm' -print0)
+          for rpmfile in "${RPMS[@]}"; do
+            base=$(basename "$rpmfile")
+            if [[ "$base" =~ \.fc([0-9]+)\.([^.]+)\.rpm$ ]]; then
+              fedora="${BASH_REMATCH[1]}"
+              arch="${BASH_REMATCH[2]}"
+            else
+              echo "Cannot determine Fedora release and architecture from $base" >&2
+              exit 1
+            fi
+            dest="pages/rpm/fedora/${fedora}/${arch}"
+            mkdir -p "$dest"
+            cp -f -- "$rpmfile" "$dest/$base"
+          done
+          for dir in pages/rpm/fedora/*/*; do
+            [ -d "$dir" ] || continue
+            createrepo_c --update "$dir"
+            gpg --batch --yes --local-user "$REPO_GPG_KEY_ID" \
+              --detach-sign --armor "$dir/repodata/repomd.xml"
+          done
+
+      - name: Commit and push package repositories
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          git -C pages add -A
+          if git -C pages diff --cached --quiet; then
+            echo "Package repositories are already up to date."
+            exit 0
+          fi
+          git -C pages commit -m "Publish package repositories for ${TAG}"
+          git -C pages push origin gh-pages

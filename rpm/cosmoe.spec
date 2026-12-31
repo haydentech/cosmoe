@@ -1,6 +1,8 @@
 Name:           cosmoe
 Version:        0.9.0
-Release:        1%{?dist}
+# Stamp the build date into the release so dnf sees each release as an upgrade.
+%global repo_release %(date +%Y%m%d)
+Release:        1.%{repo_release}%{?dist}
 Summary:        Cross-platform C++ application framework based on BeOS
 License:        MIT
 URL:            https://cosmoe.org
@@ -89,6 +91,7 @@ Deskbar, and a display-manager session entry.
 %files
 %license License.md
 %doc README.md
+%{_sysconfdir}/ld.so.conf.d/cosmoe.conf
 %{_bindir}/mimeset
 %{_libdir}/addons/
 %{_libdir}/libbe.so
@@ -143,20 +146,26 @@ Deskbar, and a display-manager session entry.
 %exclude %{_datadir}/icons/hicolor/*/apps/tracker.png
 %exclude %{_datadir}/icons/hicolor/*/apps/trackerpreferences.png
 %{_bindir}/AboutSystem
+%{_bindir}/ActivityMonitor
 %{_bindir}/Appearance
 %{_bindir}/Backgrounds
+%{_bindir}/Bluetooth
 %{_bindir}/CharacterMap
 %{_bindir}/Chart
 %{_bindir}/Clock
 %{_bindir}/Columns
+%{_bindir}/DataTranslations
 %{_bindir}/DeskCalc
 %{_bindir}/DiskUsage
+%{_bindir}/FileTypes
 %{_bindir}/FontDemo
 %{_bindir}/GLTeapot
 %{_bindir}/Gradients
 %{_bindir}/Icon-O-Matic
 %{_bindir}/Keymap
+%{_bindir}/Locale
 %{_bindir}/Mandelbrot
+%{_bindir}/Mergify
 %{_bindir}/Network
 %{_bindir}/Pairs
 %{_bindir}/Pulse
@@ -164,6 +173,7 @@ Deskbar, and a display-manager session entry.
 %{_bindir}/setcontrollook
 %{_bindir}/Showcase
 %{_bindir}/ShowImage
+%{_bindir}/Sounds
 %{_bindir}/StyledEdit
 %{_bindir}/Sudoku
 %{_bindir}/Terminal
