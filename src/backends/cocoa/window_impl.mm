@@ -998,15 +998,11 @@ create_native_window(struct window* window, bool popup)
 	if (self.window->widget) {
 		self.window->widget->allocation.width = width;
 		self.window->widget->allocation.height = height;
-		if (self.window->widget->nsview) {
-			NSView* view = (NSView*)self.window->widget->nsview;
-			[view setNeedsDisplay:YES];
-
-			// During live resize, draw immediately to avoid showing the default
-			// NSWindow background color between resize and redraw.
-			if ([nswindow inLiveResize])
-				[view displayIfNeeded];
-		}
+		// Do not force a full redraw here before the Cosmoe views have resized
+		// and redrawn. With preservesContentDuringLiveResize, AppKit keeps the
+		// previous pixels and asks only for the newly exposed strip; the
+		// backing surface pads that strip with the old edge pixels. The
+		// finished frame arrives later through AS_FORCE_UPDATE after _UPDATE_.
 	}
 	
 	// Call the frame/window resize handler (X11 compatibility)

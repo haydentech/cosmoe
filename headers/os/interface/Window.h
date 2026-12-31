@@ -502,6 +502,8 @@ public:
 			bool					fTextInputHandlerSet = false;
 			cairo_surface_t*	fBackingSurface = NULL;
 			pthread_mutex_t		fBackingSurfaceLock;
+			cairo_surface_t*	fPresentedSurface = NULL;
+			pthread_mutex_t		fPresentedSurfaceLock;
 			bool				fBackingSurfaceValid = false;
 			BRegion				fBackingSurfaceDirtyRegion;
 			int32				fDisplayScalePercent;

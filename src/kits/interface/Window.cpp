@@ -783,7 +783,50 @@ view_redraw_handler(struct widget *widget, void *data)
 		// the only reader of the backend port. If the window thread holds the
 		// lock while drawing and blocks writing to that port, waiting here
 		// deadlocks both threads. Skip this copy and try again next loop.
-		if (pthread_mutex_trylock(&window->fBackingSurfaceLock) != 0) {
+		// Do not wait for the window thread here on any backend: the window
+		// thread holds this lock during Draw() and may wait for the main thread
+		// (for example on a handler token or a backend call), so blocking here
+		// deadlocks. On Cocoa, draw the last completed frame instead of leaving
+		// the window background (white) visible, then request a fresh frame.
+		const bool haveLock = pthread_mutex_trylock(&window->fBackingSurfaceLock) == 0;
+		if (!haveLock) {
+			if (cocoaBackend && be_app != NULL && be_app->Display() != NULL) {
+				cairo_surface_t* presented = NULL;
+				pthread_mutex_lock(&window->fPresentedSurfaceLock);
+				if (window->fPresentedSurface != NULL) {
+					presented = cairo_surface_reference(
+						window->fPresentedSurface);
+				}
+				pthread_mutex_unlock(&window->fPresentedSurfaceLock);
+				if (presented != NULL) {
+					cairo_t* cr = cosmoe_widget_cairo_create(
+						(cosmoe_widget_t)widget);
+					if (cr) {
+						int32_t offset_h, offset_v;
+						cosmoe_window_get_topview_offset(be_app->Display(),
+							window->fWindowToken, &offset_h, &offset_v);
+						cairo_set_source_surface(cr, presented,
+							offset_h, offset_v);
+						cairo_pattern_set_extend(cairo_get_source(cr),
+							CAIRO_EXTEND_PAD);
+						double scale = _DisplayScaleFactor(
+							window->fDisplayScalePercent);
+						if (scale != 1.0) {
+							cairo_pattern_t* pattern = cairo_get_source(cr);
+							cairo_matrix_t matrix;
+							cairo_matrix_init(&matrix,
+								scale, 0.0,
+								0.0, scale,
+								-(double)offset_h * scale,
+								-(double)offset_v * scale);
+							cairo_pattern_set_matrix(pattern, &matrix);
+						}
+						cairo_paint(cr);
+						cairo_destroy(cr);
+					}
+					cairo_surface_destroy(presented);
+				}
+			}
 			if (be_app != NULL && be_app->Display() != NULL) {
 				cosmoe_display_trigger_redraw(be_app->Display(), NULL,
 					(cosmoe_widget_t)widget, NULL);
@@ -793,7 +836,7 @@ view_redraw_handler(struct widget *widget, void *data)
 		if (window->fBackingSurface != NULL) {
 			// On the other backends a skipped copy leaves the previous frame
 			// on screen, but on Wayland it would leave a transparent buffer.
-			if (window->fBackingSurfaceValid || waylandBackend) {
+			if (window->fBackingSurfaceValid || waylandBackend || cocoaBackend) {
 				cairo_t* cr = cosmoe_widget_cairo_create((cosmoe_widget_t)widget);
 				if (cr) {
 					int32_t offset_h, offset_v;
@@ -821,7 +864,7 @@ view_redraw_handler(struct widget *widget, void *data)
 					// The fBackingSurface is at physical resolution but the CGContext is already
 					// scaled by Cocoa for Retina. Scale the source pattern to compensate.
 					cairo_set_source_surface(cr, window->fBackingSurface, offset_h, offset_v);
-					if (waylandBackend) {
+					if (waylandBackend || cocoaBackend) {
 						cairo_pattern_set_extend(cairo_get_source(cr),
 							CAIRO_EXTEND_PAD);
 					}
@@ -864,6 +907,48 @@ view_redraw_handler(struct widget *widget, void *data)
 						cairo_paint(cr);
 					}
 					window->fBackingSurfaceDirtyRegion.MakeEmpty();
+
+					// Keep a copy of the last completed frame for Cocoa. If the
+					// next drawRect: cannot take the backing lock, it paints this
+					// frame (padded at the edges) instead of leaving the white
+					// window background visible.
+					if (cocoaBackend && !window->fOffscreen
+						&& window->fBackingSurface != NULL) {
+						int32_t width = cairo_image_surface_get_width(
+							window->fBackingSurface);
+						int32_t height = cairo_image_surface_get_height(
+							window->fBackingSurface);
+						cairo_surface_t* snapshot = NULL;
+						if (width > 0 && height > 0) {
+							snapshot = cairo_image_surface_create(
+								CAIRO_FORMAT_ARGB32, width, height);
+							if (snapshot != NULL
+								&& cairo_surface_status(snapshot)
+									== CAIRO_STATUS_SUCCESS) {
+								cairo_t* copy = cairo_create(snapshot);
+								if (copy != NULL) {
+									cairo_surface_flush(window->fBackingSurface);
+									cairo_set_operator(copy, CAIRO_OPERATOR_SOURCE);
+									cairo_set_source_surface(copy,
+										window->fBackingSurface, 0, 0);
+									cairo_paint(copy);
+									cairo_destroy(copy);
+								}
+							} else {
+								if (snapshot != NULL)
+									cairo_surface_destroy(snapshot);
+								snapshot = NULL;
+							}
+						}
+						pthread_mutex_lock(&window->fPresentedSurfaceLock);
+						cairo_surface_t* oldSnapshot =
+							window->fPresentedSurface;
+						window->fPresentedSurface = snapshot;
+						pthread_mutex_unlock(&window->fPresentedSurfaceLock);
+						if (oldSnapshot != NULL)
+							cairo_surface_destroy(oldSnapshot);
+					}
+
 					window->_DrawPointerTrackingOverlayLocked(cr);
 					if (clipToContent)
 						cairo_restore(cr);
@@ -2385,6 +2470,14 @@ BWindow::~BWindow()
 	}
 
 	pthread_mutex_unlock(&fBackingSurfaceLock);
+
+	pthread_mutex_lock(&fPresentedSurfaceLock);
+	if (fPresentedSurface != NULL) {
+		cairo_surface_destroy(fPresentedSurface);
+		fPresentedSurface = NULL;
+	}
+	pthread_mutex_unlock(&fPresentedSurfaceLock);
+	pthread_mutex_destroy(&fPresentedSurfaceLock);
 	pthread_mutex_destroy(&fBackingSurfaceLock);
 }
 
@@ -4863,27 +4956,29 @@ BWindow::_CreateBackingSurface()
 	// resize-time preserved content stays in the active theme. Offscreen bitmap
 	// windows need a transparent backing surface so drag images and other
 	// alpha bitmaps don't pick up an opaque panel-colored background.
+	// When there is previous content, preserve it and pad newly exposed strips
+	// with the old edge pixels. Painting a solid panel color there first shows a
+	// blank background flash on every resize step before the views redraw.
 	cairo_t* cr = cairo_create(fBackingSurface);
 	cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
-	if (fOffscreen) {
-		cairo_set_source_rgba(cr, 0.0, 0.0, 0.0, 0.0);
-	} else {
-		rgb_color panelColor = ui_color(B_PANEL_BACKGROUND_COLOR);
-		cairo_set_source_rgb(cr, panelColor.red / 255.0, panelColor.green / 255.0,
-			panelColor.blue / 255.0);
-	}
-	cairo_paint(cr);
-	cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
-
-	// Preserve previously-rendered content during resize so backend redraw handlers
-	// can keep blitting valid pixels until the next _UPDATE_ cycle finishes.
 	if (oldSurface != NULL && oldSurfaceValid) {
 		cairo_set_source_surface(cr, oldSurface, 0, 0);
+		if (!fOffscreen)
+			cairo_pattern_set_extend(cairo_get_source(cr), CAIRO_EXTEND_PAD);
 		cairo_paint(cr);
 		fBackingSurfaceValid = true;
 	} else {
+		if (fOffscreen) {
+			cairo_set_source_rgba(cr, 0.0, 0.0, 0.0, 0.0);
+		} else {
+			rgb_color panelColor = ui_color(B_PANEL_BACKGROUND_COLOR);
+			cairo_set_source_rgb(cr, panelColor.red / 255.0,
+				panelColor.green / 255.0, panelColor.blue / 255.0);
+		}
+		cairo_paint(cr);
 		fBackingSurfaceValid = false;
 	}
+	cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
 
 	fBackingSurfaceDirtyRegion.Set(fTopView != NULL ? fTopView->Bounds()
 		: BRect(0, 0, fFrame.Width(), fFrame.Height()));
@@ -5415,6 +5510,7 @@ BWindow::_InitData(BRect frame, const char* title, window_look look,
 	pthread_mutexattr_settype(&backingSurfaceLockAttributes, PTHREAD_MUTEX_RECURSIVE);
 	pthread_mutex_init(&fBackingSurfaceLock, &backingSurfaceLockAttributes);
 	pthread_mutexattr_destroy(&backingSurfaceLockAttributes);
+	pthread_mutex_init(&fPresentedSurfaceLock, NULL);
 
 	// Initialize display scale
 	fDisplayScalePercent = 100;  // Will be updated after window creation
