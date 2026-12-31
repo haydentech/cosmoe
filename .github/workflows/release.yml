@@ -201,7 +201,7 @@ jobs:
       - name: Tag Debian packages with the Ubuntu release
         run: |
           for dir in debian/packages/deb-packages-*; do
-            release="${dir#deb-packages-}"
+            release="${dir##*/deb-packages-}"
             for package in "$dir"/*.deb; do
               mv -- "$package" "${package%.deb}.$release.deb"
             done
