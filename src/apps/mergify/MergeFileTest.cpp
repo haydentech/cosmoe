@@ -1414,8 +1414,10 @@ static int
 RunTests()
 {
 	std::string clipboardBefore, clipboardAfter;
-	CHECK(ClipboardSnapshot(clipboardBefore));
 	Test test;
+	// Snapshot after the first window exists: on X11, reading the system
+	// clipboard needs a window to receive the selection reply.
+	CHECK(ClipboardSnapshot(clipboardBefore));
 	CHECK(test.ToolbarAction(NEW_FILE_COMPARISON, false));
 	CHECK(test.ToolbarAction(NEW_FOLDER_COMPARISON, true));
 	CHECK(test.SetTexts("same\nold\nend\n", "same\nnew\nend\n"));

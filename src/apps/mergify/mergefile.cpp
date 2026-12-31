@@ -1057,6 +1057,12 @@ public:
 		SetDoesUndo(true);
 		SetWordWrap(false);
 
+		// The pane is always inside a BScrollView. Without this, a layout
+		// invalidation (for example from hiding the empty-pane overlay) makes
+		// the text view report its full text height as minimum size, which
+		// expands the scroll view past the window instead of scrolling.
+		SetExplicitMinSize(BSize(0, 0));
+
 		fEmptyOverlay = new EmptyPaneOverlayView(this);
 		AddChild(fEmptyOverlay);
 		fEmptyOverlay->Hide();
