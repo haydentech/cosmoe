@@ -336,7 +336,7 @@ jobs:
               pkg=$(dpkg-deb -f "$deb" Package)
               ver=$(dpkg-deb -f "$deb" Version)
               reprepro -b pages/apt remove "$suite" "$pkg" "$ver" >/dev/null 2>&1 || true
-              reprepro -b pages/apt include "$suite" "$deb"
+              reprepro -b pages/apt includedeb "$suite" "$deb"
             done
           done
 
