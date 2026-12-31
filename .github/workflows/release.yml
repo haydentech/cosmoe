@@ -311,17 +311,22 @@ jobs:
           gpg --batch --armor --export "$key_id" > pages/apt/cosmoe.gpg
           gpg --batch --armor --export "$key_id" > pages/rpm/key.asc
 
+      # Each Ubuntu release has its own repository root. Both releases build
+      # packages with the same name and version but different contents, so a
+      # shared pool would reject one of them as a different file with the same
+      # name.
       - name: Build APT repositories
         run: |
-          mkdir -p pages/apt/conf pages/apt/pool pages/apt/dists
-          : > pages/apt/conf/distributions
+          mkdir -p pages/apt
           for artifact in incoming/deb/deb-packages-*; do
             suite=$(cat "$artifact/codename.txt")
             if [ -z "$suite" ]; then
               echo "Missing Ubuntu codename for $artifact" >&2
               exit 1
             fi
-            cat >> pages/apt/conf/distributions <<EOF
+            base="pages/apt/${suite}"
+            mkdir -p "$base/conf" "$base/pool" "$base/dists"
+            cat > "$base/conf/distributions" <<EOF
 
           Origin: Cosmoe
           Label: Cosmoe
@@ -335,8 +340,8 @@ jobs:
             for deb in "$artifact"/*.deb; do
               pkg=$(dpkg-deb -f "$deb" Package)
               ver=$(dpkg-deb -f "$deb" Version)
-              reprepro -b pages/apt remove "$suite" "$pkg" "$ver" >/dev/null 2>&1 || true
-              reprepro -b pages/apt includedeb "$suite" "$deb"
+              reprepro -b "$base" remove "$suite" "$pkg" "$ver" >/dev/null 2>&1 || true
+              reprepro -b "$base" includedeb "$suite" "$deb"
             done
           done
 
