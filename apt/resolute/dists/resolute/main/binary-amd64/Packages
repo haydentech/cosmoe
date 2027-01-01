@@ -1,0 +1,79 @@
+Package: cosmoe
+Version: 0.9.0-1.20261231
+Architecture: amd64
+Maintainer: Bill Hayden <hayden@haydentech.com>
+Installed-Size: 66753
+Depends: adwaita-icon-theme, xcursor-themes, libc6 (>= 2.43), libcairo2 (>= 1.15.8), libegl1, libgcc-s1 (>= 3.3.1), libglib2.0-0t64 (>= 2.12.0), libicns1 (>= 0.5.7), libicu78 (>= 78.1-1~), libjpeg8 (>= 8c), libpango-1.0-0 (>= 1.44.3), libpangocairo-1.0-0 (>= 1.22.0), libpng16-16t64 (>= 1.6.46), libraw23t64 (>= 0.21.5b), libssl3t64 (>= 3.0.0), libstdc++6 (>= 14), libtiff6 (>= 4.0.3), libwayland-client0 (>= 1.20.0), libwayland-cursor0 (>= 1.8.1), libwebp7 (>= 1.5.0), libx11-6, libx11-xcb1, libxcursor1 (>> 1.1.2), libxfixes3, libxkbcommon-x11-0 (>= 0.5.0), libxkbcommon0 (>= 0.6.1), libxrandr2 (>= 2:1.2.99.2), zlib1g (>= 1:1.1.4)
+Homepage: https://cosmoe.org
+Priority: optional
+Section: libs
+Filename: pool/main/c/cosmoe/cosmoe_0.9.0-1.20261231_amd64.deb
+Size: 13792606
+SHA256: 4457b367b5b98d5b94dc04447ea49ea51f6a5258b5678285074291028aed80bd
+SHA1: 53ebd51115378e56ffc93ac155d1ff737b086d44
+MD5sum: 46acd83a0075be14175da443411a333b
+Description: BeOS-compatible C++ application framework
+ Cosmoe is a C++ library for building rich applications with the BeOS API
+ across Linux, macOS, Windows, and Haiku.
+ .
+ This package contains Cosmoe's shared libraries, runtime add-ons, and
+ supporting data files.
+
+Package: cosmoe-apps
+Source: cosmoe
+Version: 0.9.0-1.20261231
+Architecture: amd64
+Maintainer: Bill Hayden <hayden@haydentech.com>
+Installed-Size: 8378
+Depends: cosmoe (= 0.9.0-1.20261231), libc6 (>= 2.43), libgcc-s1 (>= 3.3.1), libgl1, libglib2.0-0t64 (>= 2.32.0), libstdc++6 (>= 14)
+Homepage: https://cosmoe.org
+Priority: optional
+Section: x11
+Filename: pool/main/c/cosmoe/cosmoe-apps_0.9.0-1.20261231_amd64.deb
+Size: 3477406
+SHA256: 10450f63762c829bc6799ff6b4a0918cad83f5770cb0ba757ca9023690d906e7
+SHA1: 6e479735f1f5c4d3fbf1dcfedaab9333f9d8f459
+MD5sum: e28d9b509352f7fe9eefa3ab5aa3072b
+Description: applications bundled with the Cosmoe framework
+ This package contains the sample applications, desktop integrations, and
+ command-line tools bundled with the Cosmoe framework.
+
+Package: cosmoe-desktop
+Source: cosmoe
+Version: 0.9.0-1.20261231
+Architecture: amd64
+Maintainer: Bill Hayden <hayden@haydentech.com>
+Installed-Size: 1136
+Depends: cosmoe (= 0.9.0-1.20261231), cosmoe-apps (= 0.9.0-1.20261231), labwc, mako-notifier, dbus-daemon, policykit-1-gnome, xdg-desktop-portal, xdg-desktop-portal-wlr
+Homepage: https://cosmoe.org
+Priority: optional
+Section: x11
+Filename: pool/main/c/cosmoe/cosmoe-desktop_0.9.0-1.20261231_amd64.deb
+Size: 433208
+SHA256: f601586c591b17e9320c2b40ca6f7721268d5aa7e50889e1b2b2d356d5d4b1d8
+SHA1: dd9b3f7e528c7d9e11519860c3d46bd5739db08a
+MD5sum: 0f6cd3563a117dc40dbb419c5944ad35
+Description: Cosmoe Wayland desktop session
+ This package provides the Cosmoe Wayland desktop session, including Tracker,
+ Deskbar, and a display-manager session entry.
+
+Package: cosmoe-dev
+Source: cosmoe
+Version: 0.9.0-1.20261231
+Architecture: amd64
+Maintainer: Bill Hayden <hayden@haydentech.com>
+Installed-Size: 8808
+Depends: cosmoe (= 0.9.0-1.20261231)
+Homepage: https://cosmoe.org
+Priority: optional
+Section: libdevel
+Filename: pool/main/c/cosmoe/cosmoe-dev_0.9.0-1.20261231_amd64.deb
+Size: 1051104
+SHA256: f41aa2bf0b8582a0dea9de21724834ca2a522134b1836473b2218951e8731f51
+SHA1: 85dae04b31550af7cd1193d4c8ddee4328657f26
+MD5sum: b300ee76f920af287a3f63f333c2bb4f
+Description: development files for the Cosmoe framework
+ This package contains the C++ headers, static libraries, resource compiler,
+ and command-line development tools required to build applications against
+ Cosmoe.
+

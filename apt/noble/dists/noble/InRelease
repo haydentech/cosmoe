@@ -1,0 +1,39 @@
+-----BEGIN PGP SIGNED MESSAGE-----
+Hash: SHA512
+
+Origin: Cosmoe
+Label: Cosmoe
+Suite: noble
+Codename: noble
+Date: Thu, 31 Dec 2026 23:25:58 UTC
+Architectures: amd64
+Components: main
+Description: Cosmoe packages for Ubuntu noble
+MD5Sum:
+ 280cc22e40d821a7a99ac7300bcd5a09 3640 main/binary-amd64/Packages
+ 9fd4fc0d0de82db19ebf2501a6fbbdab 1455 main/binary-amd64/Packages.gz
+ a8f37ee413ad54fdf29a5bd032b4900c 126 main/binary-amd64/Release
+SHA1:
+ 761410e99800e4feb630e351cad4f23c4b57a2fe 3640 main/binary-amd64/Packages
+ 729925b00e74a5adbd5e312d01301a4c52dca0aa 1455 main/binary-amd64/Packages.gz
+ 8ce45310c1bc32e8c6c3198e09ff8ca93504be5a 126 main/binary-amd64/Release
+SHA256:
+ 43e5724e29a96829345e247486dc05edcfc793dcab6726fc1d7a3be86a004d43 3640 main/binary-amd64/Packages
+ 3edb5316ccb18a6d20e5f1bb44d298cd373d70d8024d1fea769a0e90b13995aa 1455 main/binary-amd64/Packages.gz
+ 8f04369f58ac2d6ccdc782616a133605087a99d96a65d5bed995b4f395193e20 126 main/binary-amd64/Release
+-----BEGIN PGP SIGNATURE-----
+
+iQIzBAEBCgAdFiEEO5gMvghHs1JwnalQmTLT/Y6R800FAms25IYACgkQmTLT/Y6R
+801Uvw//cwtnZC87NoGw6DasKhKWOGoFnbCrGRAgpZqYznCwSWdGzIKvN4vcw7U+
+upBrAa3AAzdad7KCaUNHiA09qBcQvX5TmBzYyK4ZopLWwCCDb24T35arlxnGlDhp
+SjBk8dzdS3W+4ypOneVCZP/oxZ/orv98frduF8dnR7rK3rIsiSOqAspML/W/MNhH
+XPHEkQmO3H5xjhY8ns8cKS4cL6D6Gd3nnFiJb4YEQ7JrbYMRATyqmpwZ8sXff+AH
+B5lWX9bZH5Rpk/gqFSEvQNyeZAM/JAjtRZnXqUYUbDJUv0v89SCGErMfMHerax4I
+3ZSqHvxH82EASlbBnx8Hj3DokiMsT4jyZByLZEwsNQNYR8vA1c8UpEQuirMZswJv
+i020eXJQEwn4d/PAidZaXC1ke22uHBi2Ddmydp1jwBBSH9HyO9v2fvyCftcRDZIq
+0E5UPzxf2k1aaSEK21rt832JNN5Y4ZE5A6+QAzg2rymKwwuTmYpc29n5+0zydgnD
+zAM18QdS3GbjStDvcuspr9WhXJ9dzCoazz+RL7lEUiPIjSSnyzIklteLkXmostr8
+hLrC1GnI46MOEgNfORQSkRVcMq4KaZTUPso/e0UMzAuGGOuDQ7KFGdmtcyoAhfvz
+faWngDgYa79ZGGtl+FCUCCY1PLVWS9diorDXt0ONj62bGJhg5qc=
+=oWti
+-----END PGP SIGNATURE-----

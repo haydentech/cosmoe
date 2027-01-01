@@ -1,0 +1,9 @@
+
+Origin: Cosmoe
+Label: Cosmoe
+Suite: resolute
+Codename: resolute
+Architectures: amd64
+Components: main
+Description: Cosmoe packages for Ubuntu resolute
+SignWith: 3B980CBE0847B352709DA9509932D3FD8E91F34D

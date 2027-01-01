@@ -1,0 +1,20 @@
+Origin: Cosmoe
+Label: Cosmoe
+Suite: resolute
+Codename: resolute
+Date: Thu, 31 Dec 2026 23:25:59 UTC
+Architectures: amd64
+Components: main
+Description: Cosmoe packages for Ubuntu resolute
+MD5Sum:
+ 2adc6baecbf78e772d5c29d33a948489 3627 main/binary-amd64/Packages
+ 85d29d72c74bb87685b521269883c5f6 1450 main/binary-amd64/Packages.gz
+ b65c7d68fb025c1d0429b5e7ac50116f 132 main/binary-amd64/Release
+SHA1:
+ 6a4b6c12043bffe34d9e811de39c54e856794e9f 3627 main/binary-amd64/Packages
+ 3494108f2dd133c2635c69c429279f1bc139fe0b 1450 main/binary-amd64/Packages.gz
+ a65ca6654c71fc91d866e8970abe1962d6e497ad 132 main/binary-amd64/Release
+SHA256:
+ af24b79fffb2982d780707512481ab9b3cf6a6f901eedf7e26c737ee59d755a4 3627 main/binary-amd64/Packages
+ bfc62bfe8ef92faa12b0e84f08f3d4c62274dd8563e6706dbd3bff64b5e8560e 1450 main/binary-amd64/Packages.gz
+ 3d2050057d7afaa82b616c1b7e0daa0e72d5dcae186ebfacbf7c11e2c9e04be6 132 main/binary-amd64/Release
