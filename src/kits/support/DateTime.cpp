@@ -1299,10 +1299,11 @@ BDateTime::CurrentDateTime(time_type type)
 
 	struct tm result;
 	struct tm* timeinfo;
+	time_t timeval = tv.tv_sec;
 	if (type == B_GMT_TIME)
-		timeinfo = gmtime_r(&tv.tv_sec, &result);
+		timeinfo = gmtime_r(&timeval, &result);
 	else
-		timeinfo = localtime_r(&tv.tv_sec, &result);
+		timeinfo = localtime_r(&timeval, &result);
 
 	if (timeinfo == NULL)
 		return BDateTime();
