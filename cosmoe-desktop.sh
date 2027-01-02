@@ -93,10 +93,11 @@ startup_script="$(mktemp "${XDG_RUNTIME_DIR:-/tmp}/cosmoe-labwc-startup.XXXXXX")
 cat >"$startup_script" <<'EOF'
 #!/bin/sh
 
-# polkit-gnome's agent: Debian's path, then Arch's and Fedora's
+# polkit agent: Debian's path, then Arch's, Fedora's, and mate-polkit's
 for agent in /usr/lib/policykit-1-gnome/polkit-gnome-authentication-agent-1 \
              /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1 \
-             /usr/libexec/polkit-gnome-authentication-agent-1; do
+             /usr/libexec/polkit-gnome-authentication-agent-1 \
+             /usr/libexec/polkit-mate-authentication-agent-1; do
     if [ -x "$agent" ]; then
         "$agent" &
         break

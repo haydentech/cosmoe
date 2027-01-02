@@ -1,6 +1,5 @@
 src_translatorsutils = files(
     'shared/BaseTranslator.cpp',
-    'shared/StreamBuffer.cpp',
     'shared/TranslatorSettings.cpp',
     'shared/TranslatorWindow.cpp',
 )
