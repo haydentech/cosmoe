@@ -39,7 +39,7 @@ BuildRequires:  fuse3-devel
 BuildRequires:  zlib-ng-compat-devel
 
 Requires:       adwaita-icon-theme
-Requires:       xcursor-themes
+Requires:       adwaita-cursor-theme
 
 %description
 Cosmoe is a C++ library for building rich applications with the BeOS API
@@ -70,7 +70,7 @@ Requires:       %{name}-apps%{?_isa} = %{version}-%{release}
 Requires:       labwc
 Requires:       mako
 Requires:       dbus-daemon
-Requires:       polkit-gnome
+Requires:       mate-polkit
 Requires:       xdg-desktop-portal
 Requires:       xdg-desktop-portal-wlr
 

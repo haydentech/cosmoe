@@ -149,10 +149,39 @@ jobs:
             mesa-libEGL-devel mesa-libGL-devel \
             libX11-devel libXcursor-devel libXfixes-devel libXrandr-devel \
             libxkbcommon-devel libxkbcommon-x11-devel \
-            fuse3-devel zlib-ng-compat-devel
+            fuse3-devel zlib-ng-compat-devel \
+            rpm-sign gnupg2
 
       - name: Build RPM packages
         run: make rpm
+
+      # The repository signs both its metadata and the packages themselves,
+      # so users can check both with gpgcheck=1 and repo_gpgcheck=1.
+      - name: Sign RPM packages
+        env:
+          REPO_GPG_PRIVATE_KEY: ${{ secrets.REPO_GPG_PRIVATE_KEY }}
+        run: |
+          if [ -z "$REPO_GPG_PRIVATE_KEY" ]; then
+            echo "Secret REPO_GPG_PRIVATE_KEY is not set." >&2
+            exit 1
+          fi
+          export GNUPGHOME="$(mktemp -d)"
+          chmod 700 "$GNUPGHOME"
+          printf '%s' "$REPO_GPG_PRIVATE_KEY" | base64 --decode | gpg --batch --import
+          key_id=$(gpg --batch --list-secret-keys --with-colons \
+            | awk -F: '$1 == "fpr" { print $10; exit }')
+          if [ -z "$key_id" ]; then
+            echo "The signing key has no secret key." >&2
+            exit 1
+          fi
+          mapfile -d '' RPMS < <(find rpm/packages -type f -name '*.rpm' \
+            -not -name '*-debuginfo-*.rpm' -not -name '*-debugsource-*.rpm' \
+            -not -name '*.src.rpm' -print0)
+          rpmsign --define "_gpg_name ${key_id}" --addsign "${RPMS[@]}"
+          gpg --batch --armor --export "$key_id" | rpm --import -
+          for rpmfile in "${RPMS[@]}"; do
+            rpmkeys --checksig "$rpmfile"
+          done
 
       - name: Show generated packages
         run: |
@@ -250,6 +279,9 @@ jobs:
       cancel-in-progress: false
 
     steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+
       - name: Install repository tools
         run: |
           sudo apt-get update
@@ -308,8 +340,11 @@ jobs:
           echo "GNUPGHOME=$GNUPGHOME" >> "$GITHUB_ENV"
           echo "REPO_GPG_KEY_ID=$key_id" >> "$GITHUB_ENV"
           mkdir -p pages/apt pages/rpm
-          gpg --batch --armor --export "$key_id" > pages/apt/cosmoe.gpg
+          # APT needs a binary keyring in a .gpg file; armored keys are ignored.
+          gpg --batch --export "$key_id" > pages/apt/cosmoe.gpg
           gpg --batch --armor --export "$key_id" > pages/rpm/key.asc
+          # Publish the ready-made Fedora repository file next to the packages.
+          cp rpm/cosmoe.repo pages/rpm/cosmoe.repo
 
       # Each Ubuntu release has its own repository root. Both releases build
       # packages with the same name and version but different contents, so a
