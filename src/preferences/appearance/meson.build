@@ -144,10 +144,7 @@ if is_linux or is_bsd
 		ICON_DIR="$DESTDIR''' + dir_data + '''/icons"
 		APP_NAME_LOWER="''' + app_name.to_lower() + '''"
 
-        "''' + meson.global_build_root() + '''/vicn2png" \
-            "${RSRC_FILE}" \
-            "${ICON_DIR}" \
-            "${APP_NAME_LOWER}"
+        "''' + meson.global_build_root() + '''/vicn2png" "${RSRC_FILE}" "${ICON_DIR}" "${APP_NAME_LOWER}"
 
         if command -v gtk-update-icon-cache >/dev/null 2>&1; then
             gtk-update-icon-cache -f -t "${ICON_DIR}/hicolor" 2>/dev/null || true

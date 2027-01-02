@@ -251,10 +251,7 @@ foreach app_dir : app_dirs
                 ICON_DIR="$DESTDIR''' + dir_data + '''/icons"
                 APP_NAME_LOWER="''' + app_name.to_lower() + '''"
 
-                "''' + vicn2png_prog.full_path() + '''" \
-                    "${RSRC_FILE}" \
-                    "${ICON_DIR}" \
-                    "${APP_NAME_LOWER}"
+                "''' + vicn2png_prog.full_path() + '''" "${RSRC_FILE}" "${ICON_DIR}" "${APP_NAME_LOWER}"
 
                 if command -v gtk-update-icon-cache >/dev/null 2>&1; then
                     gtk-update-icon-cache -f -t "${ICON_DIR}/hicolor" 2>/dev/null || true
