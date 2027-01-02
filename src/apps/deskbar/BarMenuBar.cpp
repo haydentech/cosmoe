@@ -198,8 +198,7 @@ TBarMenuBar::AddTeamMenu()
 	fAppListMenuItem = new TBarMenuTitle(0.0f, 0.0f, FetchTeamIcon(),
 		new TTeamMenu(fBarView), fBarView);
 
-	bool added = AddItem(fAppListMenuItem,
-		fBarView->Left() ? 0 : CountItems());
+	bool added = AddItem(fAppListMenuItem, fBarView->Left() ? 0 : CountItems());
 
 	if (added)
 		SmartResize(frame.Width() - 1.0f, frame.Height());

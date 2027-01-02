@@ -75,4 +75,13 @@ SetWindowPanelFlags(uint32 flags, private_window_panel_placement placement)
 	return flags | WindowPanelFlags(placement);
 }
 
+/* Sets the parent of a popup or tooltip window.
+   Defined inline so that it uses the existing BWindow::_SetParentWindow symbol. */
+inline void
+_WindowSetParentWindow(BWindow* window, BWindow* parent)
+{
+	if (window != NULL)
+		window->_SetParentWindow(parent);
+}
+
 #endif // _WINDOW_PRIVATE_H

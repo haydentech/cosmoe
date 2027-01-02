@@ -1292,14 +1292,16 @@ BDateTime
 BDateTime::CurrentDateTime(time_type type)
 {
 	struct timeval tv;
+	time_t timeval = 0;
 	if (gettimeofday(&tv, NULL) != 0) {
 		// gettimeofday failed?
-		time(&tv.tv_sec);
+		time(&timeval);
+	} else {
+		timeval = (time_t)tv.tv_sec;
 	}
 
 	struct tm result;
 	struct tm* timeinfo;
-	time_t timeval = tv.tv_sec;
 	if (type == B_GMT_TIME)
 		timeinfo = gmtime_r(&timeval, &result);
 	else

@@ -97,6 +97,13 @@ const char* const kInstantiateEntryCFunctionName = "instantiate_deskbar_entry";
 const char* const kReplicantSettingsFile = "replicants";
 const char* const kReplicantPathField = "replicant_path";
 
+#ifndef DESKBAR_ADDON_DIR
+#	define DESKBAR_ADDON_DIR ""
+#endif
+#ifndef DESKBAR_ADDON_SUFFIX
+#	define DESKBAR_ADDON_SUFFIX "so"
+#endif
+
 
 static void
 DumpItem(DeskbarItemInfo* item)
@@ -250,11 +257,6 @@ TReplicantTray::GetPreferredSize(float* preferredWidth, float* preferredHeight)
 		} else
 			height = fMinTrayHeight;
 	} else {
-		// In Cosmoe we don't use Deskbar replicants, so avoid reserving
-		// a fixed blank tray width when only the clock will be visible.
-		if (!fTime->IsHidden(fTime))
-			width = fTime->Frame().Width() + fTrayPadding + 2;
-
 		// if last replicant overruns clock then resize to accomodate
 		if (ReplicantCount() > 0) {
 			if (!fTime->IsHidden(fTime) && Bounds().right - fTrayPadding - 2
@@ -266,9 +268,8 @@ TReplicantTray::GetPreferredSize(float* preferredWidth, float* preferredHeight)
 				width = fRightBottomReplicant.right + sIconGap + kGutter;
 		}
 
-		// In horizontal Deskbar mode, size to content instead of reserving
-		// a fixed minimum area for non-existent replicants.
-		width = std::max(0.0f, width);
+		// this view has a fixed minimum width
+		width = std::max(gMinimumTrayWidth, width);
 
 		// if mini-mode set to tab height
 		// else if horizontal mode set to team menu item height
@@ -508,28 +509,58 @@ TReplicantTray::InitAddOnSupport()
 	fItemList = new BList();
 	BPath path;
 
-	if (GetDeskbarSettingsDirectory(path, true) == B_OK) {
-		path.Append(kReplicantSettingsFile);
+	if (GetDeskbarSettingsDirectory(path, true) != B_OK)
+		return;
 
-		BFile file(path.Path(), B_READ_ONLY);
-		if (file.InitCheck() == B_OK) {
-			status_t result;
-			BEntry entry;
-			int32 id;
-			BString path;
-			if (fAddOnSettings.Unflatten(&file) == B_OK) {
-				for (int32 i = 0; fAddOnSettings.FindString(kReplicantPathField,
-					i, &path) == B_OK; i++) {
-					if (entry.SetTo(path.String()) == B_OK && entry.Exists()) {
-						result = LoadAddOn(&entry, &id, false);
-					} else
-						result = B_ENTRY_NOT_FOUND;
+	path.Append(kReplicantSettingsFile);
 
-					if (result != B_OK) {
-						fAddOnSettings.RemoveData(kReplicantPathField, i);
-						--i;
-					}
-				}
+	BEntry settingsFile(path.Path());
+	if (!settingsFile.Exists()) {
+		// First run: load the default add-ons and save the settings file.
+		// After that the file exists, so add-ons the user removes stay removed.
+		static const char* const kDefaultAddOns[] = {
+			"desklink",
+			"networkstatus",
+			"powerstatus"
+		};
+		BString addOnDirectory(DESKBAR_ADDON_DIR);
+		if (addOnDirectory.Length() > 0) {
+			for (size_t i = 0;
+				i < sizeof(kDefaultAddOns) / sizeof(kDefaultAddOns[0]); i++) {
+				BString addOnPath(addOnDirectory);
+				addOnPath << "/" << kDefaultAddOns[i] << "."
+					<< DESKBAR_ADDON_SUFFIX;
+				BEntry entry(addOnPath.String());
+				if (!entry.Exists())
+					continue;
+
+				int32 id;
+				LoadAddOn(&entry, &id, true);
+			}
+		}
+		_SaveSettings();
+		return;
+	}
+
+	BFile file(path.Path(), B_READ_ONLY);
+	if (file.InitCheck() != B_OK)
+		return;
+
+	status_t result;
+	BEntry entry;
+	int32 id;
+	BString entryPath;
+	if (fAddOnSettings.Unflatten(&file) == B_OK) {
+		for (int32 i = 0; fAddOnSettings.FindString(kReplicantPathField,
+				i, &entryPath) == B_OK; i++) {
+			if (entry.SetTo(entryPath.String()) == B_OK && entry.Exists()) {
+				result = LoadAddOn(&entry, &id, false);
+			} else
+				result = B_ENTRY_NOT_FOUND;
+
+			if (result != B_OK) {
+				fAddOnSettings.RemoveData(kReplicantPathField, i);
+				--i;
 			}
 		}
 	}
@@ -1206,17 +1237,10 @@ TReplicantTray::LocationForReplicant(int32 index, float replicantWidth)
 		loc.y = floorf((fBarView->TabHeight() - 1 - fMaxReplicantHeight) / 2);
 	} else {
 		loc.x -= 2; // keeps everything lined up nicely
-		const int32 iconSize = static_cast<TBarApp*>(be_app)->TeamIconSize();
-		float yOffset = iconSize > B_MINI_ICON ? 3 : 2;
-			// squeeze icons in there at 16x16, reduce border by 1px
 
-		if (fBarView->Top()) {
-			// align top
-			loc.y = yOffset;
-		} else {
-			// align bottom
-			loc.y = fBarView->TeamMenuItemHeight() + 1 - fMaxReplicantHeight - yOffset;
-		}
+		// Cosmoe: center the replicants vertically in the tray
+		// Haiku pushed them to the top or bottom, which looked bad with taller trays
+		loc.y = floorf((fBarView->TeamMenuItemHeight() + 1 - fMaxReplicantHeight) / 2);
 	}
 
 	_PositionClock();
@@ -1231,6 +1255,7 @@ TReplicantTray::LocationForReplicant(int32 index, float replicantWidth)
 				loc.y + fMaxReplicantHeight);
 			if (row == 0 && !fTime->IsHidden(fTime)) {
 				rowRect.right -= fClockMargin + fTime->Frame().Width();
+				emptyRow = false;
 			}
 
 			BRect replicantRect = rowRect;
@@ -1598,7 +1623,7 @@ TDragRegion::SwitchModeForRegion(BPoint where, BRegion region,
 		return true;
 	}
 
-	fBarView->ChangeState(newState, newVertical, newLeft, newTop, true);
+	fBarView->ChangeState(newVertical, newLeft, newTop, newState, true);
 
 	return true;
 }

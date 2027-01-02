@@ -38,12 +38,23 @@ app_resource_defs = files(
 
 app_dependencies = [dep_libbe, dep_libtracker]
 app_include_directories = [common_inc, tracker_inc]
+
+if is_darwin
+    deskbar_addon_suffix = 'dylib'
+elif is_windows
+    deskbar_addon_suffix = 'dll'
+else
+    deskbar_addon_suffix = 'so'
+endif
+
 app_cpp_args = [
     '-DDB_ADDONS',
     '-D_INCLUDES_CLASS_DEVICE_MAP=1',
     '-D_SUPPORTS_RESOURCES=1',
     '-D_SUPPORTS_FEATURE_SCRIPTING=1',
     '-D_SHOW_CALENDAR_MENU_WINDOW=1',
+    '-DDESKBAR_ADDON_DIR="' + (dir_lib / 'addons/Deskbar') + '"',
+    '-DDESKBAR_ADDON_SUFFIX="' + deskbar_addon_suffix + '"',
 ]
 
 if is_linux

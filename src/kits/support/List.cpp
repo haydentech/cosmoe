@@ -499,8 +499,12 @@ BList::_ResizeArray(int32 count)
 	// resize if necessary
 	bool result = true;
 	if (newSize != fPhysicalSize) {
-		void** newObjectList
-			= (void**)reallocarray(fObjectList, newSize, sizeof(void*));
+		void** newObjectList = NULL;
+		if (newSize > 0
+			&& (size_t)newSize <= (size_t)-1 / sizeof(void*)) {
+			size_t allocationSize = (size_t)newSize * sizeof(void*);
+			newObjectList = (void**)realloc(fObjectList, allocationSize);
+		}
 		if (newObjectList) {
 			fObjectList = newObjectList;
 			fPhysicalSize = newSize;

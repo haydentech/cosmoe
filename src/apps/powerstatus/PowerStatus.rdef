@@ -1,0 +1,14 @@
+resource app_signature "application/x-vnd.Haiku-PowerStatus";
+
+resource app_version {
+	major  = 1,
+	middle = 0,
+	minor  = 0,
+
+	variety = 2,
+
+	internal = 0,
+
+	short_info = "PowerStatus",
+	long_info  = "PowerStatus: Deskbar battery monitor (Cosmoe port)"
+};

@@ -41,6 +41,7 @@ extern "C" void __libbe_initialize_before();
 #include <Window.h>
 
 #include <AppMisc.h>
+#include <mime/database_support.h>
 #include <AppServerLink.h>
 #include <AutoLocker.h>
 #include <BitmapPrivate.h>
@@ -604,8 +605,11 @@ BApplication::_InitData(const char* signature, bool initGUI, status_t* _error)
 
 		// create meta MIME
 		BPath path;
-		if (registerApp && path.SetTo(&ref) == B_OK)
+		if (registerApp && path.SetTo(&ref) == B_OK
+			&& !BPrivate::Storage::Mime::is_app_meta_mime_complete(signature,
+				ref)) {
 			create_app_meta_mime(path.Path(), false, true, false);
+		}
 
 		if (initGUI)
 			fInitError = _InitGUIContext();

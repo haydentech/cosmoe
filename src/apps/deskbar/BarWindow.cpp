@@ -843,23 +843,24 @@ TBarWindow::SetSizeLimits()
 			minWidth = gMinimumWindowWidth;
 			maxWidth = gMaximumWindowWidth;
 		} else {
-			float preferredWidth;
-			float preferredHeight;
-			fBarView->GetPreferredWindowSize(screenFrame, &preferredWidth,
-				&preferredHeight);
-
 			// horizontal
 			if (fBarView->MiniState()) {
 				// horizontal mini-mode
 				minWidth = gMinimumWindowWidth;
 				maxWidth = B_SIZE_UNLIMITED;
-				minHeight = preferredHeight;
-				maxHeight = preferredHeight;
+				minHeight = fBarView->TabHeight() - 1;
+				maxHeight = std::max(fBarView->TabHeight() - 1,
+					kGutter + fBarView->ReplicantTray()->MaxReplicantHeight() + kGutter);
 			} else {
 				// horizontal expando-mode
+				const int32 max
+					= be_control_look->ComposeIconSize(kMaximumIconSize).IntegerWidth() + 1;
+				const float iconPadding
+					= be_control_look->ComposeSpacing(kIconPadding);
+
 				minWidth = maxWidth = screenFrame.Width();
-				minHeight = preferredHeight;
-				maxHeight = preferredHeight;
+				minHeight = kMenuBarHeight - 1;
+				maxHeight = max + iconPadding / 2;
 			}
 		}
 

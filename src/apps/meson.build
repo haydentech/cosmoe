@@ -24,7 +24,6 @@ app_dirs = [
     'clock',
     'charactermap',
     'columns',
-    'deskbar',
     'deskcalc',
     'diskusage',
     'fontdemo',
@@ -44,11 +43,17 @@ app_dirs = [
     'stylededit',
     'sudoku',
     'terminal',
-	'webpositive'
+#	'webpositive'
 ]
 
 if is_elf
-    app_dirs += ['tracker']
+    app_dirs += [
+        'deskbar',
+        'desklink',
+        'networkstatus',
+        'powerstatus',
+        'tracker',
+    ]
 endif
 
 foreach app_dir : app_dirs
@@ -188,6 +193,38 @@ foreach app_dir : app_dirs
         win_subsystem : app_win_subsystem,
     )
 
+    if app_dir == 'mergify' and unit_tests_enabled
+        mergify_merge_test = executable('mergify-merge-test',
+            files('mergify/MergeFileTest.cpp', 'mergify/mergefile.cpp',
+                'mergify/mergewindow.cpp', 'mergify/mergefolder.cpp',
+                'mergify/OverviewMapView.cpp',
+                'mergify/IconTab.cpp', 'mergify/IconTabView.cpp',
+                'mergify/IconOutlineListView.cpp',
+                'mergify/PreferenceList.cpp',
+                'mergify/PreferenceListWindow.cpp',
+                'mergify/FilenameFilters.cpp',
+                'mergify/FilenameFiltersWindow.cpp',
+                'mergify/TextFilters.cpp',
+                'mergify/TextFiltersWindow.cpp',
+                'mergify/VectorImageButton.cpp',
+                'mergify/FindHelpers.cpp'),
+            objects : app_objects,
+            dependencies : app_dependencies,
+            include_directories : app_include_directories,
+            link_args : app_link_args,
+            install : false)
+        test('mergify-merge', mergify_merge_test, timeout : 60)
+
+        mergify_overview_map_bench = executable('mergify-overview-map-bench',
+            files('mergify/OverviewMapBench.cpp',
+                'mergify/OverviewMapView.cpp'),
+            objects : app_objects,
+            dependencies : app_dependencies,
+            include_directories : app_include_directories,
+            link_args : app_link_args,
+            install : false)
+    endif
+
     if not app_install_with_meson
         meson.add_install_script(
             'sh', '-c',
@@ -260,78 +297,78 @@ foreach app_dir : app_dirs
     endif
 endforeach
 
-deskbar_applications_menu = [
-    'CharacterMap',
-    'DeskCalc',
-    'Icon-O-Matic',
-    'ShowImage',
-    'StyledEdit',
-    'Terminal',
-]
+if is_elf
+    deskbar_applications_menu = [
+		'ActivityMonitor',
+        'CharacterMap',
+        'DeskCalc',
+        'Icon-O-Matic',
+        'ShowImage',
+        'StyledEdit',
+        'Terminal',
+    ]
 
-if is_linux or build_system == 'freebsd'
-    deskbar_applications_menu += ['ActivityMonitor']
+
+    deskbar_demos_menu = [
+        'Showcase',
+        'Clock',
+        'Chart',
+        'FontDemo',
+        'Gradients',
+        'Mandelbrot',
+        'Pairs',
+        'Pulse',
+        'Sudoku',
+    ]
+    if glteapot_enabled
+        deskbar_demos_menu += ['GLTeapot']
+    endif
+
+    deskbar_preferences_menu = [
+        'Appearance',
+        'Backgrounds',
+        'Bluetooth',
+        'DataTranslations',
+        'DeskbarPreferences',
+        'FileTypes',
+        'Keymap',
+        'Locale',
+        'Network',
+        'Time',
+        'TrackerPreferences',
+    ]
+
+    # Ensure Deskbar's system menu source exists for SetNavDir fallback.
+    deskbar_menu_entries_dir = dir_cosmoe_data / 'deskbar'
+
+    foreach item : deskbar_applications_menu
+        install_symlink(item,
+            pointing_to : (dir_prefix / get_option('bindir') / item),
+            install_dir : deskbar_menu_entries_dir / 'menu' / 'Applications')
+    endforeach
+
+    foreach item : deskbar_demos_menu
+        install_symlink(item,
+            pointing_to : (dir_prefix / get_option('bindir') / item),
+            install_dir : deskbar_menu_entries_dir / 'menu' / 'Demos')
+    endforeach
+
+    foreach item : deskbar_preferences_menu
+        symlink_name = item.replace('Preferences', '')
+        install_symlink(symlink_name,
+            pointing_to : (dir_prefix / get_option('bindir') / item),
+            install_dir : deskbar_menu_entries_dir / 'menu' / 'Preferences')
+    endforeach
+
+    deskbar_menu_entries_conf = configuration_data()
+    deskbar_menu_entries_conf.set('DESKBAR_MENU_DIRECTORY',
+        deskbar_menu_entries_dir / 'menu')
+
+    deskbar_menu_entries = configure_file(
+        input : 'deskbar/menu_entries',
+        output : 'menu_entries',
+        configuration : deskbar_menu_entries_conf,
+    )
+
+    install_data(deskbar_menu_entries, install_dir : deskbar_menu_entries_dir)
 endif
-
-deskbar_demos_menu = [
-    'Showcase',
-    'Clock',
-	'Chart',
-    'FontDemo',
-    'Gradients',
-    'Mandelbrot',
-    'Pairs',
-    'Pulse',
-    'Sudoku',
-]
-if glteapot_enabled
-    deskbar_demos_menu += ['GLTeapot']
-endif
-
-deskbar_preferences_menu = [
-    'Appearance',
-	'Backgrounds',
-    'Bluetooth',
-	'DataTranslations',
-    'DeskbarPreferences',
-	'FileTypes',
-	'Keymap',
-	'Locale',
-	'Network',
-    'Time',
-	'TrackerPreferences',
-]
-
-# Ensure Deskbar's system menu source exists for SetNavDir fallback.
-deskbar_menu_entries_dir = dir_cosmoe_data / 'deskbar'
-
-foreach item : deskbar_applications_menu
-    install_symlink(item,
-        pointing_to : (dir_prefix / get_option('bindir') / item),
-        install_dir : deskbar_menu_entries_dir / 'menu' / 'Applications')
-endforeach
-
-foreach item : deskbar_demos_menu
-    install_symlink(item,
-        pointing_to : (dir_prefix / get_option('bindir') / item),
-        install_dir : deskbar_menu_entries_dir / 'menu' / 'Demos')
-endforeach
-
-foreach item : deskbar_preferences_menu
-    symlink_name = item.replace('Preferences', '')
-    install_symlink(symlink_name,
-        pointing_to : (dir_prefix / get_option('bindir') / item),
-        install_dir : deskbar_menu_entries_dir / 'menu' / 'Preferences')
-endforeach
-
-deskbar_menu_entries_conf = configuration_data()
-deskbar_menu_entries_conf.set('DESKBAR_MENU_DIRECTORY',
-    deskbar_menu_entries_dir / 'menu')
-
-deskbar_menu_entries = configure_file(
-    input : 'deskbar/menu_entries',
-    output : 'menu_entries',
-    configuration : deskbar_menu_entries_conf,
-)
-
-install_data(deskbar_menu_entries, install_dir : deskbar_menu_entries_dir)
